@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CC Shop 团队约定</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f7f8fa;color:#1c2530;font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+  .topbar{background:#0f172a;color:#e8eef7;padding:20px 32px;border-bottom:3px solid #2f6fed}
+  .topbar h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.5px}
+  .topbar .sub{margin-top:6px;font-size:12.5px;color:#9fb0c6}
+  .layout{display:flex;align-items:flex-start;max-width:1280px;margin:0 auto;padding:24px 20px 40px;gap:28px}
+  nav.toc{position:sticky;top:24px;flex:0 0 216px;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:14px 14px 16px;font-size:13.5px}
+  nav.toc strong{display:block;font-size:11.5px;color:#7b8a9c;letter-spacing:1.2px;margin:0 0 8px 8px}
+  nav.toc a{display:block;color:#3d4b5c;text-decoration:none;padding:4px 8px;border-left:2px solid transparent}
+  nav.toc a:hover{color:#2f6fed;border-left-color:#2f6fed;background:#f3f7ff}
+  main{flex:1 1 auto;min-width:0;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:30px 36px 40px}
+  h2{font-size:19px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e8ef;scroll-margin-top:20px}
+  h2:first-child{margin-top:0}
+  h3{font-size:15.5px;margin:24px 0 8px;color:#22303f}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:4px 0}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid #e3e8ef;padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f3f6fa;font-weight:600;color:#33445a}
+  tbody tr:nth-child(even) td{background:#fbfcfe}
+  code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;background:#f4f6f9;border:1px solid #e6ebf2;border-radius:4px;padding:1px 5px;color:#b03a2e}
+  pre{background:#0f172a;color:#dbe6f5;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.65;margin:12px 0}
+  pre code{background:none;border:0;color:inherit;padding:0}
+  .tag{display:inline-block;font-size:11px;line-height:1.6;padding:1px 7px;border-radius:99px;border:1px solid;vertical-align:1px;white-space:nowrap;font-weight:500}
+  .t-doc{color:#1b5e20;border-color:#a5d6a7;background:#eef9ef}
+  .t-todo{color:#a15c07;border-color:#f0c987;background:#fff8ea}
+  .t-sug{color:#1d4ed8;border-color:#bcd0f7;background:#eef4ff}
+  .note{border-left:3px solid #f0c987;background:#fffaf1;padding:10px 14px;margin:16px 0;border-radius:0 6px 6px 0;font-size:13.5px}
+  .note.info{border-color:#bcd0f7;background:#f5f8ff}
+  .lede{color:#4a5a6c;font-size:14px}
+  .check li{list-style:none;position:relative;padding-left:4px}
+  footer{max-width:1280px;margin:0 auto;padding:0 20px 44px;color:#8a97a8;font-size:12.5px}
+  @media(max-width:900px){
+    .layout{display:block;padding:16px 14px 30px}
+    nav.toc{position:static;margin-bottom:18px}
+    main{padding:22px 18px 30px}
+    .topbar{padding:16px 18px}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>CC Shop · 团队约定</h1>
+  <div class="sub">编码风格 · 分支与提交 · 代码评审 · 测试 · 文档 · 版本 v0.1（建议基线） · 2026-12-15</div>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#s0">0. 说明与生效方式</a>
+    <a href="#s1">1. 适用范围</a>
+    <a href="#s2">2. 编码风格</a>
+    <a href="#s3">3. 目录与命名</a>
+    <a href="#s4">4. 分支规范</a>
+    <a href="#s5">5. 提交规范</a>
+    <a href="#s6">6. 代码评审</a>
+    <a href="#s7">7. 测试要求</a>
+    <a href="#s8">8. 文档规范</a>
+    <a href="#s9">9. 安全与配置</a>
+    <a href="#s10">10. 待确认清单</a>
+  </nav>
+
+  <main>
+    <h2 id="s0">0. 说明与生效方式</h2>
+    <div class="note"><strong>本文是建议基线，不是既有规则。</strong>仓库 <code>cc-shop-plan</code> 目前只有 <code>README.md</code>，没有 <code>CONTRIBUTING</code>、lint 配置、测试框架、CI 或任何历史评审记录。以下内容由团队助理依据 README 已明确的技术栈与功能范围提出，<strong>需团队评审确认后方可作为约定执行</strong>。</div>
+
+    <h3>0.1 标注体系</h3>
+    <table>
+      <thead><tr><th>标注</th><th>含义</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag t-doc">README 记载</span></td><td>约定直接来源于 README（如技术栈、模块名、端口、演示账号）。</td></tr>
+        <tr><td><span class="tag t-sug">建议</span></td><td>本文提出、待团队确认的约定；确认后应写入仓库并被工具或评审强制执行。</td></tr>
+        <tr><td><span class="tag t-todo">待确认</span></td><td>需要团队决策的具体取值或方案，本文不擅自定论。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>0.2 生效方式</h3>
+    <ol>
+      <li>团队评审本文，逐条确认或修改，把「建议」转为正式约定。</li>
+      <li>可自动化的条目落成配置：<code>.editorconfig</code>、ESLint、Prettier、Git 提交校验、CI 工作流。</li>
+      <li>把本文精简版同步到仓库 <code>CONTRIBUTING.md</code>，新成员入职先读 README 与本文。</li>
+      <li>约定调整需在本文末尾「变更记录」登记，重大变更需在团队内公告。</li>
+    </ol>
+
+    <h2 id="s1">1. 适用范围</h2>
+    <table>
+      <thead><tr><th>范围</th><th>内容</th></tr></thead>
+      <tbody>
+        <tr><td>代码</td><td><code>server/</code>（Express API）、<code>client/</code>（Vue 3 前端）</td></tr>
+        <tr><td>数据</td><td><code>server/src/db.js</code> 建表、<code>server/src/seed.js</code> 种子数据、<code>server/shop.db</code></td></tr>
+        <tr><td>文档</td><td><code>README.md</code> 与 <code>docs/</code> 下三份文档</td></tr>
+        <tr><td>协作</td><td>分支、提交、评审、测试、发布流程</td></tr>
+      </tbody>
+    </table>
+    <p><span class="tag t-doc">README 记载</span> 技术栈为 Vue 3 + Vite + Vue Router + Pinia + Element Plus + Axios，后端 Node.js + Express，数据库 SQLite（better-sqlite3），认证 JWT + bcryptjs。所有约定需与这套栈相容。</p>
+
+    <h2 id="s2">2. 编码风格</h2>
+
+    <h3>2.1 通用文件规范（建议）</h3>
+    <table>
+      <thead><tr><th>项目</th><th>约定</th><th>状态</th></tr></thead>
+      <tbody>
+        <tr><td>字符编码</td><td>UTF-8，不带 BOM</td><td><span class="tag t-sug">建议</span> 中文注释与文案必须使用 UTF-8</td></tr>
+        <tr><td>换行符</td><td>LF，文件末尾保留一个空行</td><td><span class="tag t-sug">建议</span></td></tr>
+        <tr><td>缩进</td><td>2 个空格，禁止 Tab</td><td><span class="tag t-sug">建议</span> 前后端统一</td></tr>
+        <tr><td>行宽</td><td>建议不超过 100 字符</td><td><span class="tag t-sug">建议</span></td></tr>
+        <tr><td>行尾空格</td><td>禁止</td><td><span class="tag t-sug">建议</span></td></tr>
+        <tr><td>格式化工具</td><td>Prettier，配置入库</td><td><span class="tag t-todo">待确认</span> 是否引入</td></tr>
+        <tr><td>静态检查</td><td>ESLint（Vue 3 + Node 两套配置）</td><td><span class="tag t-todo">待确认</span> 规则集与是否阻断提交</td></tr>
+      </tbody>
+    </table>
+
+    <h3>2.2 JavaScript 约定（建议）</h3>
+    <ul>
+      <li>使用 <code>const</code> / <code>let</code>，禁用 <code>var</code>；优先不可变写法。</li>
+      <li>字符串统一单引号；语句结尾保留分号；对象与数组尾逗号跟随格式化工具。</li>
+      <li>命名：变量与函数 <code>camelCase</code>，类与组件 <code>PascalCase</code>，常量 <code>UPPER_SNAKE_CASE</code>，文件名与目录名小写（组件除外）。</li>
+      <li>比较统一使用 <code>===</code> / <code>!==</code>；异步统一 <code>async/await</code>，避免裸回调。</li>
+      <li>模块体系：前端随 Vite 使用 ESM；后端使用 CommonJS 还是 ESM <span class="tag t-todo">待确认</span>，<strong>但必须全仓统一一种</strong>，不允许混用。</li>
+      <li>禁止提交调试残留：<code>console.log</code>、<code>debugger</code>、注释掉的整段代码（临时排查需在合并前清理）。</li>
+    </ul>
+
+    <h3>2.3 Vue 前端约定（建议）</h3>
+    <ul>
+      <li>单文件组件结构顺序：<code>&lt;script setup&gt;</code> → <code>&lt;template&gt;</code> → <code>&lt;style scoped&gt;</code>；是否统一使用 <code>&lt;script setup&gt;</code> 组合式 API <span class="tag t-todo">待确认</span>（README 仅记载 Vue 3）。</li>
+      <li>组件文件 <code>PascalCase.vue</code>，页面组件放 <code>src/views/</code>，后台页面放 <code>src/views/admin/</code>（<span class="tag t-doc">README 记载</span> 目录规划）。</li>
+      <li>状态管理只用 Pinia：认证态放 <code>stores/auth</code>，购物车态放 <code>stores/cart</code>（<span class="tag t-doc">README 记载</span>）。<strong>禁止在组件里直接拼 Axios 请求</strong>，接口调用集中封装 <span class="tag t-todo">待确认</span> 封装位置。</li>
+      <li>路由守卫集中定义在路由模块，未登录访问受限页面时跳转登录页并保留目标地址 <span class="tag t-todo">待确认</span> 具体行为。</li>
+      <li>Element Plus 组件统一按需或全量引入 <span class="tag t-todo">待确认</span>，不得两种方式混用。</li>
+      <li>样式优先使用组件库与 scoped 样式，避免全局样式污染；颜色、间距等设计变量集中定义 <span class="tag t-todo">待确认</span>。</li>
+    </ul>
+
+    <h3>2.4 后端约定（建议）</h3>
+    <ul>
+      <li>路由文件按模块命名：<code>auth.js</code>、<code>products.js</code>、<code>categories.js</code>、<code>cart.js</code>、<code>orders.js</code>、<code>admin.js</code>，与 README 目录一致。</li>
+      <li>路由层只做参数校验、鉴权与响应组织；数据库访问集中在数据层（README 仅记载 <code>src/db.js</code> 负责建表，是否再分层 <span class="tag t-todo">待确认</span>）。</li>
+      <li>所有 SQL 使用参数绑定（<code>?</code> 占位），<strong>严禁字符串拼接 SQL</strong>。</li>
+      <li>鉴权中间件与管理员校验中间件统一实现，禁止在每个路由里复制判断逻辑 <span class="tag t-sug">建议</span>。</li>
+      <li>接口路径、方法、权限必须与 README「API 概览」一致；新增或变更接口先改 README 再改代码。</li>
+      <li>涉及库存与订单的写操作必须放在事务中（下单扣库存、取消回补库存），确保要么全部成功要么全部回滚 <span class="tag t-sug">建议</span>。</li>
+      <li>错误统一交给错误处理中间件，按接口规范约定的状态码与错误体返回，不直接抛出原始数据库错误信息。</li>
+    </ul>
+
+    <h3>2.5 数据库约定（建议）</h3>
+    <ul>
+      <li>表名与字段名使用 <code>snake_case</code>，表名用复数（如 <code>products</code>、<code>orders</code>）<span class="tag t-todo">待确认</span>。</li>
+      <li>主键类型（自增整数或 UUID）与金额存储方式（整数分或浮点）<span class="tag t-todo">待确认</span>；<strong>金额禁止用浮点累加</strong>。</li>
+      <li>建表逻辑集中在 <code>src/db.js</code>，种子数据集中在 <code>src/seed.js</code>（<span class="tag t-doc">README 记载</span>）；不把种子 SQL 散落到路由中。</li>
+      <li><code>shop.db</code> 属于运行时产物，<strong>不得提交入库</strong>；重置方式为删除文件后重启（<span class="tag t-doc">README 记载</span>）。</li>
+      <li>密码只存 bcryptjs 哈希（<span class="tag t-doc">README 记载</span> 使用 bcryptjs），禁止明文、可逆加密或在前端日志输出。</li>
+    </ul>
+
+    <h2 id="s3">3. 目录与命名</h2>
+    <table>
+      <thead><tr><th>目录 / 文件</th><th>职责</th><th>依据</th></tr></thead>
+      <tbody>
+        <tr><td><code>README.md</code></td><td>项目唯一事实来源：技术栈、功能、启动、账号、API 概览、目录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td><code>docs/</code></td><td>项目文档、接口规范、团队约定（本文件）</td><td><span class="tag t-sug">建议</span> 本次新增</td></tr>
+        <tr><td><code>server/src/db.js</code></td><td>建表与数据库连接</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td><code>server/src/seed.js</code></td><td>种子数据（含演示账号）</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td><code>server/src/routes/</code></td><td>auth / products / categories / cart / orders / admin</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td><code>client/src/views/</code></td><td>页面组件，含 <code>admin/</code> 后台</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td><code>client/src/stores/</code></td><td>Pinia：auth、cart</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td><code>client/src/router/</code></td><td>路由表与守卫</td><td><span class="tag t-todo">待确认</span> README 未列出</td></tr>
+        <tr><td><code>client/src/api/</code></td><td>Axios 实例与接口函数</td><td><span class="tag t-todo">待确认</span> README 未列出</td></tr>
+      </tbody>
+    </table>
+    <p><strong>规则：</strong>新增顶层目录或后端路由模块时，必须同步更新 README 的「目录」段与本文表格；文件命名不得与既有模块重名或仅有大小写差异。</p>
+
+    <h2 id="s4">4. 分支规范</h2>
+    <table>
+      <thead><tr><th>分支</th><th>用途</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>main</code></td><td>可运行的主干</td><td><span class="tag t-doc">README 记载</span> 仓库存在 <code>origin/main</code>；合并需通过评审</td></tr>
+        <tr><td><code>feature/&lt;模块&gt;-&lt;描述&gt;</code></td><td>新功能</td><td>例：<code>feature/cart-stock-check</code></td></tr>
+        <tr><td><code>fix/&lt;模块&gt;-&lt;描述&gt;</code></td><td>缺陷修复</td><td>例：<code>fix/orders-cancel-restock</code></td></tr>
+        <tr><td><code>docs/&lt;描述&gt;</code></td><td>文档变更</td><td>例：<code>docs/api-spec</code></td></tr>
+        <tr><td><code>chore/&lt;描述&gt;</code></td><td>构建、依赖、配置</td><td>例：<code>chore/eslint-setup</code></td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>分支名全小写，单词间用连字符，不使用中文、空格与下划线。</li>
+      <li><strong>禁止直接向 <code>main</code> 推送</strong>，一律通过合并请求（PR/MR）进入 <span class="tag t-sug">建议</span>；是否允许例外 <span class="tag t-todo">待确认</span>。</li>
+      <li>分支存活周期要短，合并后删除远端分支；长期分支需在团队内说明原因。</li>
+      <li>合并前先同步 <code>main</code> 并解决冲突，禁止把冲突标记或调试代码带入合并。</li>
+      <li>合并方式（Squash / Merge commit）与是否要求线性历史 <span class="tag t-todo">待确认</span>；建议 Squash 以保持主干提交可读。</li>
+    </ul>
+
+    <h2 id="s5">5. 提交规范</h2>
+    <p><span class="tag t-sug">建议</span> 采用 Conventional Commits，便于生成变更记录与定位问题。</p>
+<pre><code>&lt;type&gt;(&lt;scope&gt;): &lt;subject&gt;
+
+# 示例
+feat(auth): 实现注册与登录接口
+feat(cart): 加入购物车时校验库存
+fix(orders): 取消订单后回补库存
+docs(api): 补充订单状态流转说明
+test(orders): 覆盖待支付取消场景</code></pre>
+    <table>
+      <thead><tr><th>type</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td><code>feat</code></td><td>新增功能</td></tr>
+        <tr><td><code>fix</code></td><td>缺陷修复</td></tr>
+        <tr><td><code>docs</code></td><td>文档变更（README、docs/）</td></tr>
+        <tr><td><code>style</code></td><td>不影响逻辑的格式调整</td></tr>
+        <tr><td><code>refactor</code></td><td>重构（不改变外部行为）</td></tr>
+        <tr><td><code>test</code></td><td>测试新增或调整</td></tr>
+        <tr><td><code>chore</code></td><td>构建、依赖、脚手架</td></tr>
+        <tr><td><code>perf</code></td><td>性能优化</td></tr>
+      </tbody>
+    </table>
+    <p><strong>scope 取值</strong>建议与模块对齐：<code>auth</code>、<code>products</code>、<code>categories</code>、<code>cart</code>、<code>orders</code>、<code>admin</code>、<code>client</code>、<code>server</code>、<code>db</code>、<code>docs</code>。</p>
+    <ul>
+      <li>标题行使用中文或英文均可，<strong>同一仓库保持一致</strong> <span class="tag t-todo">待确认</span>；不超过 50 字，不以句号结尾。</li>
+      <li>正文说明「为什么改」，而不是重复代码改了什么；破坏性变更在正文标注 <code>BREAKING CHANGE:</code>。</li>
+      <li>一个提交只做一件事，不混入无关格式化或依赖升级。</li>
+      <li><strong>历史现状：</strong>仓库目前唯一提交信息为 <code>first commit</code>，不符合本规范；规范自本文件生效后的新提交开始执行，<strong>不追溯改写历史</strong>。</li>
+    </ul>
+
+    <h2 id="s6">6. 代码评审</h2>
+    <p><span class="tag t-sug">建议</span> 所有改动通过 PR 合入，至少 1 名评审人；评审人数与是否要求模块负责人审批 <span class="tag t-todo">待确认</span>。作者不得自行批准并合并。</p>
+
+    <h3>6.1 评审检查清单</h3>
+    <table>
+      <thead><tr><th>类别</th><th>检查项</th><th>关注点</th></tr></thead>
+      <tbody>
+        <tr><td>需求一致性</td><td>是否实现 README 描述的功能，有无超出范围的改动</td><td>四个模块与后台功能是否对齐</td></tr>
+        <tr><td>鉴权</td><td>登录接口与管理员接口是否都做了权限校验</td><td>购物车 / 订单需登录，<code>/api/admin/*</code> 需管理员</td></tr>
+        <tr><td>数据一致性</td><td>下单扣库存、取消回补是否在同一事务内</td><td>避免部分成功导致库存错乱</td></tr>
+        <tr><td>状态机</td><td>订单状态流转是否只走合法路径，非待支付是否拒绝取消</td><td>待支付 → 已支付 → 已发货 → 已完成</td></tr>
+        <tr><td>安全</td><td>SQL 是否参数化、密码是否哈希、密钥是否入库</td><td>禁止拼接 SQL 与提交 <code>.env</code></td></tr>
+        <tr><td>接口契约</td><td>路径、方法、状态码是否符合接口规范</td><td>变更是否同步文档</td></tr>
+        <tr><td>可读性</td><td>命名清晰、函数职责单一、无重复逻辑</td><td>是否存在复制粘贴的路由处理</td></tr>
+        <tr><td>残留物</td><td>无调试日志、无注释掉的死代码、无临时文件</td><td>含 <code>shop.db</code>、<code>node_modules</code> 是否被误提交</td></tr>
+        <tr><td>测试</td><td>核心逻辑是否有对应测试，测试是否真的能失败</td><td>见第 7 节</td></tr>
+      </tbody>
+    </table>
+
+    <h3>6.2 评审礼仪与流程（建议）</h3>
+    <ul>
+      <li>提交评审前作者自查清单，并在描述中说明改动点、影响接口、验证方式。</li>
+      <li>评审意见分「必须修改」与「建议优化」，作者需逐条回复或修改，不静默忽略。</li>
+      <li>评审关注正确性与可维护性，风格问题交给格式化与 lint 工具，避免在评论里争论偏好。</li>
+      <li>合并条件：评审通过、CI 通过、无未解决冲突；是否强制 CI <span class="tag t-todo">待确认</span>。</li>
+      <li>紧急修复可简化流程，但需事后补评审并记录原因 <span class="tag t-sug">建议</span>。</li>
+    </ul>
+
+    <h2 id="s7">7. 测试要求</h2>
+    <div class="note"><strong>现状：</strong><code>README.md</code> 未提及任何测试；仓库中没有测试目录、测试框架或 CI 配置。<span class="tag t-todo">待确认</span> 因此本节全部为建议要求，尚无执行记录可衡量。</div>
+
+    <h3>7.1 分层要求（建议）</h3>
+    <table>
+      <thead><tr><th>层次</th><th>范围</th><th>要求</th></tr></thead>
+      <tbody>
+        <tr><td>单元测试</td><td>金额计算、库存判断、状态流转校验等纯逻辑</td><td>新增纯逻辑函数需配单测</td></tr>
+        <tr><td>接口测试</td><td>Express 路由：鉴权、参数校验、库存与订单副作用</td><td>核心接口改动必须补接口测试</td></tr>
+        <tr><td>前端冒烟</td><td>登录 → 浏览商品 → 加购 → 下单 → 支付 → 后台改状态</td><td>发布前手工或自动化走通主链路</td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.2 必须覆盖的场景</h3>
+    <table>
+      <thead><tr><th>场景</th><th>预期结果</th><th>依据</th></tr></thead>
+      <tbody>
+        <tr><td>使用 <code>admin/admin123</code> 与 <code>demo/demo123</code> 登录</td><td>登录成功并取得可访问受保护接口的凭证</td><td><span class="tag t-doc">README 记载</span> 演示账号</td></tr>
+        <tr><td>未携带令牌访问购物车 / 订单</td><td>拒绝访问（401）</td><td><span class="tag t-doc">README 记载</span> 需登录</td></tr>
+        <tr><td>普通用户访问 <code>/api/admin/*</code></td><td>拒绝访问（403）</td><td><span class="tag t-doc">README 记载</span> 需管理员</td></tr>
+        <tr><td>加入购物车数量超过库存</td><td>被拒绝并提示库存不足</td><td><span class="tag t-doc">README 记载</span> 库存校验</td></tr>
+        <tr><td>正常下单</td><td>订单创建、库存减少、购物车清空</td><td><span class="tag t-doc">README 记载</span> 下单流程</td></tr>
+        <tr><td>库存不足时下单</td><td>订单不创建、库存与购物车均不变</td><td><span class="tag t-todo">待确认</span> 具体错误语义</td></tr>
+        <tr><td>取消待支付订单</td><td>库存回补，订单状态变更</td><td><span class="tag t-doc">README 记载</span> 取消回补</td></tr>
+        <tr><td>取消已支付订单</td><td>被拒绝</td><td><span class="tag t-doc">README 记载</span> 仅待支付可取消</td></tr>
+        <tr><td>订单状态非法流转（如已发货回退待支付）</td><td>被拒绝</td><td><span class="tag t-todo">待确认</span> 状态枚举</td></tr>
+        <tr><td>商品列表搜索 / 分类筛选 / 分页组合查询</td><td>结果与条件一致，分页元信息正确</td><td><span class="tag t-doc">README 记载</span> 列表能力</td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.3 测试数据与环境（建议）</h3>
+    <ul>
+      <li>测试使用独立的临时数据库文件，<strong>不得写入开发用的 <code>server/shop.db</code></strong>。</li>
+      <li>每次测试前重建库并写入最小种子数据，保证用例可重复；依赖演示账号的用例需保证账号存在。</li>
+      <li>测试必须可在本地一条命令运行，不依赖外部服务（SQLite 为本地文件，符合该前提）。</li>
+      <li>框架选择（如 Node 侧测试运行器与断言库、前端组件测试方案）<span class="tag t-todo">待确认</span>。</li>
+      <li>覆盖率门槛、是否接入 CI 在合并前执行 <span class="tag t-todo">待确认</span>；建议先守住核心链路用例，再讨论覆盖率数字。</li>
+    </ul>
+
+    <h2 id="s8">8. 文档规范</h2>
+
+    <h3>8.1 文档清单</h3>
+    <table>
+      <thead><tr><th>文档</th><th>路径</th><th>职责</th></tr></thead>
+      <tbody>
+        <tr><td>项目 README</td><td><code>README.md</code></td><td>唯一事实来源：技术栈、功能、启动、演示账号、API 概览、目录</td></tr>
+        <tr><td>项目文档</td><td><code>docs/project-doc.html</code></td><td>定位、技术栈、模块划分、目录规划、启动与运行</td></tr>
+        <tr><td>接口规范</td><td><code>docs/api-spec.html</code></td><td>接口路径、方法、权限、参数、响应、错误与状态码</td></tr>
+        <tr><td>团队约定</td><td><code>docs/team-conventions.html</code></td><td>编码风格、分支提交、评审、测试、文档与安全约定</td></tr>
+      </tbody>
+    </table>
+
+    <h3>8.2 编写规则</h3>
+    <ul>
+      <li><strong>格式：</strong>交付文档使用 HTML（<code>UTF-8</code> 无 BOM），不使用 Markdown 作为交付物格式；文档需自包含，不依赖外网资源。</li>
+      <li><strong>语言：</strong>正文中文；代码、路径、字段名、HTTP 方法保持英文原样。</li>
+      <li><strong>事实来源：</strong>只写有依据的内容；无依据的细节必须标注「待确认」，禁止用确定语气描述未实现的代码或行为。</li>
+      <li><strong>变更同步：</strong>接口、目录、启动方式变化时，<strong>先改 README</strong>，再同步接口规范与项目文档；三者不得互相矛盾。</li>
+      <li><strong>版本与日期：</strong>每份文档标注版本号与编制/更新日期，重大修改在变更记录中登记。</li>
+      <li><strong>术语一致：</strong>见 8.3；同一概念不在不同文档中使用多个叫法。</li>
+      <li><strong>可读性：</strong>表格优先于长段落；一个章节只讲一件事；避免大段贴源码，代码示例只保留必要片段。</li>
+    </ul>
+
+    <h3>8.3 术语表</h3>
+    <table>
+      <thead><tr><th>中文术语</th><th>代码 / 接口标识</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>用户</td><td><code>users</code>、<code>/api/auth/*</code></td><td>注册、登录、当前用户</td></tr>
+        <tr><td>商品</td><td><code>products</code>、<code>/api/products</code></td><td>含库存与分类</td></tr>
+        <tr><td>分类</td><td><code>categories</code>、<code>/api/categories</code></td><td>商品归类</td></tr>
+        <tr><td>购物车 / 购物车项</td><td><code>cart</code>、<code>/api/cart/:id</code></td><td><code>:id</code> 指购物车项，不是商品</td></tr>
+        <tr><td>订单</td><td><code>orders</code>、<code>/api/orders</code></td><td>含订单明细与收货地址</td></tr>
+        <tr><td>订单状态</td><td>待支付 / 已支付 / 已发货 / 已完成</td><td>取消后的状态取值 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>管理后台</td><td><code>/api/admin/*</code>、<code>src/views/admin/</code></td><td>仅管理员可访问</td></tr>
+        <tr><td>种子数据</td><td><code>src/seed.js</code></td><td>首次启动写入，含演示账号</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s9">9. 安全与配置</h2>
+    <table>
+      <thead><tr><th>事项</th><th>约定</th><th>状态</th></tr></thead>
+      <tbody>
+        <tr><td>JWT 密钥</td><td>通过环境变量注入，禁止硬编码与入库；提供 <code>.env.example</code></td><td><span class="tag t-sug">建议</span> README 未记载配置方式 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>密码存储</td><td>仅存 bcryptjs 哈希，响应中永不返回密码或哈希</td><td><span class="tag t-doc">README 记载</span> 使用 bcryptjs</td></tr>
+        <tr><td>敏感文件</td><td><code>.env</code>、<code>server/shop.db</code>、<code>node_modules</code> 加入 <code>.gitignore</code></td><td><span class="tag t-sug">建议</span></td></tr>
+        <tr><td>跨域</td><td>仅允许前端开发地址 <code>http://localhost:5173</code> 访问 API</td><td><span class="tag t-todo">待确认</span> README 未记载 CORS</td></tr>
+        <tr><td>输入校验</td><td>所有写接口在服务端校验必填项、类型与范围，不依赖前端校验</td><td><span class="tag t-sug">建议</span></td></tr>
+        <tr><td>错误信息</td><td>对外不暴露堆栈、SQL 语句与文件路径；内部日志可保留细节</td><td><span class="tag t-sug">建议</span></td></tr>
+        <tr><td>依赖安全</td><td>锁定版本并提交 lock 文件，定期升级</td><td><span class="tag t-todo">待确认</span> README 未固定版本</td></tr>
+        <tr><td>演示数据</td><td>演示账号仅用于本地演示，禁止用于任何公网部署</td><td><span class="tag t-sug">建议</span> 密码为明文弱口令（README 记载）</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s10">10. 待确认清单</h2>
+    <table>
+      <thead><tr><th>编号</th><th>事项</th><th>需谁决策</th><th>影响</th></tr></thead>
+      <tbody>
+        <tr><td>C1</td><td>是否引入 ESLint / Prettier 及规则集</td><td>团队</td><td>代码风格一致性、评审成本</td></tr>
+        <tr><td>C2</td><td>后端模块体系（CommonJS 或 ESM）</td><td>后端负责人</td><td>全仓 import 风格</td></tr>
+        <tr><td>C3</td><td>Vue 组件是否统一 <code>&lt;script setup&gt;</code> 组合式 API</td><td>前端负责人</td><td>页面写法统一</td></tr>
+        <tr><td>C4</td><td>是否禁止直推 <code>main</code>、合并方式与线性历史要求</td><td>团队</td><td>协作流程</td></tr>
+        <tr><td>C5</td><td>提交信息语言（中文 / 英文）</td><td>团队</td><td>历史可读性</td></tr>
+        <tr><td>C6</td><td>评审人数与是否强制模块负责人审批</td><td>团队</td><td>合并门槛</td></tr>
+        <tr><td>C7</td><td>测试框架、覆盖率门槛、是否接入 CI</td><td>团队</td><td>质量保障强度</td></tr>
+        <tr><td>C8</td><td>环境变量方案与是否提供 <code>.env.example</code></td><td>后端负责人</td><td>配置管理</td></tr>
+        <tr><td>C9</td><td>CORS 白名单范围</td><td>后端负责人</td><td>本地联调与部署</td></tr>
+        <tr><td>C10</td><td>数据库命名与金额存储方式</td><td>后端负责人</td><td>表结构与接口字段</td></tr>
+        <tr><td>C11</td><td>文档评审是否与代码评审同流程</td><td>团队</td><td>文档时效性</td></tr>
+        <tr><td>C12</td><td>是否将本文精简版写入 <code>CONTRIBUTING.md</code></td><td>团队</td><td>新人上手成本</td></tr>
+      </tbody>
+    </table>
+
+    <h3>变更记录</h3>
+    <table>
+      <thead><tr><th>版本</th><th>日期</th><th>变更内容</th><th>状态</th></tr></thead>
+      <tbody>
+        <tr><td>v0.1</td><td>2026-12-15</td><td>首次提出团队约定建议基线：编码风格、目录命名、分支提交、评审、测试、文档、安全</td><td>待团队评审确认</td></tr>
+      </tbody>
+    </table>
+  </main>
+</div>
+
+<footer>
+  CC Shop 团队约定 · v0.1 建议基线 · 依据 <code>cc-shop-plan</code> 的 <code>README.md</code> 与三份文档编写 · 未标注「README 记载」的条目均为待确认的建议，需团队评审后生效
+</footer>
+
+</body>
+</html>

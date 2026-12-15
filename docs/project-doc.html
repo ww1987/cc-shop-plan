@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CC Shop 项目文档</title>
+<style>
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:#f7f8fa;color:#1c2530;font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+  .topbar{background:#0f172a;color:#e8eef7;padding:20px 32px;border-bottom:3px solid #2f6fed}
+  .topbar h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.5px}
+  .topbar .sub{margin-top:6px;font-size:12.5px;color:#9fb0c6}
+  .layout{display:flex;align-items:flex-start;max-width:1280px;margin:0 auto;padding:24px 20px 40px;gap:28px}
+  nav.toc{position:sticky;top:24px;flex:0 0 216px;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:14px 14px 16px;font-size:13.5px}
+  nav.toc strong{display:block;font-size:11.5px;color:#7b8a9c;letter-spacing:1.2px;margin:0 0 8px 8px}
+  nav.toc a{display:block;color:#3d4b5c;text-decoration:none;padding:4px 8px;border-left:2px solid transparent}
+  nav.toc a:hover{color:#2f6fed;border-left-color:#2f6fed;background:#f3f7ff}
+  main{flex:1 1 auto;min-width:0;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:30px 36px 40px}
+  h2{font-size:19px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e8ef;scroll-margin-top:20px}
+  h2:first-child{margin-top:0}
+  h3{font-size:15.5px;margin:24px 0 8px;color:#22303f}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:4px 0}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid #e3e8ef;padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f3f6fa;font-weight:600;color:#33445a}
+  tbody tr:nth-child(even) td{background:#fbfcfe}
+  code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;background:#f4f6f9;border:1px solid #e6ebf2;border-radius:4px;padding:1px 5px;color:#b03a2e}
+  pre{background:#0f172a;color:#dbe6f5;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.65;margin:12px 0}
+  pre code{background:none;border:0;color:inherit;padding:0}
+  .tag{display:inline-block;font-size:11px;line-height:1.6;padding:1px 7px;border-radius:99px;border:1px solid;vertical-align:1px;white-space:nowrap;font-weight:500}
+  .t-doc{color:#1b5e20;border-color:#a5d6a7;background:#eef9ef}
+  .t-todo{color:#a15c07;border-color:#f0c987;background:#fff8ea}
+  .note{border-left:3px solid #f0c987;background:#fffaf1;padding:10px 14px;margin:16px 0;border-radius:0 6px 6px 0;font-size:13.5px}
+  .note.info{border-color:#bcd0f7;background:#f5f8ff}
+  .lede{color:#4a5a6c;font-size:14px}
+  .legend td:first-child{white-space:nowrap;width:120px}
+  footer{max-width:1280px;margin:0 auto;padding:0 20px 44px;color:#8a97a8;font-size:12.5px}
+  footer a{color:#6b7c90}
+  @media(max-width:900px){
+    .layout{display:block;padding:16px 14px 30px}
+    nav.toc{position:static;margin-bottom:18px}
+    main{padding:22px 18px 30px}
+    .topbar{padding:16px 18px}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>CC Shop · 项目文档</h1>
+  <div class="sub">演示电商网站（用户 / 商品 / 购物车 / 订单） · 文档版本 v0.1（草案） · 编制日期 2026-12-15</div>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#s0">0. 文档说明</a>
+    <a href="#s1">1. 项目定位</a>
+    <a href="#s2">2. 技术栈</a>
+    <a href="#s3">3. 模块划分</a>
+    <a href="#s4">4. 目录规划</a>
+    <a href="#s5">5. 启动与运行</a>
+    <a href="#s6">6. 数据与初始化</a>
+    <a href="#s7">7. 已知问题</a>
+    <a href="#s8">8. 待确认事项汇总</a>
+    <a href="#s9">9. 文档维护</a>
+  </nav>
+
+  <main>
+    <h2 id="s0">0. 文档说明</h2>
+    <p class="lede">本文档依据团队仓库 <code>cc-shop-plan</code> 中的 <code>README.md</code> 编写。该 README 是仓库当前唯一的内容文件，Git 历史也只有一次提交（<code>54f4c6d first commit</code>），<strong>尚无任何源码、依赖清单、测试或构建配置入库</strong>。</p>
+    <p>因此本文档只描述 README 已经写明的内容；README 未提及的部分一律标注「待确认」，不推断具体实现、不描述尚未存在的代码行为。</p>
+
+    <h3>标注体系</h3>
+    <table class="legend">
+      <thead><tr><th>标注</th><th>含义</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag t-doc">README 记载</span></td><td>可直接在 README 中找到依据的事实，可作为当前结论使用。</td></tr>
+        <tr><td><span class="tag t-todo">待确认</span></td><td>README 没有给出依据，需要实现或团队评审后才能确定，属于待决事项。</td></tr>
+      </tbody>
+    </table>
+    <div class="note info"><strong>阅读提示：</strong>本文中的目录结构、端口、演示账号均来自 README 的「目录」「启动」「演示账号」段落；由于代码尚未入库，这些路径目前仅为规划，磁盘上并不存在。</div>
+
+    <h2 id="s1">1. 项目定位</h2>
+    <p><span class="tag t-doc">README 记载</span> CC Shop 是一个「包含用户、商品、购物车、订单模块的演示电商网站」。</p>
+    <ul>
+      <li><strong>产品形态：</strong>前后端分离的 Web 单页应用，含面向普通用户的前台与面向管理员的后台。</li>
+      <li><strong>用途：</strong>演示 / 学习性质，覆盖电商主链路的完整流程：注册登录 → 浏览商品 → 加入购物车 → 下单 → 模拟支付 → 后台发货与完结。</li>
+      <li><strong>非目标：</strong>README 将支付明确为「模拟支付」，说明项目不接入真实支付渠道；README 未声明生产可用性，也未提及高并发、风控、合规等要求 <span class="tag t-todo">待确认</span>。</li>
+    </ul>
+
+    <h3>1.1 功能范围</h3>
+    <table>
+      <thead><tr><th>序号</th><th>功能域</th><th>README 记载内容</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>用户与认证</td><td>用户注册 / 登录 / 退出（JWT 鉴权，路由守卫）</td></tr>
+        <tr><td>2</td><td>商品</td><td>商品列表、关键词搜索、分类筛选、分页、商品详情</td></tr>
+        <tr><td>3</td><td>购物车</td><td>购物车增删改查（库存校验）</td></tr>
+        <tr><td>4</td><td>订单</td><td>下单（地址、库存扣减、清空购物车）、模拟支付、取消订单（库存回补）</td></tr>
+        <tr><td>5</td><td>管理后台</td><td>商品 / 分类增删改查、订单状态流转</td></tr>
+        <tr><td>6</td><td>订单状态</td><td>待支付 → 已支付 → 已发货 → 已完成；待支付可取消</td></tr>
+      </tbody>
+    </table>
+
+    <h3>1.2 范围之外</h3>
+    <p>以下能力 README 完全未提及，是否纳入范围 <span class="tag t-todo">待确认</span>：优惠券与促销、真实支付渠道、物流轨迹、商品评价、收藏、退款售后、库存预警、消息通知、多商户 / 多店铺、数据统计报表。</p>
+
+    <h2 id="s2">2. 技术栈</h2>
+    <table>
+      <thead><tr><th>层次</th><th>选型</th><th>说明与依据</th></tr></thead>
+      <tbody>
+        <tr><td>前端框架</td><td>Vue 3</td><td><span class="tag t-doc">README 记载</span> 单页应用，配合 Vite 作为构建与开发服务器。</td></tr>
+        <tr><td>前端路由</td><td>Vue Router</td><td><span class="tag t-doc">README 记载</span> 登录态通过「路由守卫」控制页面访问。</td></tr>
+        <tr><td>前端状态</td><td>Pinia</td><td><span class="tag t-doc">README 记载</span> README 目录段列出 <code>src/stores/</code> 下的 auth 与 cart 两个 store。</td></tr>
+        <tr><td>UI 组件库</td><td>Element Plus</td><td><span class="tag t-doc">README 记载</span> 仅列入技术栈，具体组件使用范围未说明。</td></tr>
+        <tr><td>HTTP 客户端</td><td>Axios</td><td><span class="tag t-doc">README 记载</span> 仅列入技术栈，未说明封装位置与拦截器策略。</td></tr>
+        <tr><td>后端运行时</td><td>Node.js</td><td><span class="tag t-doc">README 记载</span> 仅列出 Node.js，<strong>版本要求未记录</strong> <span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><td>后端框架</td><td>Express</td><td><span class="tag t-doc">README 记载</span> <code>server/</code> 为 Express API，默认监听 3000 端口。</td></tr>
+        <tr><td>数据库</td><td>SQLite（better-sqlite3）</td><td><span class="tag t-doc">README 记载</span> 单文件数据库 <code>server/shop.db</code>，首次启动自动建表并写入种子数据。</td></tr>
+        <tr><td>认证</td><td>JWT + bcryptjs</td><td><span class="tag t-doc">README 记载</span> JWT 用于接口鉴权，bcryptjs 用于密码哈希；令牌有效期、密钥来源未记录 <span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><td>包管理</td><td>npm</td><td><span class="tag t-doc">README 记载</span> 启动步骤使用 <code>npm install</code> 与 <code>npm run dev</code>；<code>server/</code> 与 <code>client/</code> 需分别安装与启动。</td></tr>
+      </tbody>
+    </table>
+    <div class="note"><strong>版本约束缺失：</strong>README 未固定任何依赖版本，也未记录 Node.js 版本。由于 better-sqlite3 是原生模块、需要本地编译工具链，建议在 <code>package.json</code> 建立后锁定版本并补充 <code>engines</code> 字段 <span class="tag t-todo">待确认</span>。</div>
+
+    <h2 id="s3">3. 模块划分</h2>
+    <p>README 的「功能」与「API 概览」两个段落共同界定了 6 个功能域。下表把功能点、后台路由模块和前端页面挂到一起，便于分工。</p>
+    <table>
+      <thead><tr><th>模块</th><th>功能点（README）</th><th>后端路由文件</th><th>接口前缀</th><th>前端页面</th></tr></thead>
+      <tbody>
+        <tr><td>用户 / 认证</td><td>注册、登录、退出、JWT 鉴权、路由守卫</td><td><code>routes/auth.js</code></td><td><code>/api/auth</code></td><td>登录、注册页 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>商品</td><td>列表、关键词搜索、分类筛选、分页、详情</td><td><code>routes/products.js</code></td><td><code>/api/products</code></td><td>商品列表页、商品详情页 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>分类</td><td>分类列表（公开）；分类维护（后台）</td><td><code>routes/categories.js</code></td><td><code>/api/categories</code></td><td>列表页分类筛选控件 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>购物车</td><td>增删改查，写入时做库存校验</td><td><code>routes/cart.js</code></td><td><code>/api/cart</code></td><td>购物车页 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>订单</td><td>下单（地址、库存扣减、清空购物车）、模拟支付、取消（库存回补）、列表与详情</td><td><code>routes/orders.js</code></td><td><code>/api/orders</code></td><td>订单列表页、订单详情页 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>管理后台</td><td>商品 / 分类增删改查、全部订单、订单状态流转</td><td><code>routes/admin.js</code></td><td><code>/api/admin</code></td><td><code>src/views/admin/</code></td></tr>
+      </tbody>
+    </table>
+
+    <h3>3.1 关键业务规则（README 明示）</h3>
+    <ol>
+      <li><strong>库存校验在购物车环节：</strong>购物车增删改查需要校验库存，添加数量不得超过可售库存。</li>
+      <li><strong>下单是三件事的组合：</strong>保存收货地址 → 扣减商品库存 → 清空购物车。</li>
+      <li><strong>取消订单需要库存回补：</strong>取消后商品库存应退回。</li>
+      <li><strong>订单状态机：</strong>待支付 → 已支付 → 已发货 → 已完成；只有「待支付」可取消。</li>
+      <li><strong>支付是模拟的：</strong>不接真实支付渠道，支付动作只推动订单状态。</li>
+      <li><strong>权限边界：</strong>购物车与订单接口要求登录；<code>/api/admin/*</code> 要求管理员；商品、分类列表与商品详情公开。</li>
+    </ol>
+    <p>以下实现细节 README 未规定，均属 <span class="tag t-todo">待确认</span>：库存回补的触发时机与事务边界、并发下单时的超卖防护、库存不足时是拒绝加购还是允许并提示、取消后订单的状态取值、地址是独立表还是订单快照字段、管理员能否操作他人订单。</p>
+
+    <h2 id="s4">4. 目录规划</h2>
+    <p>以下结构完全来自 README 的「目录」段落，代码尚未入库，属规划状态。</p>
+<pre><code>cc-shop-plan/
+├── README.md                 # 唯一事实来源
+├── server/                   # Express API
+│   ├── shop.db               # SQLite 数据文件，首次启动自动生成
+│   └── src/
+│       ├── db.js             # 建表
+│       ├── seed.js           # 种子数据
+│       └── routes/           # auth / products / categories / cart / orders / admin
+└── client/                   # Vue 3 前端
+    └── src/
+        ├── views/            # 页面（含 admin/ 管理后台）
+        └── stores/           # Pinia（auth / cart）</code></pre>
+
+    <h3>4.1 规划外的必需文件</h3>
+    <p>一个可运行的 Vite + Express 工程还需要下列文件，但 README 未列出，路径与命名 <span class="tag t-todo">待确认</span>（表中「用途」为按常规工程结构给出的说明，非 README 记载）：</p>
+    <table>
+      <thead><tr><th>路径</th><th>用途</th><th>状态</th></tr></thead>
+      <tbody>
+        <tr><td><code>server/package.json</code></td><td>后端依赖与 <code>npm run dev</code> 脚本</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td><code>client/package.json</code></td><td>前端依赖与 <code>npm run dev</code> 脚本</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td><code>client/index.html</code></td><td>Vite 入口 HTML</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td><code>client/vite.config.js</code></td><td>开发服务器端口 5173、代理配置</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td><code>client/src/main.js</code></td><td>应用入口：挂载 Router、Pinia、Element Plus</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td><code>client/src/router/</code></td><td>路由表与登录守卫</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td><code>client/src/api/</code></td><td>Axios 实例与接口封装</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td><code>.gitignore</code></td><td>排除 <code>node_modules</code>、<code>shop.db</code>、<code>.env</code></td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td><code>docs/</code></td><td>三份团队文档（本文件所在目录）</td><td>已生成（文档，不含代码）</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s5">5. 启动与运行</h2>
+    <p><span class="tag t-doc">README 记载</span> 需要两个终端，前后端分别安装依赖并启动。</p>
+    <h3>5.1 启动步骤</h3>
+<pre><code># 终端 1：后端（http://localhost:3000）
+cd server
+npm install
+npm run dev
+
+# 终端 2：前端（http://localhost:5173）
+cd client
+npm install
+npm run dev</code></pre>
+    <p>首次启动后端时会自动建表并写入种子数据，数据库文件为 <code>server/shop.db</code>。删除该文件后重启即可重置数据。</p>
+
+    <h3>5.2 访问地址</h3>
+    <table>
+      <thead><tr><th>服务</th><th>地址</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>后端 API</td><td><code>http://localhost:3000</code></td><td><span class="tag t-doc">README 记载</span> 接口统一以 <code>/api</code> 为前缀。</td></tr>
+        <tr><td>前端页面</td><td><code>http://localhost:5173</code></td><td><span class="tag t-doc">README 记载</span> Vite 开发服务器默认端口。</td></tr>
+        <tr><td>数据库文件</td><td><code>server/shop.db</code></td><td><span class="tag t-doc">README 记载</span> SQLite 单文件，无独立数据库服务。</td></tr>
+      </tbody>
+    </table>
+
+    <h3>5.3 演示账号</h3>
+    <table>
+      <thead><tr><th>角色</th><th>用户名</th><th>密码</th><th>可访问范围</th></tr></thead>
+      <tbody>
+        <tr><td>管理员</td><td><code>admin</code></td><td><code>admin123</code></td><td>全部前台功能 + <code>/api/admin/*</code> 管理接口</td></tr>
+        <tr><td>普通用户</td><td><code>demo</code></td><td><code>demo123</code></td><td>前台功能：商品、购物车、订单</td></tr>
+      </tbody>
+    </table>
+    <p>演示账号由种子数据写入，因此重置 <code>shop.db</code> 后账号会恢复为初始状态。种子数据的具体内容（商品数量、分类、示例订单）README 未说明 <span class="tag t-todo">待确认</span>。</p>
+
+    <h3>5.4 环境与配置</h3>
+    <ul>
+      <li>前置条件：Node.js 运行时与 npm（README 只写了 <code>npm install</code>，未记录版本要求 <span class="tag t-todo">待确认</span>）。</li>
+      <li>JWT 密钥、数据库路径、服务端口是否通过环境变量配置，README 未记载 <span class="tag t-todo">待确认</span>。</li>
+      <li>是否需要配置 CORS 以允许 5173 访问 3000，README 未记载 <span class="tag t-todo">待确认</span>。</li>
+      <li>运行提示（非 README 记载）：better-sqlite3 为原生模块，安装时若缺少编译工具链可能失败，需按团队约定补充环境说明 <span class="tag t-todo">待确认</span>。</li>
+    </ul>
+
+    <h2 id="s6">6. 数据与初始化</h2>
+    <table>
+      <thead><tr><th>项目</th><th>现状</th><th>状态</th></tr></thead>
+      <tbody>
+        <tr><td>建表方式</td><td>由 <code>src/db.js</code> 在启动时执行建表</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>种子数据</td><td>由 <code>src/seed.js</code> 写入，含 <code>admin</code> 与 <code>demo</code> 两个演示账号</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>表结构</td><td>表名、字段、索引、外键约束均未记录</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>种子数据规模</td><td>商品、分类、订单的初始条数未记录</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>重置方式</td><td>删除 <code>server/shop.db</code> 后重启后端</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>数据一致性</td><td>下单扣库存、取消回补库存是否为同一事务，未记录</td><td><span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>迁移机制</td><td>README 只描述自动建表，无版本化迁移说明</td><td><span class="tag t-todo">待确认</span></td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s7">7. 已知问题</h2>
+    <ul>
+      <li><strong>README 文末存在编码残留：</strong>文件末尾被追加了一段 UTF-16LE 编码的 <code># cc-shop-plan</code>，在文本编辑器中会显示为带 <code>\0</code> 的隔字符。建议清理，是否处理 <span class="tag t-todo">待确认</span>。</li>
+      <li><strong>文档与实现不一致的风险：</strong>仓库无源码，README 中的目录、接口、启动方式均未经验证；实现落地后需回填并复核本文档。</li>
+      <li><strong>管理端创建接口路径存疑：</strong>README 的 API 概览把 <code>POST</code> 与 <code>/api/admin/products/:id</code> 写在一起，创建操作是否需要不带 <code>:id</code> 的路径 <span class="tag t-todo">待确认</span>，详见接口规范文档。</li>
+      <li><strong>缺失工程约定：</strong>仓库没有 <code>CONTRIBUTING</code>、lint 配置、测试框架或 CI，团队约定文档为此提供了建议基线。</li>
+    </ul>
+
+    <h2 id="s8">8. 待确认事项汇总</h2>
+    <table>
+      <thead><tr><th>编号</th><th>事项</th><th>影响</th><th>建议处理</th></tr></thead>
+      <tbody>
+        <tr><td>Q1</td><td>Node.js 版本要求</td><td>环境一致性、原生模块安装</td><td>在建 <code>package.json</code> 时写入 <code>engines</code></td></tr>
+        <tr><td>Q2</td><td>依赖版本是否锁定</td><td>构建可重复性</td><td>提交 lock 文件</td></tr>
+        <tr><td>Q3</td><td>数据库表结构与地址字段</td><td>接口字段、订单快照设计</td><td>先定 schema 再定接口</td></tr>
+        <tr><td>Q4</td><td>种子数据规模与内容</td><td>演示效果、测试基线</td><td>在 <code>seed.js</code> 中明确并记录</td></tr>
+        <tr><td>Q5</td><td>JWT 密钥来源、有效期、传输方式</td><td>鉴权实现与安全</td><td>环境变量 + 明确 header 约定</td></tr>
+        <tr><td>Q6</td><td>库存不足时的具体行为</td><td>购物车与下单体验</td><td>明确「拒绝加购」或「允许但下单校验」</td></tr>
+        <tr><td>Q7</td><td>取消订单后的状态取值</td><td>状态机完整性</td><td>在接口规范中补充</td></tr>
+        <tr><td>Q8</td><td>库存扣减 / 回补的事务与并发策略</td><td>数据一致性、超卖</td><td>使用事务并在评审清单中检查</td></tr>
+        <tr><td>Q9</td><td>分页默认值与上限</td><td>接口契约</td><td>在接口规范中补充</td></tr>
+        <tr><td>Q10</td><td>错误码与响应包裹格式</td><td>前后端联调</td><td>采用接口规范中的建议草案</td></tr>
+        <tr><td>Q11</td><td>CORS 与环境变量方案</td><td>本地联调</td><td>统一配置并补充 .env 示例</td></tr>
+        <tr><td>Q12</td><td>测试范围与 CI</td><td>质量保障</td><td>见团队约定测试章节</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s9">9. 文档维护</h2>
+    <ul>
+      <li>本文件与 <code>docs/api-spec.html</code>、<code>docs/team-conventions.html</code> 同属项目文档集，互为引用。</li>
+      <li><strong>事实来源优先级：</strong>代码与 README 冲突时以代码现状为准，但需同步修正 README；README 与本文档冲突时以 README 为准。</li>
+      <li><strong>变更流程：</strong>功能或接口变化时，先更新 README，再同步接口规范与本文档，并在下方变更记录中登记。</li>
+      <li><strong>标注要求：</strong>新增内容若缺少依据，必须显式标注「待确认」，不得以确定语气描述未实现的行为。</li>
+    </ul>
+
+    <h3>变更记录</h3>
+    <table>
+      <thead><tr><th>版本</th><th>日期</th><th>变更内容</th><th>依据</th></tr></thead>
+      <tbody>
+        <tr><td>v0.1</td><td>2026-12-15</td><td>首次成文：项目定位、技术栈、模块划分、目录规划、启动方式与待确认清单</td><td>README.md（提交 54f4c6d）</td></tr>
+      </tbody>
+    </table>
+  </main>
+</div>
+
+<footer>
+  CC Shop 项目文档 · v0.1 草案 · 依据仓库 <code>cc-shop-plan</code> 的 <code>README.md</code>（唯一提交 54f4c6d）整理 · 未标注依据的内容均为待确认事项
+</footer>
+
+</body>
+</html>

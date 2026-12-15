@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CC Shop 接口规范</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f7f8fa;color:#1c2530;font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+  .topbar{background:#0f172a;color:#e8eef7;padding:20px 32px;border-bottom:3px solid #2f6fed}
+  .topbar h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.5px}
+  .topbar .sub{margin-top:6px;font-size:12.5px;color:#9fb0c6}
+  .layout{display:flex;align-items:flex-start;max-width:1280px;margin:0 auto;padding:24px 20px 40px;gap:28px}
+  nav.toc{position:sticky;top:24px;flex:0 0 216px;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:14px 14px 16px;font-size:13.5px}
+  nav.toc strong{display:block;font-size:11.5px;color:#7b8a9c;letter-spacing:1.2px;margin:0 0 8px 8px}
+  nav.toc a{display:block;color:#3d4b5c;text-decoration:none;padding:4px 8px;border-left:2px solid transparent}
+  nav.toc a:hover{color:#2f6fed;border-left-color:#2f6fed;background:#f3f7ff}
+  main{flex:1 1 auto;min-width:0;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:30px 36px 40px}
+  h2{font-size:19px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e8ef;scroll-margin-top:20px}
+  h2:first-child{margin-top:0}
+  h3{font-size:15.5px;margin:24px 0 8px;color:#22303f}
+  h4{font-size:14px;margin:18px 0 6px;color:#33445a}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:4px 0}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid #e3e8ef;padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f3f6fa;font-weight:600;color:#33445a}
+  tbody tr:nth-child(even) td{background:#fbfcfe}
+  code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;background:#f4f6f9;border:1px solid #e6ebf2;border-radius:4px;padding:1px 5px;color:#b03a2e}
+  pre{background:#0f172a;color:#dbe6f5;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.65;margin:12px 0}
+  pre code{background:none;border:0;color:inherit;padding:0}
+  .tag{display:inline-block;font-size:11px;line-height:1.6;padding:1px 7px;border-radius:99px;border:1px solid;vertical-align:1px;white-space:nowrap;font-weight:500}
+  .t-doc{color:#1b5e20;border-color:#a5d6a7;background:#eef9ef}
+  .t-todo{color:#a15c07;border-color:#f0c987;background:#fff8ea}
+  .t-sug{color:#1d4ed8;border-color:#bcd0f7;background:#eef4ff}
+  .note{border-left:3px solid #f0c987;background:#fffaf1;padding:10px 14px;margin:16px 0;border-radius:0 6px 6px 0;font-size:13.5px}
+  .note.info{border-color:#bcd0f7;background:#f5f8ff}
+  .lede{color:#4a5a6c;font-size:14px}
+  .ep{border:1px solid #e3e8ef;border-radius:8px;padding:14px 16px 6px;margin:16px 0;background:#fcfdff}
+  .ep h4{margin:0 0 10px;font-size:14.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600}
+  .ep .path{font-family:"SFMono-Regular",Consolas,monospace;font-size:13px;color:#17212f;font-weight:600;background:none;border:0;padding:0}
+  .m{font-size:11px;font-weight:700;letter-spacing:.5px;padding:2px 7px;border-radius:4px;color:#fff;font-family:"SFMono-Regular",Consolas,monospace}
+  .m.get{background:#1f8a4c}.m.post{background:#2f6fed}.m.put{background:#b45309}.m.delete{background:#b3261e}
+  .kv{margin:0 0 8px}
+  .kv th{width:92px;background:#f6f8fb;font-size:13px}
+  .kv td{background:#fff;font-size:13px}
+  .kv tbody tr:nth-child(even) td{background:#fff}
+  footer{max-width:1280px;margin:0 auto;padding:0 20px 44px;color:#8a97a8;font-size:12.5px}
+  @media(max-width:900px){
+    .layout{display:block;padding:16px 14px 30px}
+    nav.toc{position:static;margin-bottom:18px}
+    main{padding:22px 18px 30px}
+    .topbar{padding:16px 18px}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>CC Shop · 接口规范</h1>
+  <div class="sub">REST API v0.1（草案） · 前缀 <code style="color:#cfe0f7;background:none;border:0">/api</code> · 编制日期 2026-12-15</div>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#s0">0. 说明与依据</a>
+    <a href="#s1">1. 通用约定</a>
+    <a href="#s2">2. 鉴权与权限</a>
+    <a href="#s3">3. 响应与错误处理</a>
+    <a href="#s4">4. 接口总览</a>
+    <a href="#s5">5. 认证接口</a>
+    <a href="#s6">6. 商品与分类</a>
+    <a href="#s7">7. 购物车接口</a>
+    <a href="#s8">8. 订单接口</a>
+    <a href="#s9">9. 管理后台接口</a>
+    <a href="#s10">10. 订单状态机</a>
+    <a href="#s11">11. 契约待确认清单</a>
+  </nav>
+
+  <main>
+    <h2 id="s0">0. 说明与依据</h2>
+    <p class="lede">本规范依据仓库 <code>cc-shop-plan</code> 的 <code>README.md</code>「API 概览」段落整理。README 只给出了<strong>方法、路径、用途说明和权限等级</strong>四类信息，<strong>没有定义任何请求体字段、响应体字段、错误码或分页默认值</strong>。</p>
+
+    <h3>0.1 标注体系</h3>
+    <table>
+      <thead><tr><th>标注</th><th>含义</th></tr></thead>
+      <tbody>
+        <tr><td><span class="tag t-doc">README 记载</span></td><td>方法、路径、用途、权限等可直接在 README 中查到的内容。</td></tr>
+        <tr><td><span class="tag t-todo">待确认</span></td><td>README 未定义，需在实现前由团队确定。本文不会用确定语气描述其内容。</td></tr>
+        <tr><td><span class="tag t-sug">建议草案</span></td><td>为便于联调给出的最小建议，<strong>未经实现验证，也未获团队确认</strong>，采纳前需评审。</td></tr>
+      </tbody>
+    </table>
+    <div class="note"><strong>重要：</strong>本文档不描述任何已实现的接口行为。仓库中不存在 <code>server/</code> 源码，所有「请求体」「响应」字段均为待确认或建议草案，不能作为既成契约直接对接。</div>
+
+    <h2 id="s1">1. 通用约定</h2>
+    <table>
+      <thead><tr><th>项目</th><th>约定</th><th>依据</th></tr></thead>
+      <tbody>
+        <tr><td>协议与主机</td><td><code>http://localhost:3000</code></td><td><span class="tag t-doc">README 记载</span> 后端启动于 3000 端口</td></tr>
+        <tr><td>路径前缀</td><td>统一 <code>/api</code></td><td><span class="tag t-doc">README 记载</span> API 概览中所有路径均以 <code>/api</code> 开头</td></tr>
+        <tr><td>资源命名</td><td>小写复数名词：<code>auth</code>、<code>products</code>、<code>categories</code>、<code>cart</code>、<code>orders</code>、<code>admin</code></td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>数据格式</td><td>JSON（请求与响应）</td><td><span class="tag t-todo">待确认</span> README 未写明 Content-Type 与包裹结构</td></tr>
+        <tr><td>字符编码</td><td>UTF-8</td><td><span class="tag t-todo">待确认</span> 按 Web 常规约定</td></tr>
+        <tr><td>分页参数</td><td>查询参数 <code>page</code>、<code>pageSize</code></td><td><span class="tag t-doc">README 记载</span> 仅商品列表出现，默认值与上限 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>筛选参数</td><td>商品列表支持 <code>search</code>（关键词）、<code>category</code>（分类）</td><td><span class="tag t-doc">README 记载</span> 参数取值类型与匹配方式 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>路径参数</td><td><code>:id</code> 表示资源主键，出现于商品、购物车项、订单、后台资源</td><td><span class="tag t-doc">README 记载</span> <code>id</code> 为整数还是字符串 <span class="tag t-todo">待确认</span></td></tr>
+        <tr><td>时间与金额</td><td>未定义</td><td><span class="tag t-todo">待确认</span> 时间格式、时区、金额是否以「分」为单位存储均无记载</td></tr>
+        <tr><td>跨域</td><td>前端 5173 调用后端 3000，需要 CORS</td><td><span class="tag t-todo">待确认</span> README 未记载 CORS 配置</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s2">2. 鉴权与权限</h2>
+    <p><span class="tag t-doc">README 记载</span> 认证方式为 JWT，权限分为三档：公开、登录、管理员。</p>
+    <table>
+      <thead><tr><th>权限等级</th><th>含义</th><th>失败时的预期结果</th></tr></thead>
+      <tbody>
+        <tr><td>公开</td><td>无需令牌即可访问</td><td>—</td></tr>
+        <tr><td>登录</td><td>请求必须携带有效 JWT，且只能操作当前用户自己的数据</td><td><span class="tag t-sug">建议草案</span> 401</td></tr>
+        <tr><td>管理员</td><td>JWT 有效且用户角色为管理员</td><td><span class="tag t-sug">建议草案</span> 未登录 401，非管理员 403</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>令牌传输方式</strong>：README 未规定使用 <code>Authorization: Bearer &lt;token&gt;</code> 还是 Cookie <span class="tag t-todo">待确认</span>。</li>
+      <li><strong>令牌有效期与刷新</strong>：未记载 <span class="tag t-todo">待确认</span>。</li>
+      <li><strong>前端存储位置</strong>：README 只记载 Pinia 中存在 auth store 与路由守卫，令牌存放于 localStorage 还是 Pinia 内存 <span class="tag t-todo">待确认</span>。</li>
+      <li><strong>越权访问</strong>：普通用户通过 <code>/api/orders/:id</code> 访问他人订单应返回 403 还是 404，未记载 <span class="tag t-todo">待确认</span>。</li>
+    </ul>
+
+    <h2 id="s3">3. 响应与错误处理</h2>
+    <div class="note"><strong>本节全部为建议草案：</strong>README 未定义响应结构、状态码与错误格式，仓库也没有可验证的实现。以下内容供开工前评审确定，<strong>不是既有约定</strong>。</div>
+
+    <h3>3.1 成功响应形态（建议草案）</h3>
+    <p>两种可选风格，需二选一并全项目统一 <span class="tag t-todo">待确认</span>：</p>
+    <ul>
+      <li>直接返回资源对象 / 数组（REST 常见做法）；</li>
+      <li>统一包裹为 <code>{ "data": ... }</code>，列表额外带 <code>{ "data": [...], "page": 1, "pageSize": 10, "total": 42 }</code>。</li>
+    </ul>
+<pre><code>// 建议草案：列表响应（包裹风格）
+{
+  "data": [ { "id": 1, "name": "示例商品" } ],
+  "page": 1,
+  "pageSize": 10,
+  "total": 42
+}</code></pre>
+
+    <h3>3.2 错误响应形态（建议草案）</h3>
+<pre><code>{
+  "error": {
+    "code": "STOCK_INSUFFICIENT",
+    "message": "库存不足",
+    "details": { "productId": 3, "available": 2 }
+  }
+}</code></pre>
+    <p><code>message</code> 面向用户可读，<code>code</code> 供前端做分支处理，<code>details</code> 可选。此结构 <span class="tag t-todo">待确认</span>。</p>
+
+    <h3>3.3 状态码约定（建议草案）</h3>
+    <table>
+      <thead><tr><th>状态码</th><th>语义</th><th>典型场景</th></tr></thead>
+      <tbody>
+        <tr><td>200 OK</td><td>查询或更新成功</td><td>列表、详情、修改购物车数量、支付、取消、状态流转</td></tr>
+        <tr><td>201 Created</td><td>资源创建成功</td><td>注册、加入购物车、下单、新增商品 / 分类</td></tr>
+        <tr><td>400 Bad Request</td><td>参数缺失或格式非法</td><td>缺少必填字段、<code>page</code> 非数字、状态值不在枚举内</td></tr>
+        <tr><td>401 Unauthorized</td><td>未登录或令牌无效 / 过期</td><td>缺少令牌、令牌解析失败</td></tr>
+        <tr><td>403 Forbidden</td><td>已登录但无权限</td><td>普通用户访问 <code>/api/admin/*</code>；操作他人订单</td></tr>
+        <tr><td>404 Not Found</td><td>资源不存在</td><td>商品、购物车项、订单、分类 ID 不存在</td></tr>
+        <tr><td>409 Conflict</td><td>状态或数据冲突</td><td>库存不足、重复用户名、非「待支付」订单执行取消、非法状态流转</td></tr>
+        <tr><td>500 Internal Server Error</td><td>服务端异常</td><td>数据库错误、未捕获异常</td></tr>
+      </tbody>
+    </table>
+
+    <h3>3.4 错误码枚举（建议草案）</h3>
+    <table>
+      <thead><tr><th>错误码</th><th>HTTP</th><th>含义</th><th>出现接口</th></tr></thead>
+      <tbody>
+        <tr><td><code>VALIDATION_ERROR</code></td><td>400</td><td>请求参数校验失败</td><td>全部写接口</td></tr>
+        <tr><td><code>INVALID_CREDENTIALS</code></td><td>401</td><td>用户名或密码错误</td><td>登录</td></tr>
+        <tr><td><code>UNAUTHORIZED</code></td><td>401</td><td>缺少令牌或令牌无效</td><td>所有需登录接口</td></tr>
+        <tr><td><code>FORBIDDEN</code></td><td>403</td><td>无权限（非管理员 / 非资源属主）</td><td>后台接口、订单接口</td></tr>
+        <tr><td><code>NOT_FOUND</code></td><td>404</td><td>目标资源不存在</td><td>详情、修改、删除类接口</td></tr>
+        <tr><td><code>DUPLICATE_USERNAME</code></td><td>409</td><td>用户名已被占用</td><td>注册</td></tr>
+        <tr><td><code>STOCK_INSUFFICIENT</code></td><td>409</td><td>库存不足</td><td>加入购物车、修改数量、下单</td></tr>
+        <tr><td><code>CART_ITEM_NOT_FOUND</code></td><td>404</td><td>购物车项不存在</td><td>修改 / 删除购物车</td></tr>
+        <tr><td><code>ORDER_STATUS_INVALID</code></td><td>409</td><td>当前订单状态不允许该操作</td><td>支付、取消、状态流转</td></tr>
+        <tr><td><code>INTERNAL_ERROR</code></td><td>500</td><td>服务端异常</td><td>全部</td></tr>
+      </tbody>
+    </table>
+    <p>错误码命名风格（大写下划线）、是否携带国际化文案、是否需要请求追踪 ID，均 <span class="tag t-todo">待确认</span>。</p>
+
+    <h2 id="s4">4. 接口总览</h2>
+    <p>下表把 README 的合并写法拆成独立接口（例如 <code>GET/POST /api/cart</code> 拆为两条），共 22 条。<strong>路径与权限为 README 原文，请求与响应字段均未定义。</strong></p>
+    <table>
+      <thead><tr><th>编号</th><th>方法</th><th>路径</th><th>说明</th><th>权限</th><th>来源</th></tr></thead>
+      <tbody>
+        <tr><td>A1</td><td>POST</td><td><code>/api/auth/register</code></td><td>注册</td><td>公开</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>A2</td><td>POST</td><td><code>/api/auth/login</code></td><td>登录</td><td>公开</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>A3</td><td>GET</td><td><code>/api/auth/me</code></td><td>当前用户</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>B1</td><td>GET</td><td><code>/api/products</code></td><td>商品列表（搜索、分类、分页）</td><td>公开</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>B2</td><td>GET</td><td><code>/api/products/:id</code></td><td>商品详情</td><td>公开</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>B3</td><td>GET</td><td><code>/api/categories</code></td><td>分类列表</td><td>公开</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>C1</td><td>GET</td><td><code>/api/cart</code></td><td>购物车查询</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>C2</td><td>POST</td><td><code>/api/cart</code></td><td>加入购物车</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>C3</td><td>PUT</td><td><code>/api/cart/:id</code></td><td>修改数量</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>C4</td><td>DELETE</td><td><code>/api/cart/:id</code></td><td>删除购物车项</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>D1</td><td>POST</td><td><code>/api/orders</code></td><td>下单</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>D2</td><td>GET</td><td><code>/api/orders</code></td><td>订单列表</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>D3</td><td>GET</td><td><code>/api/orders/:id</code></td><td>订单详情</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>D4</td><td>POST</td><td><code>/api/orders/:id/pay</code></td><td>模拟支付</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>D5</td><td>POST</td><td><code>/api/orders/:id/cancel</code></td><td>取消订单</td><td>登录</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>E1</td><td>POST</td><td><code>/api/admin/products/:id</code></td><td>商品管理（新增，路径写法存疑）</td><td>管理员</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>E2</td><td>PUT</td><td><code>/api/admin/products/:id</code></td><td>商品管理（修改）</td><td>管理员</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>E3</td><td>DELETE</td><td><code>/api/admin/products/:id</code></td><td>商品管理（删除）</td><td>管理员</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>E4</td><td>POST</td><td><code>/api/admin/categories/:id</code></td><td>分类管理（新增，路径写法存疑）</td><td>管理员</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>E5</td><td>PUT</td><td><code>/api/admin/categories/:id</code></td><td>分类管理（修改）</td><td>管理员</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>E6</td><td>DELETE</td><td><code>/api/admin/categories/:id</code></td><td>分类管理（删除）</td><td>管理员</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>E7</td><td>GET</td><td><code>/api/admin/orders</code></td><td>全部订单</td><td>管理员</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>E8</td><td>PUT</td><td><code>/api/admin/orders/:id/status</code></td><td>订单状态流转</td><td>管理员</td><td><span class="tag t-doc">README 记载</span></td></tr>
+      </tbody>
+    </table>
+    <div class="note"><strong>路径疑点：</strong>README 将 <code>POST</code> 与 <code>/api/admin/products/:id</code> 写在同一行（分类同理）。创建资源通常不需要 <code>:id</code>，是否需要改为 <code>POST /api/admin/products</code> 或由服务端忽略 <code>:id</code>，<span class="tag t-todo">待确认</span>。本文按 README 原样保留。</div>
+
+    <h2 id="s5">5. 认证接口</h2>
+
+    <div class="ep">
+      <h4><span class="m post">POST</span><span class="path">/api/auth/register</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>注册新用户</td></tr>
+        <tr><th>权限</th><td>公开</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> README 未定义字段。演示账号为「用户名 + 密码」形式，因此至少需要用户名与密码（此推断未经验证）。是否需要邮箱、昵称、角色字段，均无记载。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 未定义。是否返回 JWT（注册即登录）或仅返回创建结果，无记载。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 400 参数非法、409 用户名已存在。</td></tr>
+        <tr><th>备注</th><td>密码必须以 bcryptjs 哈希后存储（README 记载使用 bcryptjs）；响应中不得出现密码或哈希。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m post">POST</span><span class="path">/api/auth/login</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>登录并获取访问凭证</td></tr>
+        <tr><th>权限</th><td>公开</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> 应为用户名与密码，字段名未定义。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 按 JWT 鉴权推断应返回令牌，是否同时返回用户信息与角色，无记载。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 400 缺参、401 用户名或密码错误（不区分具体哪项错误）。</td></tr>
+        <tr><th>备注</th><td>演示账号 <code>admin/admin123</code>、<code>demo/demo123</code> 由种子数据提供。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m get">GET</span><span class="path">/api/auth/me</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>获取当前登录用户信息（用于前端刷新后恢复登录态）</td></tr>
+        <tr><th>权限</th><td>登录</td></tr>
+        <tr><th>请求参数</th><td>无业务参数，依赖令牌识别用户。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 至少应包含用户标识与角色（后端需据此区分管理员），具体字段未定义。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 401 令牌缺失或无效。</td></tr>
+      </table>
+    </div>
+
+    <h2 id="s6">6. 商品与分类接口</h2>
+
+    <div class="ep">
+      <h4><span class="m get">GET</span><span class="path">/api/products</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>商品列表，支持关键词搜索、分类筛选、分页</td></tr>
+        <tr><th>权限</th><td>公开</td></tr>
+        <tr><th>查询参数</th><td><span class="tag t-doc">README 记载</span> <code>search</code>（关键词）、<code>category</code>（分类）、<code>page</code>（页码）、<code>pageSize</code>（每页数量）。<br>类型与规则 <span class="tag t-todo">待确认</span>：<code>category</code> 传分类 ID 还是名称、<code>search</code> 匹配商品名还是描述、默认排序、默认 <code>pageSize</code>、上限、是否允许空值。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 列表结构、分页元信息（总数 / 总页数）字段名均未定义。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 400 分页参数非法；无结果时返回空数组而非 404。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m get">GET</span><span class="path">/api/products/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>商品详情</td></tr>
+        <tr><th>权限</th><td>公开</td></tr>
+        <tr><th>路径参数</th><td><code>id</code> 商品标识，类型 <span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 是否包含库存、分类信息、图文详情字段均未定义。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 404 商品不存在；非数字 ID 返回 400 或 404。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m get">GET</span><span class="path">/api/categories</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>分类列表，供前台筛选与后台表单下拉使用</td></tr>
+        <tr><th>权限</th><td>公开</td></tr>
+        <tr><th>请求参数</th><td>README 未提及分页或筛选参数；是否需要分页 <span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 是否返回树形结构（父子分类）无记载。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span>。</td></tr>
+      </table>
+    </div>
+
+    <h2 id="s7">7. 购物车接口</h2>
+    <p><span class="tag t-doc">README 记载</span> 购物车接口全部要求登录，且「增删改查」过程中需要做库存校验。</p>
+
+    <div class="ep">
+      <h4><span class="m get">GET</span><span class="path">/api/cart</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>查询当前用户购物车</td></tr>
+        <tr><th>权限</th><td>登录（只能查看自己的购物车）</td></tr>
+        <tr><th>请求参数</th><td>无。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 是否返回商品快照（名称、单价、图片）、小计与合计金额，字段名未定义。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 401 未登录；空购物车返回空列表。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m post">POST</span><span class="path">/api/cart</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>加入购物车</td></tr>
+        <tr><th>权限</th><td>登录</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> 至少需要商品标识与数量，字段名未定义。同一商品重复加入是累加数量还是覆盖，无记载。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 返回购物车项还是完整购物车，无记载。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 400 数量非法、404 商品不存在、409 库存不足。</td></tr>
+        <tr><th>备注</th><td>README 明确要求库存校验，因此加入数量需与剩余库存比较；校验时机（加购时 / 下单时 / 两者）<span class="tag t-todo">待确认</span>。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m put">PUT</span><span class="path">/api/cart/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>修改购物车项数量</td></tr>
+        <tr><th>权限</th><td>登录（仅限本人的购物车项）</td></tr>
+        <tr><th>路径参数</th><td><code>id</code> 为购物车项标识（非商品标识），类型 <span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> 数量字段名未定义；数量为 0 是否等同删除，无记载。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 404 购物车项不存在、409 库存不足、403 操作他人购物车。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m delete">DELETE</span><span class="path">/api/cart/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>删除购物车项</td></tr>
+        <tr><th>权限</th><td>登录（仅限本人的购物车项）</td></tr>
+        <tr><th>路径参数</th><td><code>id</code> 购物车项标识。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 返回 200 空响应还是更新后的购物车。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> 删除不存在的项返回 404 还是幂等成功。</td></tr>
+      </table>
+    </div>
+
+    <h2 id="s8">8. 订单接口</h2>
+    <p><span class="tag t-doc">README 记载</span> 下单需携带地址、扣减库存并清空购物车；支付为模拟；取消需回补库存且仅「待支付」可取消。</p>
+
+    <div class="ep">
+      <h4><span class="m post">POST</span><span class="path">/api/orders</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>下单：创建订单、扣减库存、清空购物车</td></tr>
+        <tr><th>权限</th><td>登录</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> README 只说明需要「地址」，字段结构未定义（收件人、电话、详细地址是平铺还是嵌套，是否保存为订单快照）。<br>下单商品来源 <span class="tag t-todo">待确认</span>：是提交购物车全部商品，还是允许指定部分购物车项 / 直接指定商品，README 未记载。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 应返回订单号与状态，字段名未定义。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 400 地址缺失、409 库存不足、401 未登录。</td></tr>
+        <tr><th>备注</th><td>扣库存、清购物车、建订单应处于同一事务；事务与回滚策略未记载 <span class="tag t-todo">待确认</span>。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m get">GET</span><span class="path">/api/orders</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>当前用户的订单列表</td></tr>
+        <tr><th>权限</th><td>登录（仅本人订单）</td></tr>
+        <tr><th>查询参数</th><td><span class="tag t-todo">待确认</span> README 未提及分页、状态筛选或时间范围，是否需要均无记载。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 是否包含订单明细行，字段未定义。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 401 未登录。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m get">GET</span><span class="path">/api/orders/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>订单详情</td></tr>
+        <tr><th>权限</th><td>登录（仅本人订单）</td></tr>
+        <tr><th>路径参数</th><td><code>id</code> 订单标识或订单号，形式 <span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 应收录商品明细、地址、状态、金额，字段未定义。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> 他人订单一律 403 还是返回 404 以避免泄露，无记载。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m post">POST</span><span class="path">/api/orders/:id/pay</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>模拟支付：将订单从待支付推进为已支付</td></tr>
+        <tr><th>权限</th><td>登录（仅本人订单）</td></tr>
+        <tr><th>请求体</th><td>README 未要求支付参数；是否接受支付方式字段 <span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 返回更新后的订单状态或仅成功标志。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 404 订单不存在、409 订单非待支付状态。</td></tr>
+        <tr><th>备注</th><td>不接入真实支付渠道（README 明示「模拟支付」）；重复支付应被拒绝。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m post">POST</span><span class="path">/api/orders/:id/cancel</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>取消订单并回补库存</td></tr>
+        <tr><th>权限</th><td>登录（仅本人订单）</td></tr>
+        <tr><th>前置条件</th><td>仅「待支付」状态可取消（README 明示）。</td></tr>
+        <tr><th>请求体</th><td>README 未要求取消原因；是否需要原因字段 <span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 取消后的状态取值未定义（如「已取消」是否为独立状态）。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 404 订单不存在、409 当前状态不可取消。</td></tr>
+        <tr><th>备注</th><td>库存回补需与状态更新在同一事务，避免部分成功 <span class="tag t-todo">待确认</span>。</td></tr>
+      </table>
+    </div>
+
+    <h2 id="s9">9. 管理后台接口</h2>
+    <p><span class="tag t-doc">README 记载</span> 所有 <code>/api/admin/*</code> 接口要求管理员权限。README 用「POST/PUT/DELETE + <code>/api/admin/products/:id</code>」概括商品与分类的增删改查，本文按方法拆分为独立条目。</p>
+
+    <div class="ep">
+      <h4><span class="m post">POST</span><span class="path">/api/admin/products/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>新增商品（路径写法待确认）</td></tr>
+        <tr><th>权限</th><td>管理员</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> 商品名称、价格、库存、分类、图片等字段未定义。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 是否返回新建商品及其 ID。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 400 字段非法、401/403 鉴权失败、404 分类不存在。</td></tr>
+        <tr><th>备注</th><td>新增操作携带 <code>:id</code> 语义不通，需团队确认最终路径（<code>POST /api/admin/products</code> 或保留原样）。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m put">PUT</span><span class="path">/api/admin/products/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>修改商品</td></tr>
+        <tr><th>权限</th><td>管理员</td></tr>
+        <tr><th>路径参数</th><td><code>id</code> 商品标识。</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> 是全量覆盖还是部分更新，未定义。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 404 商品不存在、400 字段非法。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m delete">DELETE</span><span class="path">/api/admin/products/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>删除商品</td></tr>
+        <tr><th>权限</th><td>管理员</td></tr>
+        <tr><th>请求参数</th><td>路径参数 <code>id</code>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> 商品已被订单引用时是物理删除、软删除还是拒绝删除，无记载。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m post">POST</span><span class="path">/api/admin/categories/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>新增分类（路径写法待确认）</td></tr>
+        <tr><th>权限</th><td>管理员</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> 分类名称、排序、父级等字段未定义。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 400 字段非法、409 名称重复。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m put">PUT</span><span class="path">/api/admin/categories/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>修改分类</td></tr>
+        <tr><th>权限</th><td>管理员</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 404 分类不存在。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m delete">DELETE</span><span class="path">/api/admin/categories/:id</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>删除分类</td></tr>
+        <tr><th>权限</th><td>管理员</td></tr>
+        <tr><th>请求参数</th><td>路径参数 <code>id</code>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> 分类下仍有商品时是否阻止删除，无记载。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m get">GET</span><span class="path">/api/admin/orders</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>查看全部用户的订单</td></tr>
+        <tr><th>权限</th><td>管理员</td></tr>
+        <tr><th>查询参数</th><td><span class="tag t-todo">待确认</span> 是否支持按状态、用户、时间筛选及分页，README 未提及。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 是否包含下单用户信息，字段未定义。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 401/403。</td></tr>
+      </table>
+    </div>
+
+    <div class="ep">
+      <h4><span class="m put">PUT</span><span class="path">/api/admin/orders/:id/status</span><span class="tag t-doc">README 记载</span></h4>
+      <table class="kv">
+        <tr><th>用途</th><td>订单状态流转（如已支付 → 已发货 → 已完成）</td></tr>
+        <tr><th>权限</th><td>管理员</td></tr>
+        <tr><th>请求体</th><td><span class="tag t-todo">待确认</span> 目标状态字段名与取值枚举未定义（中文状态还是英文枚举值）。</td></tr>
+        <tr><th>合法流转</th><td>需符合状态机（见第 10 节）；是否允许跳过中间状态（如已支付直接改已完成）<span class="tag t-todo">待确认</span>。</td></tr>
+        <tr><th>响应</th><td><span class="tag t-todo">待确认</span> 返回更新后的订单。</td></tr>
+        <tr><th>错误</th><td><span class="tag t-todo">待确认</span> <span class="tag t-sug">建议草案</span> 400 状态值非法、404 订单不存在、409 非法流转。</td></tr>
+      </table>
+    </div>
+
+    <h2 id="s10">10. 订单状态机</h2>
+    <p><span class="tag t-doc">README 记载</span> 订单状态为「待支付 → 已支付 → 已发货 → 已完成」，且「待支付可取消」。</p>
+    <table>
+      <thead><tr><th>当前状态</th><th>操作</th><th>结果状态</th><th>可执行角色</th><th>副作用</th><th>依据</th></tr></thead>
+      <tbody>
+        <tr><td>待支付</td><td>模拟支付 <code>POST /api/orders/:id/pay</code></td><td>已支付</td><td>登录用户（本人）</td><td>无库存变化</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>待支付</td><td>取消 <code>POST /api/orders/:id/cancel</code></td><td>取消后的状态 <span class="tag t-todo">待确认</span></td><td>登录用户（本人）</td><td>库存回补</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>已支付</td><td>后台状态流转</td><td>已发货</td><td>管理员</td><td>无</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>已发货</td><td>后台状态流转</td><td>已完成</td><td>管理员</td><td>无</td><td><span class="tag t-doc">README 记载</span></td></tr>
+        <tr><td>已支付 / 已发货 / 已完成</td><td>取消</td><td>不允许</td><td>—</td><td>—</td><td><span class="tag t-doc">README 记载</span>（仅待支付可取消）</td></tr>
+        <tr><td>已完成</td><td>任意后续流转</td><td>终态</td><td>—</td><td>—</td><td><span class="tag t-todo">待确认</span> 终态是否还有售后退款流程</td></tr>
+      </tbody>
+    </table>
+    <div class="note"><strong>待确认：</strong>状态在数据库与接口中的字面量（如 <code>pending</code> / <code>paid</code> / <code>shipped</code> / <code>completed</code> / <code>cancelled</code>）、取消后是否可重新下单、管理员能否把订单改回前一状态，README 均未规定。状态枚举需在实现前锁定，并作为前后端共用常量。</div>
+
+    <h2 id="s11">11. 契约待确认清单</h2>
+    <p>开工前必须补齐的接口契约项，按优先级排列。补齐方式建议：先定数据库 schema，再回填本节并同步 README 的 API 概览。</p>
+    <table>
+      <thead><tr><th>编号</th><th>待确认项</th><th>涉及接口</th><th>影响</th></tr></thead>
+      <tbody>
+        <tr><td>K1</td><td>令牌传输方式（Header 或 Cookie）与有效期</td><td>所有登录态接口</td><td>前端 Axios 拦截器实现</td></tr>
+        <tr><td>K2</td><td>响应包裹结构（裸资源 或 <code>data</code> 包裹）</td><td>全部</td><td>前后端联调方式</td></tr>
+        <tr><td>K3</td><td>错误体结构与错误码枚举</td><td>全部</td><td>前端错误提示与分支处理</td></tr>
+        <tr><td>K4</td><td>用户字段（用户名规则、是否需邮箱、角色取值）</td><td>A1–A3</td><td>注册校验、管理员判定</td></tr>
+        <tr><td>K5</td><td>商品字段（价格类型、库存、图片、上下架）</td><td>B1、B2、E1–E3</td><td>表结构与表单</td></tr>
+        <tr><td>K6</td><td>分类字段（是否支持多级、排序）</td><td>B3、E4–E6</td><td>前台筛选控件</td></tr>
+        <tr><td>K7</td><td>分页默认值与上限、排序规则</td><td>B1、D2、E7</td><td>列表性能与体验</td></tr>
+        <tr><td>K8</td><td>购物车项唯一性（同商品是否合并）与数量上限</td><td>C2、C3</td><td>库存校验逻辑</td></tr>
+        <tr><td>K9</td><td>下单入参（地址结构、商品来源）</td><td>D1</td><td>订单表设计</td></tr>
+        <tr><td>K10</td><td>订单状态字面量枚举与取消后状态</td><td>D4、D5、E8</td><td>状态机与前端展示</td></tr>
+        <tr><td>K11</td><td>金额计算口径（单价快照、总计、是否含运费）</td><td>D1–D3</td><td>订单金额一致性</td></tr>
+        <tr><td>K12</td><td>管理端创建接口的最终路径</td><td>E1、E4</td><td>路由定义</td></tr>
+      </tbody>
+    </table>
+  </main>
+</div>
+
+<footer>
+  CC Shop 接口规范 · v0.1 草案 · 仅依据 <code>cc-shop-plan</code> 的 <code>README.md</code>「API 概览」 · 请求体 / 响应体 / 错误码均为待确认或建议草案，未经实现验证
+</footer>
+
+</body>
+</html>
