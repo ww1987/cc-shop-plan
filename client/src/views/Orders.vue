@@ -97,7 +97,7 @@ onMounted(fetchOrders);
           <div class="order-side">
             <div class="order-total">
               <span class="total-label">合计</span>
-              <span class="price">{{ formatCents(order.total_amount_cents) }}</span>
+              <span class="price">{{ formatCents(order.total_cents) }}</span>
             </div>
             <el-button class="detail-btn" size="small" @click="router.push(`/orders/${order.id}`)">
               查看详情

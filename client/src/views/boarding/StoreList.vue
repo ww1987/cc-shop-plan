@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { listStores } from '../../api/boarding';
-import { formatMoney } from '../../utils/boarding';
+import { formatCents } from '../../utils';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
 
@@ -82,7 +82,7 @@ onMounted(fetchStores);
               <router-link :to="`/boarding/stores/${store.id}`">{{ store.name }}</router-link>
             </h2>
             <span class="store-price">
-              <strong>{{ formatMoney(store.min_daily_price_cents) }}</strong>
+              <strong>{{ formatCents(store.min_daily_price_cents) }}</strong>
               <small>/晚起</small>
             </span>
           </div>

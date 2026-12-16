@@ -7,9 +7,9 @@ import { listStoresForAdmin } from '../../api/adminStores';
 import {
   ADMIN_BOARDING_FILTERS,
   boardingStatusMap,
-  formatMoney,
   shortDate,
 } from '../../utils/boarding';
+import { formatCents } from '../../utils';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -208,7 +208,7 @@ onMounted(() => {
                 v-if="row.balance_cents - row.balance_paid_cents > 0"
                 class="is-due"
               >
-                {{ formatMoney(row.balance_cents - row.balance_paid_cents) }}
+                {{ formatCents(row.balance_cents - row.balance_paid_cents) }}
               </span>
               <span v-else-if="row.balance_cents > 0" class="settled">已结清</span>
               <span v-else class="cell-meta">—</span>

@@ -136,8 +136,8 @@ onMounted(fetchRecord);
           </div>
           <div class="info-item">
             <dt>退款金额</dt>
-            <dd :class="{ 'is-refund': record.refund_amount_cents }">
-              {{ record.refund_amount_cents ? formatCents(record.refund_amount_cents) : '待审核确认' }}
+            <dd :class="{ 'is-refund': record.refund_cents }">
+              {{ record.refund_cents ? formatCents(record.refund_cents) : '待审核确认' }}
             </dd>
           </div>
           <div class="info-item">

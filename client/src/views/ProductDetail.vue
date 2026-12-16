@@ -6,7 +6,7 @@ import api from '../api';
 import { getProduct } from '../api/products';
 import { useAuthStore } from '../stores/auth';
 import { useCartStore } from '../stores/cart';
-import { formatPrice } from '../utils';
+import { formatCents } from '../utils';
 import { speciesLabel, stageLabel, shelfLifeLabel } from '../utils/pet';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -89,7 +89,7 @@ onMounted(fetchProduct);
       <div class="detail-info">
         <p class="eyebrow">{{ product.category_name || '未分类' }}</p>
         <h1 class="detail-title">{{ product.name }}</h1>
-        <p class="detail-price price">{{ formatPrice(product.price) }}</p>
+        <p class="detail-price price">{{ formatCents(product.price_cents) }}</p>
         <p class="detail-desc">{{ product.description || '暂无描述' }}</p>
 
         <dl class="specs">

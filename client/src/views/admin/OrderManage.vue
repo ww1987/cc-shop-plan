@@ -95,7 +95,7 @@ onMounted(fetchOrders);
       <el-table-column prop="username" label="用户" width="90" />
       <el-table-column label="金额" width="100">
         <template #default="{ row }">
-          <span class="cell-price">{{ formatCents(row.total_amount_cents) }}</span>
+          <span class="cell-price">{{ formatCents(row.total_cents) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="92">

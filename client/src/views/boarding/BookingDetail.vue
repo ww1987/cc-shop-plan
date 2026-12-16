@@ -7,10 +7,10 @@ import {
   BOARDING_STEPS,
   boardingStatusMap,
   boardingStep,
-  formatMoney,
   refundTierHint,
   weekdayLabel,
 } from '../../utils/boarding';
+import { formatCents } from '../../utils';
 import { petSpeciesLabel } from '../../utils/pet';
 import { formatDateTime, parseUtc } from '../../utils/datetime';
 import StatusTag from '../../components/StatusTag.vue';
@@ -52,7 +52,7 @@ const refundText = computed(() => {
   const value = booking.value;
   if (value?.refund_cents === null || value?.refund_cents === undefined) return '';
   const rate = Math.round(Number(value.refund_rate || 0) * 100);
-  return `已退 ${formatMoney(value.refund_cents)}（${rate}%）`;
+  return `已退 ${formatCents(value.refund_cents)}（${rate}%）`;
 });
 
 const balanceDue = computed(() =>
@@ -87,7 +87,7 @@ async function pay() {
     return;
   }
   const confirmed = await ElMessageBox.confirm(
-    `需支付定金 ${formatMoney(booking.value.deposit_cents)}，支付成功后房态锁定。`,
+    `需支付定金 ${formatCents(booking.value.deposit_cents)}，支付成功后房态锁定。`,
     '支付定金',
     { type: 'warning', confirmButtonText: '确认支付', cancelButtonText: '稍后支付' }
   ).catch(() => false);
@@ -308,15 +308,15 @@ onBeforeUnmount(() => clearInterval(timer));
               </div>
               <div>
                 <dt>超期加收</dt>
-                <dd>{{ formatMoney(booking.surcharge_cents || 0) }}</dd>
+                <dd>{{ formatCents(booking.surcharge_cents || 0) }}</dd>
               </div>
               <div>
                 <dt>尾款金额</dt>
-                <dd>{{ formatMoney(booking.balance_cents || 0) }}</dd>
+                <dd>{{ formatCents(booking.balance_cents || 0) }}</dd>
               </div>
               <div>
                 <dt>尾款已结清</dt>
-                <dd>{{ formatMoney(booking.balance_paid_cents || 0) }}</dd>
+                <dd>{{ formatCents(booking.balance_paid_cents || 0) }}</dd>
               </div>
               <div>
                 <dt>结清时间</dt>
@@ -325,7 +325,7 @@ onBeforeUnmount(() => clearInterval(timer));
             </dl>
             <p class="report-hint" :class="{ 'is-due': balanceDue > 0 }">
               <template v-if="balanceDue > 0">
-                尾款 {{ formatMoney(balanceDue) }} 待门店结清，结清后预约会标记为已完成。
+                尾款 {{ formatCents(balanceDue) }} 待门店结清，结清后预约会标记为已完成。
               </template>
               <template v-else>
                 尾款已结清，寄养服务已完成；笼位占用已在离店时释放。
@@ -338,37 +338,37 @@ onBeforeUnmount(() => clearInterval(timer));
             <ul class="nightly-list">
               <li v-for="night in booking.nightly" :key="night.date">
                 <span>{{ night.date }} {{ weekdayLabel(night.date) }}</span>
-                <span>{{ formatMoney(night.price_cents) }}</span>
+                <span>{{ formatCents(night.price_cents) }}</span>
               </li>
             </ul>
             <dl class="amount-list">
               <div>
                 <dt>房费合计 · {{ booking.nights }} 晚</dt>
-                <dd>{{ formatMoney(booking.room_total_cents) }}</dd>
+                <dd>{{ formatCents(booking.room_total_cents) }}</dd>
               </div>
               <div>
                 <dt>定金（{{ Math.round(Number(booking.deposit_rate || 0) * 100) }}%）</dt>
-                <dd>{{ formatMoney(booking.deposit_cents) }}</dd>
+                <dd>{{ formatCents(booking.deposit_cents) }}</dd>
               </div>
               <div>
                 <dt>已支付</dt>
-                <dd>{{ formatMoney(booking.paid_cents) }}</dd>
+                <dd>{{ formatCents(booking.paid_cents) }}</dd>
               </div>
               <div v-if="booking.surcharge_cents">
                 <dt>超期加收（{{ booking.overdue_nights }} 晚）</dt>
-                <dd>{{ formatMoney(booking.surcharge_cents) }}</dd>
+                <dd>{{ formatCents(booking.surcharge_cents) }}</dd>
               </div>
               <div v-if="booking.balance_cents">
                 <dt>尾款</dt>
-                <dd>{{ formatMoney(booking.balance_cents) }}</dd>
+                <dd>{{ formatCents(booking.balance_cents) }}</dd>
               </div>
               <div v-if="booking.balance_paid_cents" class="refund-row">
                 <dt>尾款已结清</dt>
-                <dd>{{ formatMoney(booking.balance_paid_cents) }}</dd>
+                <dd>{{ formatCents(booking.balance_paid_cents) }}</dd>
               </div>
               <div v-if="booking.refund_cents !== null && booking.refund_cents !== undefined" class="refund-row">
                 <dt>已退定金</dt>
-                <dd>{{ formatMoney(booking.refund_cents) }}</dd>
+                <dd>{{ formatCents(booking.refund_cents) }}</dd>
               </div>
             </dl>
             <p class="amount-note">金额为下单时快照，后续调价不影响本单。</p>
@@ -402,7 +402,7 @@ onBeforeUnmount(() => clearInterval(timer));
               支付截止 {{ formatDateTime(booking.pay_deadline_at) }}（本地时间）
             </p>
             <p class="action-hint">
-              定金 {{ formatMoney(booking.deposit_cents) }}，支付成功后预约转为已确认；超时未支付会自动取消并释放房态。
+              定金 {{ formatCents(booking.deposit_cents) }}，支付成功后预约转为已确认；超时未支付会自动取消并释放房态。
             </p>
             <el-button
               type="primary"
@@ -434,7 +434,7 @@ onBeforeUnmount(() => clearInterval(timer));
 
           <template v-else-if="booking.status === 'checked_out'">
             <p class="action-title">{{ balanceDue > 0 ? '已离店，待结算' : '尾款已结清' }}</p>
-            <p v-if="balanceDue > 0" class="action-charge">{{ formatMoney(balanceDue) }}</p>
+            <p v-if="balanceDue > 0" class="action-charge">{{ formatCents(balanceDue) }}</p>
             <p class="action-hint">
               <template v-if="balanceDue > 0">
                 尾款 = 房费 − 定金 + 超期加收（{{ booking.overdue_nights || 0 }} 晚），门店结清后预约完成。
@@ -484,7 +484,7 @@ onBeforeUnmount(() => clearInterval(timer));
         <div class="quote-head">
           <div>
             <p class="quote-label">本次取消预计退款</p>
-            <p class="quote-amount">{{ formatMoney(quote.refund_cents) }}</p>
+            <p class="quote-amount">{{ formatCents(quote.refund_cents) }}</p>
           </div>
           <span class="quote-tier" :class="`tier-${tierHint.tone}`">{{ quote.tier_label }}</span>
         </div>
@@ -494,7 +494,7 @@ onBeforeUnmount(() => clearInterval(timer));
         <dl class="quote-facts">
           <div>
             <dt>定金</dt>
-            <dd>{{ formatMoney(quote.deposit_cents) }}</dd>
+            <dd>{{ formatCents(quote.deposit_cents) }}</dd>
           </div>
           <div>
             <dt>退款比例</dt>
@@ -506,7 +506,7 @@ onBeforeUnmount(() => clearInterval(timer));
           </div>
           <div>
             <dt>扣除</dt>
-            <dd>{{ quote.tier === 'unpaid' ? '—' : formatMoney(quote.deduct_cents) }}</dd>
+            <dd>{{ quote.tier === 'unpaid' ? '—' : formatCents(quote.deduct_cents) }}</dd>
           </div>
         </dl>
 

@@ -87,16 +87,14 @@ async function submitReview() {
   const record = reviewRecord.value;
   if (!record) return;
 
-  let refundCents = 0;
   if (reviewMode.value === 'approve') {
     const amount = Number(reviewForm.refundAmount);
     if (!Number.isFinite(amount) || amount <= 0) {
       reviewError.value = '退款金额必须大于 0';
       return;
     }
-    // 表单仍按元填写，提交前四舍五入到整数分（契约 v2 只接收分）
-    refundCents = Math.round(amount * 100);
-    if (refundCents > record.item_amount_cents) {
+    // 契约 v2：审批请求体仍按元提交，只做“不超过行实付（分）”的前端预判
+    if (Math.round(amount * 100) > record.item_amount_cents) {
       reviewError.value = `退款金额不能超过该行实付 ${formatCents(record.item_amount_cents)}`;
       return;
     }
@@ -111,7 +109,7 @@ async function submitReview() {
   submitting.value = true;
   try {
     if (reviewMode.value === 'approve') {
-      await approveAfterSale(record.id, refundCents);
+      await approveAfterSale(record.id, Number(reviewForm.refundAmount));
       ElMessage.success('已同意售后，等待执行退款');
     } else {
       await rejectAfterSale(record.id, reviewForm.reason.trim());
@@ -128,7 +126,7 @@ async function submitReview() {
 
 async function executeRefund(record) {
   const confirmed = await ElMessageBox.confirm(
-    `确认对「${record.product_name}」执行模拟退款 ${formatCents(record.refund_amount_cents)}？（演示环境不产生真实打款）`,
+    `确认对「${record.product_name}」执行模拟退款 ${formatCents(record.refund_cents)}？（演示环境不产生真实打款）`,
     '执行退款',
     { type: 'warning', confirmButtonText: '确认退款', cancelButtonText: '取消' }
   ).catch(() => false);
@@ -236,7 +234,7 @@ onMounted(fetchRecords);
           <template #default="{ row }">
             <div class="cell-stack">
               <span class="cell-amount">{{ formatCents(row.item_amount_cents) }}</span>
-              <span v-if="row.refund_amount_cents" class="cell-refund">退 {{ formatCents(row.refund_amount_cents) }}</span>
+              <span v-if="row.refund_cents" class="cell-refund">退 {{ formatCents(row.refund_cents) }}</span>
               <span v-else class="cell-meta">未录入退款</span>
             </div>
           </template>
@@ -340,7 +338,7 @@ onMounted(fetchRecords);
           </div>
           <div>
             <dt>退款金额</dt>
-            <dd>{{ detailRecord.refund_amount_cents ? formatCents(detailRecord.refund_amount_cents) : '—' }}</dd>
+            <dd>{{ detailRecord.refund_cents ? formatCents(detailRecord.refund_cents) : '—' }}</dd>
           </div>
           <div>
             <dt>申请时间</dt>

@@ -107,7 +107,7 @@ async function fetchOrder() {
 
 async function pay() {
   await ElMessageBox.confirm(
-    `确认支付 ${formatCents(order.value.total_amount_cents)} 吗？（演示环境，不会真实扣款）`,
+    `确认支付 ${formatCents(order.value.total_cents)} 吗？（演示环境，不会真实扣款）`,
     '模拟支付',
     { type: 'info', confirmButtonText: '确认支付', cancelButtonText: '取消' }
   );
@@ -176,8 +176,8 @@ onMounted(fetchOrder);
               <div v-if="item.after_sale" class="item-after-sale">
                 <StatusTag :status="item.after_sale.status" :map="afterSaleStatusMap" />
                 <span class="as-type">{{ item.after_sale.type_label }}</span>
-                <span v-if="item.after_sale.refund_amount_cents" class="as-refund">
-                  退款 {{ formatCents(item.after_sale.refund_amount_cents) }}
+                <span v-if="item.after_sale.refund_cents" class="as-refund">
+                  退款 {{ formatCents(item.after_sale.refund_cents) }}
                   <template v-if="item.after_sale.refunded_at">
                     · {{ formatDateTime(item.after_sale.refunded_at) }}
                   </template>
@@ -218,7 +218,7 @@ onMounted(fetchOrder);
       <div class="footer-bar">
         <div class="amount">
           <span class="amount-label">订单金额</span>
-          <span class="price">{{ formatCents(order.total_amount_cents) }}</span>
+          <span class="price">{{ formatCents(order.total_cents) }}</span>
         </div>
         <div class="actions">
           <el-button v-if="order.status === 'pending'" @click="cancel">取消订单</el-button>

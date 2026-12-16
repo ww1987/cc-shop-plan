@@ -167,9 +167,9 @@ onMounted(fetchRecords);
               <span class="amount-label">行实付</span>
               <strong>{{ formatCents(record.item_amount_cents) }}</strong>
             </div>
-            <div v-if="record.refund_amount_cents" class="amount">
+            <div v-if="record.refund_cents" class="amount">
               <span class="amount-label">退款金额</span>
-              <strong class="is-refund">{{ formatCents(record.refund_amount_cents) }}</strong>
+              <strong class="is-refund">{{ formatCents(record.refund_cents) }}</strong>
             </div>
             <div class="card-actions">
               <el-button size="small" @click="router.push(`/after-sales/${record.id}`)">

@@ -15,12 +15,7 @@ export const orderStatusMap = {
   no_show: { label: '未到店', tone: 'neutral' },
 };
 
-// 元口径页面（商品/购物车/结算）使用；订单与售后已改整数分，用 formatCents
-export function formatPrice(value) {
-  return `¥${Number(value || 0).toFixed(2)}`;
-}
-
-// 契约 v2：金额统一为整数分（*_cents），展示时在此处折算成元
+// 契约 v2：接口金额一律为整数分（*_cents），全站展示统一走这里折算成元
 export function formatCents(cents) {
   return `¥${(Number(cents || 0) / 100).toFixed(2)}`;
 }

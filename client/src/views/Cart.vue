@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
 import { useCartStore } from '../stores/cart';
-import { formatPrice } from '../utils';
+import { formatCents } from '../utils';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
@@ -105,7 +105,7 @@ function checkout() {
             </div>
           </div>
 
-          <div class="line-price" data-label="单价">{{ formatPrice(item.price) }}</div>
+          <div class="line-price" data-label="单价">{{ formatCents(item.price_cents) }}</div>
 
           <div class="line-qty">
             <el-input-number
@@ -117,7 +117,7 @@ function checkout() {
             />
           </div>
 
-          <div class="line-sub price" data-label="小计">{{ formatPrice(item.price * item.quantity) }}</div>
+          <div class="line-sub price" data-label="小计">{{ formatCents(item.price_cents * item.quantity) }}</div>
 
           <div class="line-remove">
             <el-button link type="danger" @click="removeItem(item)">移除</el-button>
@@ -136,7 +136,7 @@ function checkout() {
           </div>
           <div class="summary-row">
             <dt>商品金额</dt>
-            <dd>{{ formatPrice(cart.total) }}</dd>
+            <dd>{{ formatCents(cart.total) }}</dd>
           </div>
           <div class="summary-row">
             <dt>运费</dt>
@@ -146,7 +146,7 @@ function checkout() {
 
         <div class="summary-total">
           <span>合计</span>
-          <span class="price">{{ formatPrice(cart.total) }}</span>
+          <span class="price">{{ formatCents(cart.total) }}</span>
         </div>
 
         <el-button type="primary" size="large" class="checkout-btn" @click="checkout">去结算</el-button>

@@ -9,6 +9,7 @@ import {
   updateProduct,
 } from '../../api/admin';
 import { listCategories } from '../../api/products';
+import { formatCents } from '../../utils';
 import { PRODUCT_SPECIES, PRODUCT_STAGES, speciesLabel, stageLabel } from '../../utils/pet';
 
 const products = ref([]);
@@ -98,7 +99,8 @@ function openEdit(row) {
   Object.assign(form, {
     name: row.name,
     description: row.description,
-    price: row.price,
+    // 表单按元填写/提交，回填时把整数分折算成元
+    price: Number((row.price_cents / 100).toFixed(2)),
     stock: row.stock,
     image_url: row.image_url,
     category_id: row.category_id,
@@ -246,7 +248,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="价格" width="96">
         <template #default="{ row }">
-          <span class="cell-price">¥{{ Number(row.price).toFixed(2) }}</span>
+          <span class="cell-price">{{ formatCents(row.price_cents) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="库存" width="76">

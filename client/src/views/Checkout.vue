@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import api from '../api';
 import { useCartStore } from '../stores/cart';
-import { formatPrice } from '../utils';
+import { formatCents } from '../utils';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
@@ -105,9 +105,9 @@ async function submitOrder() {
             <li v-for="item in cart.items" :key="item.id" class="item-row">
               <div class="item-info">
                 <span class="item-name">{{ item.name }}</span>
-                <span class="item-meta">{{ formatPrice(item.price) }} × {{ item.quantity }}</span>
+                <span class="item-meta">{{ formatCents(item.price_cents) }} × {{ item.quantity }}</span>
               </div>
-              <span class="item-sub">{{ formatPrice(item.price * item.quantity) }}</span>
+              <span class="item-sub">{{ formatCents(item.price_cents * item.quantity) }}</span>
             </li>
           </ul>
         </div>
@@ -123,7 +123,7 @@ async function submitOrder() {
           </div>
           <div class="summary-row">
             <dt>商品金额</dt>
-            <dd>{{ formatPrice(cart.total) }}</dd>
+            <dd>{{ formatCents(cart.total) }}</dd>
           </div>
           <div class="summary-row">
             <dt>运费</dt>
@@ -132,7 +132,7 @@ async function submitOrder() {
         </dl>
         <div class="summary-total">
           <span>合计</span>
-          <span class="price">{{ formatPrice(cart.total) }}</span>
+          <span class="price">{{ formatCents(cart.total) }}</span>
         </div>
         <el-button type="primary" size="large" class="submit-btn" :loading="submitting" native-type="submit">
           提交订单
