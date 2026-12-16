@@ -4,13 +4,12 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
 import { createAfterSale } from '../api/afterSales';
-import { formatPrice } from '../utils';
+import { formatCents } from '../utils';
 import {
   AFTER_SALE_TYPES,
   afterSaleDeadline,
   afterSaleStatusMap,
   canApplyAfterSale,
-  formatCents,
   itemAmountCents,
 } from '../utils/afterSale';
 import { formatDateTime } from '../utils/datetime';
@@ -108,7 +107,7 @@ async function fetchOrder() {
 
 async function pay() {
   await ElMessageBox.confirm(
-    `确认支付 ${formatPrice(order.value.total_amount)} 吗？（演示环境，不会真实扣款）`,
+    `确认支付 ${formatCents(order.value.total_amount_cents)} 吗？（演示环境，不会真实扣款）`,
     '模拟支付',
     { type: 'info', confirmButtonText: '确认支付', cancelButtonText: '取消' }
   );
@@ -171,14 +170,14 @@ onMounted(fetchOrder);
             <div class="item-info">
               <span class="item-name">{{ item.product_name }}</span>
               <span class="item-meta">
-                {{ formatPrice(item.price) }} × {{ item.quantity }} · 行实付
+                {{ formatCents(item.unit_price_cents) }} × {{ item.quantity }} · 行实付
                 {{ formatCents(itemAmountCents(item)) }}
               </span>
               <div v-if="item.after_sale" class="item-after-sale">
                 <StatusTag :status="item.after_sale.status" :map="afterSaleStatusMap" />
                 <span class="as-type">{{ item.after_sale.type_label }}</span>
-                <span v-if="item.after_sale.refund_cents" class="as-refund">
-                  退款 {{ formatCents(item.after_sale.refund_cents) }}
+                <span v-if="item.after_sale.refund_amount_cents" class="as-refund">
+                  退款 {{ formatCents(item.after_sale.refund_amount_cents) }}
                   <template v-if="item.after_sale.refunded_at">
                     · {{ formatDateTime(item.after_sale.refunded_at) }}
                   </template>
@@ -195,7 +194,7 @@ onMounted(fetchOrder);
               </p>
             </div>
             <div class="item-side">
-              <span class="item-sub">{{ formatPrice(item.price * item.quantity) }}</span>
+              <span class="item-sub">{{ formatCents(item.unit_price_cents * item.quantity) }}</span>
               <el-button
                 v-if="itemStates[item.id]?.ok"
                 size="small"
@@ -219,7 +218,7 @@ onMounted(fetchOrder);
       <div class="footer-bar">
         <div class="amount">
           <span class="amount-label">订单金额</span>
-          <span class="price">{{ formatPrice(order.total_amount) }}</span>
+          <span class="price">{{ formatCents(order.total_amount_cents) }}</span>
         </div>
         <div class="actions">
           <el-button v-if="order.status === 'pending'" @click="cancel">取消订单</el-button>

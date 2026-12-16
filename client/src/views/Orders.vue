@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../api';
-import { formatPrice } from '../utils';
+import { formatCents } from '../utils';
 import { formatDateTime } from '../utils/datetime';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
@@ -97,7 +97,7 @@ onMounted(fetchOrders);
           <div class="order-side">
             <div class="order-total">
               <span class="total-label">合计</span>
-              <span class="price">{{ formatPrice(order.total_amount) }}</span>
+              <span class="price">{{ formatCents(order.total_amount_cents) }}</span>
             </div>
             <el-button class="detail-btn" size="small" @click="router.push(`/orders/${order.id}`)">
               查看详情

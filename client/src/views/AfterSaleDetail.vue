@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { cancelAfterSale, getAfterSale } from '../api/afterSales';
-import { afterSaleStatusMap, formatCents } from '../utils/afterSale';
+import { formatCents } from '../utils';
+import { afterSaleStatusMap } from '../utils/afterSale';
 import { formatDateTime } from '../utils/datetime';
 import { safeExternalUrl } from '../utils/url';
 import StatusTag from '../components/StatusTag.vue';
@@ -135,8 +136,8 @@ onMounted(fetchRecord);
           </div>
           <div class="info-item">
             <dt>退款金额</dt>
-            <dd :class="{ 'is-refund': record.refund_cents }">
-              {{ record.refund_cents ? formatCents(record.refund_cents) : '待审核确认' }}
+            <dd :class="{ 'is-refund': record.refund_amount_cents }">
+              {{ record.refund_amount_cents ? formatCents(record.refund_amount_cents) : '待审核确认' }}
             </dd>
           </div>
           <div class="info-item">

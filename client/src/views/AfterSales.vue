@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { cancelAfterSale, listAfterSales } from '../api/afterSales';
-import { AFTER_SALE_FILTERS, afterSaleStatusMap, formatCents } from '../utils/afterSale';
+import { formatCents } from '../utils';
+import { AFTER_SALE_FILTERS, afterSaleStatusMap } from '../utils/afterSale';
 import { formatDateTime } from '../utils/datetime';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
@@ -166,9 +167,9 @@ onMounted(fetchRecords);
               <span class="amount-label">行实付</span>
               <strong>{{ formatCents(record.item_amount_cents) }}</strong>
             </div>
-            <div v-if="record.refund_cents" class="amount">
+            <div v-if="record.refund_amount_cents" class="amount">
               <span class="amount-label">退款金额</span>
-              <strong class="is-refund">{{ formatCents(record.refund_cents) }}</strong>
+              <strong class="is-refund">{{ formatCents(record.refund_amount_cents) }}</strong>
             </div>
             <div class="card-actions">
               <el-button size="small" @click="router.push(`/after-sales/${record.id}`)">

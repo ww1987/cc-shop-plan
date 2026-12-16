@@ -31,13 +31,9 @@ export function afterSaleTypeLabel(type) {
   return AFTER_SALE_TYPES.find((item) => item.value === type)?.label || type;
 }
 
-export function formatCents(cents) {
-  return `¥${(Number(cents || 0) / 100).toFixed(2)}`;
-}
-
-// 行实付（分）= round(price × 100) × quantity，与后端同一口径
+// 行实付（分）= 单价（分）× 数量，与后端同一口径
 export function itemAmountCents(item) {
-  return Math.round(Number(item?.price || 0) * 100) * Number(item?.quantity || 0);
+  return Number(item?.unit_price_cents || 0) * Number(item?.quantity || 0);
 }
 
 export function afterSaleDeadline(order) {
