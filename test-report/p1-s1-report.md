@@ -102,3 +102,34 @@ MySQL 连接池 + 行锁下，库存 1 时 4 个用户并发下单：**1 成功 
 | S1-D5 | P3 | 死锁重试目前仅有实现与手工确定性验证，没有常驻自动化用例，建议补 `withTransaction` 重试单测 |
 
 S1-D1（`--verify` 无效）、S1-D3（页脚 SQLite 文案）已修复并复验通过。
+
+## 5. 002 迁移核对与 3c2e4e3 回归（2026-12-16 第三轮）
+
+- 合并：后端 `p1/s1-mysql-cents@3c2e4e3` → merge **`241ced1`**（前端无新提交，保持 `56ab4bf`）
+
+### 002 迁移与结构
+
+| 项目 | 结果 |
+| --- | --- |
+| `DB_NAME=cc_shop npm run db:migrate` | 「数据库结构已是最新」；本环境 `cc_shop` 已记录 `001_init` + `002_money_unsigned_checks`（均在 09:01:09 应用） |
+| `SHOW CREATE TABLE order_items` | `unit_price_cents bigint unsigned NOT NULL`；`chk_order_items_price (unit_price_cents >= 0)`、`chk_order_items_quantity (quantity > 0)` 两个 CHECK 均存在 |
+| 仅记录 001 的旧库回归 | `server/test/migration-verify.test.js`「已有库仅记录 001 时补应用 002 并改为无符号」覆盖并通过 |
+
+### 结果
+
+| 项目 | 结果 |
+| --- | --- |
+| 后端 `npm test` | **38/38 通过**（新增 `db-retry.test.js`、迁移发现/组合校验等 2 例） |
+| 只读对账（新夹具库 `cc_shop_fixture2`） | 迁移 exit 0；`--verify` 连续两次 exit 0（不写库）；`--verify --force` exit 1 |
+| `db:reset` 无 `--yes` | exit 1，提示「确认后执行：npm run db:reset -- --yes」，数据完好 |
+| 尾款/退款文案 | `settle 1.234` → 400「金额最多两位小数且不能为负」；`approve 10.001` → 400 同文案 |
+| 并发加购 5 路 | 5×200，无 500，购物车合并为 1 行、数量 5 |
+| 下单死锁重试 | `db-retry.test.js` 通过（有限重试、耗尽抛错、非重试错误不重试） |
+| 前端 build | 成功（6.95s）；页脚含「Vue 3 · Express · MySQL 构建…」 |
+| 购物主链路 | 订单 `total_cents=5000`，支付/发货/完成 → 售后 `item_amount_cents=1000`，审批 10 元 → `refund_cents=1000` |
+| 寄养主链路 | 预约支付 → 入住 → 离店 `balance_cents=17920` → 结清 → 完成 |
+
+### 遗留
+
+- 无阻塞缺陷。历史 S1-D2（有符号）、S1-D4（文案）、S1-D5（死锁用例）均已修复并复验。
+- 观察：合并环境与本沙箱的 `cc_shop` 迁移记录存在差异（本环境已含 002），002 的幂等/补齐能力已由自动化用例保证，不影响结论。
