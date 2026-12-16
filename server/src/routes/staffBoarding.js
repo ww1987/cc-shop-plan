@@ -72,6 +72,50 @@ function updateStatus(bookingId, fromStatus, fields, values) {
   if (!info.changes) throw new HttpError(409, '预约状态已被其他操作变更，请刷新后重试');
 }
 
+// ---------- 入住选笼：只读查询区间内全空闲的启用笼位 ----------
+router.get('/cages', (req, res) => {
+  const roomTypeId = normalizeId(req.query.roomTypeId, '房型 ID');
+  const checkIn = B.normalizeDate(req.query.checkIn, '入住日期');
+  const checkOut = B.normalizeDate(req.query.checkOut, '离店日期');
+  if (checkOut <= checkIn) throw new HttpError(400, '离店日期必须晚于入住日期');
+
+  const roomType = db
+    .prepare(
+      `SELECT rt.*, s.name AS store_name FROM boarding_room_types rt
+       JOIN stores s ON s.id = rt.store_id WHERE rt.id = ?`
+    )
+    .get(roomTypeId);
+  if (!roomType) throw new HttpError(404, '房型不存在');
+  const scope = storeScope(req);
+  if (scope !== undefined && roomType.store_id !== scope) {
+    throw new HttpError(404, '房型不存在');
+  }
+
+  const list = db
+    .prepare(
+      `SELECT id, code, name, status FROM boarding_cages
+       WHERE room_type_id = ? AND status = 'active' ORDER BY code, id`
+    )
+    .all(roomType.id)
+    .filter((cage) => !B.cageHasOverlap(cage.id, checkIn, checkOut));
+
+  res.json({
+    code: 0,
+    data: {
+      room_type: {
+        id: roomType.id,
+        store_id: roomType.store_id,
+        store_name: roomType.store_name,
+        name: roomType.name,
+        status: roomType.status,
+      },
+      check_in_date: checkIn,
+      check_out_date: checkOut,
+      list,
+    },
+  });
+});
+
 // ---------- 门店预约列表 ----------
 router.get('/bookings', (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
