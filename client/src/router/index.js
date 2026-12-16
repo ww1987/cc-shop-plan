@@ -7,6 +7,7 @@ const routes = [
   { path: '/login', name: 'login', component: () => import('../views/Login.vue') },
   { path: '/register', name: 'register', component: () => import('../views/Register.vue') },
   { path: '/cart', name: 'cart', component: () => import('../views/Cart.vue'), meta: { requiresAuth: true } },
+  { path: '/pets', name: 'pets', component: () => import('../views/Pets.vue'), meta: { requiresAuth: true } },
   {
     path: '/checkout',
     name: 'checkout',

@@ -1,11 +1,13 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import api from '../api';
+import { getProduct } from '../api/products';
 import { useAuthStore } from '../stores/auth';
 import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
+import { speciesLabel, stageLabel, shelfLifeLabel } from '../utils/pet';
 import EmptyState from '../components/EmptyState.vue';
 
 const route = useRoute();
@@ -17,10 +19,25 @@ const product = ref(null);
 const quantity = ref(1);
 const loading = ref(false);
 
+const available = computed(() => Boolean(product.value) && product.value.stock > 0);
+const attributes = computed(() => {
+  const p = product.value;
+  if (!p) return [];
+  return [
+    { label: '适用物种', value: speciesLabel(p.species) },
+    { label: '适用阶段', value: stageLabel(p.stage) },
+    { label: '品牌', value: p.brand },
+    { label: '保质期', value: shelfLifeLabel(p.shelf_life_days) },
+  ].filter((item) => item.value);
+});
+
 async function fetchProduct() {
   loading.value = true;
   try {
-    product.value = await api.get(`/products/${route.params.id}`);
+    product.value = await getProduct(route.params.id);
+  } catch (e) {
+    // 已下架/已删除统一返回 404，由空状态兜底
+    product.value = null;
   } finally {
     loading.value = false;
   }
@@ -29,6 +46,10 @@ async function fetchProduct() {
 async function addToCart(goCart = false) {
   if (!auth.isLoggedIn) {
     router.push({ path: '/login', query: { redirect: route.fullPath } });
+    return;
+  }
+  if (!available.value) {
+    ElMessage.warning('该商品暂时售罄');
     return;
   }
   cart.setItems(await api.post('/cart', { productId: product.value.id, quantity: quantity.value }));
@@ -67,11 +88,15 @@ onMounted(fetchProduct);
             <dt>分类</dt>
             <dd>{{ product.category_name || '未分类' }}</dd>
           </div>
+          <div v-for="item in attributes" :key="item.label" class="spec-row">
+            <dt>{{ item.label }}</dt>
+            <dd>{{ item.value }}</dd>
+          </div>
           <div class="spec-row">
             <dt>库存</dt>
             <dd>
               {{ product.stock }} 件
-              <span v-if="product.stock > 0 && product.stock <= 10" class="spec-tag">少量现货</span>
+              <span v-if="available && product.stock <= 10" class="spec-tag">少量现货</span>
             </dd>
           </div>
           <div class="spec-row">
@@ -87,14 +112,14 @@ onMounted(fetchProduct);
               v-model="quantity"
               :min="1"
               :max="Math.max(1, product.stock)"
-              :disabled="product.stock <= 0"
+              :disabled="!available"
             />
           </div>
           <div class="buy-actions">
             <el-button
               size="large"
               class="buy-ghost"
-              :disabled="product.stock <= 0"
+              :disabled="!available"
               @click="addToCart(false)"
             >
               加入购物车
@@ -102,10 +127,10 @@ onMounted(fetchProduct);
             <el-button
               size="large"
               type="primary"
-              :disabled="product.stock <= 0"
+              :disabled="!available"
               @click="addToCart(true)"
             >
-              立即购买
+              {{ available ? '立即购买' : '暂时售罄' }}
             </el-button>
           </div>
         </div>
@@ -115,7 +140,7 @@ onMounted(fetchProduct);
     </div>
 
     <div v-else-if="!loading" class="page-card">
-      <EmptyState mark="无" title="商品不存在或已下架" hint="它可能被管理员删除了，回到列表看看其它商品。">
+      <EmptyState mark="无" title="商品已下架或不存在" hint="它可能已下架或被移除，回到列表看看其它用品。">
         <el-button @click="router.push('/')">返回商品列表</el-button>
       </EmptyState>
     </div>

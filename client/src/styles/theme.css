@@ -729,4 +729,24 @@ img {
   .page-title {
     font-size: 24px;
   }
+
+  .el-dialog {
+    width: calc(100vw - 32px) !important;
+    max-width: calc(100vw - 32px);
+    margin-top: 8vh !important;
+  }
+
+  .el-dialog__header {
+    padding: 20px 20px 0;
+  }
+
+  .el-dialog__body {
+    padding: 18px 20px 8px;
+    max-height: 64vh;
+    overflow-y: auto;
+  }
+
+  .el-dialog__footer {
+    padding: 14px 20px 20px;
+  }
 }

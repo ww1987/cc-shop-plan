@@ -38,7 +38,7 @@ function logout() {
     <div class="notice-bar">
       <div class="container notice-inner">
         <span class="notice-dot" aria-hidden="true"></span>
-        <span class="notice-text">演示商店 · 数据仅用于功能演示 · 支付为模拟流程</span>
+        <span class="notice-text">宠物用品演示商店 · 数据仅用于功能演示 · 支付为模拟流程</span>
         <span class="notice-meta">CC SHOP / 2026</span>
       </div>
     </div>
@@ -49,12 +49,13 @@ function logout() {
           <span class="brand-mark">CC</span>
           <span class="brand-text">
             <strong>CC Shop</strong>
-            <small>Curated Goods</small>
+            <small>Pet Supplies</small>
           </span>
         </router-link>
 
         <nav class="nav" aria-label="主导航">
           <router-link to="/" class="nav-link">首页</router-link>
+          <router-link to="/pets" class="nav-link">我的宠物</router-link>
           <router-link to="/cart" class="nav-link">
             购物车
             <span v-if="cart.count" class="nav-count">{{ cart.count }}</span>
@@ -73,6 +74,7 @@ function logout() {
               </button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item @click="router.push('/pets')">我的宠物</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/orders')">我的订单</el-dropdown-item>
                   <el-dropdown-item v-if="isAdmin" @click="router.push('/admin')">管理后台</el-dropdown-item>
                   <el-dropdown-item divided @click="logout">退出登录</el-dropdown-item>
@@ -103,14 +105,15 @@ function logout() {
         <div class="footer-brand">
           <span class="brand-mark">CC</span>
           <div>
-            <p class="footer-slogan">为日常挑选耐用的好东西</p>
-            <p class="footer-desc">Vue 3 · Express · SQLite 构建的演示电商，覆盖商品、购物车与订单全流程。</p>
+            <p class="footer-slogan">为毛孩子挑选安心的好东西</p>
+            <p class="footer-desc">Vue 3 · Express · SQLite 构建的宠物用品演示商店，覆盖宠物档案、商品、购物车与订单全流程。</p>
           </div>
         </div>
         <div class="footer-cols">
           <div class="footer-col">
             <h4>逛逛</h4>
             <router-link to="/">全部商品</router-link>
+            <router-link to="/pets">我的宠物</router-link>
             <router-link to="/cart">购物车</router-link>
             <router-link to="/orders">我的订单</router-link>
           </div>

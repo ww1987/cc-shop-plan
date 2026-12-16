@@ -3,9 +3,11 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import api from '../api';
+import { listCategories, listProducts } from '../api/products';
 import { useAuthStore } from '../stores/auth';
 import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
+import { speciesLabel, stageLabel } from '../utils/pet';
 import EmptyState from '../components/EmptyState.vue';
 
 const route = useRoute();
@@ -28,13 +30,13 @@ const showHero = computed(() => !query.search && !query.category);
 const totalAll = computed(() => categories.value.reduce((sum, c) => sum + (c.product_count || 0), 0));
 const featured = computed(() => products.value.slice(0, 4));
 const activeCategoryName = computed(
-  () => categories.value.find((c) => c.slug === query.category)?.name || '全部商品'
+  () => categories.value.find((c) => c.slug === query.category)?.name || '全部用品'
 );
 
 async function fetchProducts() {
   loading.value = true;
   try {
-    const data = await api.get('/products', { params: query });
+    const data = await listProducts(query);
     products.value = data.list;
     total.value = data.total;
   } finally {
@@ -43,7 +45,11 @@ async function fetchProducts() {
 }
 
 async function fetchCategories() {
-  categories.value = await api.get('/categories');
+  categories.value = await listCategories();
+}
+
+function productMeta(product) {
+  return [speciesLabel(product.species), stageLabel(product.stage), product.brand].filter(Boolean).join(' · ');
 }
 
 function search() {
@@ -78,6 +84,10 @@ async function addToCart(product) {
     router.push({ path: '/login', query: { redirect: route.fullPath } });
     return;
   }
+  if (!product.isActive) {
+    ElMessage.warning('该商品已下架，暂不可购买');
+    return;
+  }
   cart.setItems(await api.post('/cart', { productId: product.id, quantity: 1 }));
   ElMessage.success('已加入购物车');
 }
@@ -92,14 +102,14 @@ onMounted(() => {
   <div class="home">
     <section v-if="showHero" class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">Issue 01 · 精选选品</p>
-        <h1 class="hero-title">把日常，<br />过成喜欢的样子。</h1>
+        <p class="eyebrow">Issue 01 · 宠物用品</p>
+        <h1 class="hero-title">给毛孩子，<br />挑一份安心的日常。</h1>
         <p class="hero-sub">
-          数码、衣着、家居与图书 —— 我们替你筛掉噪音，只留下经得起用的选择。
+          犬猫主粮、零食、玩具与清洁用品 —— 按物种与成长阶段筛好，只留下真正吃得放心、用得上的选择。
         </p>
         <div class="hero-actions">
           <button type="button" class="hero-cta" @click="scrollToCatalog">
-            浏览全部商品
+            浏览全部用品
             <span aria-hidden="true">↘</span>
           </button>
           <span class="hero-note">{{ totalAll }} 件在售 · {{ categories.length }} 个分类</span>
@@ -184,7 +194,8 @@ onMounted(() => {
                 <div class="image-fallback">{{ p.name.slice(0, 2) }}</div>
               </template>
             </el-image>
-            <span v-if="p.stock <= 0" class="flag flag-out">已售罄</span>
+            <span v-if="!p.isActive" class="flag flag-out">已下架</span>
+            <span v-else-if="p.stock <= 0" class="flag flag-out">已售罄</span>
             <span v-else-if="p.stock <= 10" class="flag flag-low">仅剩 {{ p.stock }} 件</span>
           </router-link>
 
@@ -193,12 +204,17 @@ onMounted(() => {
             <h3 class="card-name">
               <router-link :to="`/products/${p.id}`">{{ p.name }}</router-link>
             </h3>
+            <p v-if="productMeta(p)" class="card-meta">{{ productMeta(p) }}</p>
             <div class="card-foot">
               <span class="price">{{ formatPrice(p.price) }}</span>
               <span class="card-stock">库存 {{ p.stock }}</span>
             </div>
-            <el-button class="add-btn" :disabled="p.stock <= 0" @click="addToCart(p)">
-              {{ p.stock > 0 ? '加入购物车' : '已售罄' }}
+            <el-button
+              class="add-btn"
+              :disabled="!p.isActive || p.stock <= 0"
+              @click="addToCart(p)"
+            >
+              {{ !p.isActive ? '已下架' : p.stock > 0 ? '加入购物车' : '已售罄' }}
             </el-button>
           </div>
         </article>
@@ -583,11 +599,18 @@ onMounted(() => {
 }
 
 .card-name {
-  margin: 0 0 12px;
+  margin: 0 0 6px;
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 600;
   line-height: 1.5;
+}
+
+.card-meta {
+  margin: 0 0 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted-2);
 }
 
 .card-name a {
