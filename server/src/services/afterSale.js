@@ -43,10 +43,14 @@ function isWithinRefundWindow(order, today = shanghaiToday()) {
 
 function serializeAfterSale(row) {
   const { item_amount_cents: itemAmountCents, refund_cents: refundCents } = row;
+  const approver = row.reviewed_by
+    ? db.prepare('SELECT username FROM users WHERE id = ?').get(row.reviewed_by)
+    : null;
   return {
     ...row,
     item_amount: toYuan(itemAmountCents),
     refund: refundCents === null || refundCents === undefined ? null : toYuan(refundCents),
+    approver_name: approver ? approver.username : null,
     type_label: TYPE_LABELS[row.type] || row.type,
     status_label: STATUS_LABELS[row.status] || row.status,
     can_cancel: row.status === 'applied',
