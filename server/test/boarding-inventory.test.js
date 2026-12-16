@@ -1,0 +1,400 @@
+// 不变量：房态逐晚不超卖、售满拦截、笼位逐晚唯一、超期离店延长占用并同步房态
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { db } = require('./helpers/env');
+const api = require('./helpers/api');
+
+const { request, app, auth, today, addDays } = api;
+const staffCheckIn = (staffToken, bookingId, cageId, extra = {}) =>
+  request(app)
+    .post(`/api/staff/boarding/bookings/${bookingId}/check-in`)
+    .set(auth(staffToken))
+    .send({ cageId, ...extra });
+
+/**
+ * 把在住预约整体平移到过去（模拟自然产生的时间流逝），并把原占用日房态回补，
+ * 得到「应已离店但仍在住」的超期场景。check_out 必须早于今天才能触发超期。
+ */
+function shiftBookingToPast(bookingId, checkInDate, checkOutDate) {
+  const assignment = db
+    .prepare("SELECT * FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'active'")
+    .get(bookingId);
+  const booking = db.prepare('SELECT * FROM boarding_bookings WHERE id = ?').get(bookingId);
+
+  db.prepare('UPDATE boarding_bookings SET check_in_date = ?, check_out_date = ?, nights = ? WHERE id = ?').run(
+    checkInDate,
+    checkOutDate,
+    api.B.diffDays(checkInDate, checkOutDate),
+    bookingId
+  );
+  db.prepare(
+    'UPDATE boarding_cage_assignments SET check_in_date = ?, check_out_date = ? WHERE id = ?'
+  ).run(checkInDate, checkOutDate, assignment.id);
+
+  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(bookingId);
+  for (const date of api.B.enumerateStayDates(checkInDate, checkOutDate)) {
+    db.prepare(
+      'INSERT INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id) VALUES (?, ?, ?, ?)'
+    ).run(assignment.cage_id, date, bookingId, assignment.id);
+  }
+
+  // 原预约占用的是今天，平移到过去后今天房态应回补
+  db.prepare(
+    'UPDATE boarding_inventory SET available_count = available_count + 1 WHERE room_type_id = ? AND stay_date = ? AND available_count < total_count'
+  ).run(booking.room_type_id, today());
+}
+
+test('预约逐晚扣减房态，取消后回补', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+  const room = await api.createRoomType(admin, { cageCount: 2, openDays: 10, price: 100 });
+
+  const booking = await api.createBooking(user.token, {
+    roomTypeId: room.id,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 3),
+  });
+  assert.equal(booking.status, 200);
+  assert.equal(booking.body.data.nights, 3);
+
+  let byDate = api.inventoryByDate(await api.inventory(admin, room.id, today(), addDays(today(), 3)));
+  for (const date of [today(), addDays(today(), 1), addDays(today(), 2)]) {
+    assert.equal(byDate.get(date).available_count, 1, `${date} 应被扣减 1 间`);
+  }
+  assert.equal(byDate.get(addDays(today(), 3)).available_count, 2, '离店日不占用房态');
+
+  const cancelled = await request(app)
+    .post(`/api/boarding/bookings/${booking.body.data.id}/cancel`)
+    .set(auth(user.token))
+    .send({ reason: '行程有变' });
+  assert.equal(cancelled.status, 200);
+
+  byDate = api.inventoryByDate(await api.inventory(admin, room.id, today(), addDays(today(), 3)));
+  for (const date of [today(), addDays(today(), 1), addDays(today(), 2)]) {
+    assert.equal(byDate.get(date).available_count, 2, `${date} 取消后应回补`);
+  }
+});
+
+test('房态售满后创建预约返回 400，可订校验给出 DATE_SOLD_OUT', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const room = await api.createRoomType(admin, { cageCount: 2, openDays: 10 });
+  const users = await Promise.all([api.newUser(), api.newUser(), api.newUser()]);
+  const pets = await Promise.all(users.map((user) => api.createPet(user.token)));
+
+  for (const [index, user] of users.slice(0, 2).entries()) {
+    const res = await api.createBooking(user.token, {
+      roomTypeId: room.id,
+      petId: pets[index].id,
+      checkIn: today(),
+      checkOut: addDays(today(), 2),
+    });
+    assert.equal(res.status, 200);
+  }
+
+  const soldOut = await api.createBooking(users[2].token, {
+    roomTypeId: room.id,
+    petId: pets[2].id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+  assert.equal(soldOut.status, 400);
+  assert.match(soldOut.body.message, /已满/);
+
+  const availability = await request(app)
+    .get('/api/boarding/availability')
+    .query({
+      roomTypeId: room.id,
+      petId: pets[2].id,
+      checkIn: today(),
+      checkOut: addDays(today(), 2),
+    })
+    .set(auth(users[2].token));
+  assert.equal(availability.status, 200);
+  assert.equal(availability.body.data.bookable, false);
+  assert.ok(
+    availability.body.data.reasons.some((reason) => reason.code === 'DATE_SOLD_OUT'),
+    '可订校验应给出已满原因'
+  );
+});
+
+test('后台价格日历返回 cage_count，可售总数不得超过笼位数', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const room = await api.createRoomType(admin, { cageCount: 3, openDays: 10 });
+
+  const calendar = await api.inventory(admin, room.id, today(), addDays(today(), 2));
+  assert.equal(calendar.room_type.cage_count, 3);
+  assert.equal(calendar.room_type.max_total_count, 3);
+  assert.equal(calendar.days[0].total_count, 3);
+
+  const overLimit = await request(app)
+    .put('/api/admin/boarding/inventory')
+    .set(auth(admin))
+    .send({ roomTypeId: room.id, startDate: today(), endDate: addDays(today(), 2), totalCount: 5 });
+  assert.equal(overLimit.status, 400);
+  assert.match(overLimit.body.message, /不能超过该房型可用笼位数/);
+
+  const missingCount = await request(app)
+    .put('/api/admin/boarding/inventory')
+    .set(auth(admin))
+    .send({ roomTypeId: room.id, startDate: today(), endDate: addDays(today(), 2) });
+  assert.equal(missingCount.status, 400);
+  assert.match(missingCount.body.message, /可售总数不能为空/);
+
+  const reduced = await request(app)
+    .put('/api/admin/boarding/inventory')
+    .set(auth(admin))
+    .send({ roomTypeId: room.id, startDate: today(), endDate: addDays(today(), 2), totalCount: 2 });
+  assert.equal(reduced.status, 200);
+  assert.ok(reduced.body.data.days.every((day) => day.total_count === 2 && day.available_count === 2));
+});
+
+test('同一笼位同一晚只能一人：重复选笼返回 409', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const staff = await api.login('staff', 'staff123');
+  const room = await api.createRoomType(admin, { cageCount: 2, openDays: 10 });
+  const [user1, user2] = await Promise.all([api.newUser(), api.newUser()]);
+  const [pet1, pet2] = await Promise.all([
+    api.createPet(user1.token),
+    api.createPet(user2.token),
+  ]);
+
+  const first = await api.createPaidBooking(user1.token, {
+    roomTypeId: room.id,
+    petId: pet1.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 1),
+  });
+  const second = await api.createPaidBooking(user2.token, {
+    roomTypeId: room.id,
+    petId: pet2.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 1),
+  });
+
+  const cages = await api.listCages(admin, room.id);
+  assert.equal(cages.length, 2);
+  const [cageA, cageB] = cages;
+
+  assert.equal((await staffCheckIn(staff, first.id, cageA.id)).status, 200);
+
+  const conflict = await staffCheckIn(staff, second.id, cageA.id);
+  assert.equal(conflict.status, 409);
+  assert.match(conflict.body.message, /已被占用/);
+
+  const ok = await staffCheckIn(staff, second.id, cageB.id);
+  assert.equal(ok.status, 200);
+
+  for (const cage of [cageA, cageB]) {
+    const occupied = db
+      .prepare('SELECT COUNT(*) AS n FROM boarding_cage_occupancy WHERE cage_id = ? AND stay_date = ?')
+      .get(cage.id, today()).n;
+    assert.equal(occupied, 1);
+  }
+  const detail = await request(app)
+    .get(`/api/staff/boarding/bookings/${first.id}`)
+    .set(auth(staff));
+  assert.equal(detail.body.data.cage_history.length, 1);
+});
+
+test('超期离店：按超期晚数加收房费，历史超期夜不重复扣减房态', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const staff = await api.login('staff', 'staff123');
+  const room = await api.createRoomType(admin, { cageCount: 3, openDays: 10 });
+
+  const [u1, u2] = await Promise.all([api.newUser(), api.newUser()]);
+  const [p1, p2] = await Promise.all([api.createPet(u1.token), api.createPet(u2.token)]);
+
+  const main = await api.createPaidBooking(u1.token, {
+    roomTypeId: room.id,
+    petId: p1.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 1),
+  });
+  const [cage] = await api.listCages(admin, room.id);
+  assert.equal((await staffCheckIn(staff, main.id, cage.id)).status, 200);
+
+  // 模拟时间流逝：预约应昨天离店，但客人今天才办理离店
+  shiftBookingToPast(main.id, addDays(today(), -2), addDays(today(), -1));
+
+  const other = await api.createBooking(u2.token, {
+    roomTypeId: room.id,
+    petId: p2.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+  assert.equal(other.status, 200);
+
+  const before = api.inventoryByDate(await api.inventory(admin, room.id, today(), today()));
+  assert.equal(before.get(today()).available_count, 2);
+
+  const nightly = main.nightly[main.nightly.length - 1].price_cents;
+  const checkOut = await request(app)
+    .post(`/api/staff/boarding/bookings/${main.id}/check-out`)
+    .set(auth(staff))
+    .send({ actualCheckOutDate: today() });
+  assert.equal(checkOut.status, 200);
+  assert.equal(checkOut.body.data.overdue_nights, 1);
+  assert.equal(checkOut.body.data.surcharge_cents, nightly);
+  assert.equal(checkOut.body.data.status, 'checked_out');
+
+  const after = api.inventoryByDate(await api.inventory(admin, room.id, today(), today()));
+  assert.equal(
+    after.get(today()).available_count,
+    2,
+    '超期夜是历史日期（无房态行），不应重复扣减今天'
+  );
+
+  const assignment = db
+    .prepare(
+      "SELECT check_out_date FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'released' ORDER BY id DESC LIMIT 1"
+    )
+    .get(main.id);
+  assert.equal(assignment.check_out_date, today());
+
+  const wrongAmount = await request(app)
+    .post(`/api/staff/boarding/bookings/${main.id}/settle-balance`)
+    .set(auth(staff))
+    .send({ amount: 1 });
+  assert.equal(wrongAmount.status, 400);
+  assert.match(wrongAmount.body.message, /尾款金额/);
+
+  const settled = await request(app)
+    .post(`/api/staff/boarding/bookings/${main.id}/settle-balance`)
+    .set(auth(staff))
+    .send({ amount: checkOut.body.data.balance });
+  assert.equal(settled.status, 200);
+
+  const completed = await request(app)
+    .post(`/api/staff/boarding/bookings/${main.id}/complete`)
+    .set(auth(staff));
+  assert.equal(completed.status, 200);
+  assert.ok(completed.body.data.completed_at);
+});
+
+test('超期延长占用：同步扣减房态、售满 409、未开放日期跳过', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const staff = await api.login('staff', 'staff123');
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+  const room = await api.createRoomType(admin, { cageCount: 2, openDays: 10 });
+
+  const booking = await api.createPaidBooking(user.token, {
+    roomTypeId: room.id,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 1),
+  });
+  const [cage] = await api.listCages(admin, room.id);
+  assert.equal((await staffCheckIn(staff, booking.id, cage.id)).status, 200);
+
+  const assignment = db
+    .prepare("SELECT * FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'active'")
+    .get(booking.id);
+  // 把占用平移到「应昨天离店」，并人工补开历史房态行，让同步扣减分支可被验证
+  const yesterday = addDays(today(), -1);
+  db.prepare('UPDATE boarding_cage_assignments SET check_in_date = ?, check_out_date = ? WHERE id = ?').run(
+    addDays(today(), -2),
+    yesterday,
+    assignment.id
+  );
+  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(booking.id);
+  db.prepare(
+    'INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents) VALUES (?, ?, 2, 2, 10000)'
+  ).run(room.id, yesterday);
+
+  const extended = api.B.extendCageAssignment(booking.id, today());
+  assert.equal(extended.check_out_date, today());
+  assert.equal(
+    db
+      .prepare('SELECT available_count FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?')
+      .get(room.id, yesterday).available_count,
+    1,
+    '延长占用应同步扣减该晚房态'
+  );
+
+  // 后续日期售满：抛 409 且不更新占用区间
+  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(booking.id);
+  db.prepare('UPDATE boarding_cage_assignments SET check_out_date = ? WHERE id = ?').run(
+    yesterday,
+    assignment.id
+  );
+  db.prepare(
+    'UPDATE boarding_inventory SET available_count = 0 WHERE room_type_id = ? AND stay_date = ?'
+  ).run(room.id, yesterday);
+  assert.throws(
+    () => api.B.extendCageAssignment(booking.id, today()),
+    /后续日期笼位不足/
+  );
+  assert.equal(
+    db.prepare('SELECT check_out_date FROM boarding_cage_assignments WHERE id = ?').get(assignment.id)
+      .check_out_date,
+    yesterday,
+    '失败时占用区间不应变更'
+  );
+
+  // 未开放房态的历史日期直接跳过，不报错也不扣减
+  // 注：服务层函数由调用方事务包裹，这里直接调用需自行清理上一次尝试写入的占用行
+  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(booking.id);
+  db.prepare('DELETE FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?').run(
+    room.id,
+    yesterday
+  );
+  assert.doesNotThrow(() => api.B.extendCageAssignment(booking.id, today()));
+});
+
+test('实际离店日期不得晚于今天', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const staff = await api.login('staff', 'staff123');
+  const room = await api.createRoomType(admin, { cageCount: 1, openDays: 10 });
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+
+  const booking = await api.createPaidBooking(user.token, {
+    roomTypeId: room.id,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+  const [cage] = await api.listCages(admin, room.id);
+  assert.equal((await staffCheckIn(staff, booking.id, cage.id)).status, 200);
+
+  const future = await request(app)
+    .post(`/api/staff/boarding/bookings/${booking.id}/check-out`)
+    .set(auth(staff))
+    .send({ actualCheckOutDate: addDays(today(), 1) });
+  assert.equal(future.status, 400);
+  assert.match(future.body.message, /不能晚于今天/);
+});
+
+test('支付超时：释放房态并返回超时文案', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+  const room = await api.createRoomType(admin, { cageCount: 1, openDays: 10 });
+
+  const booking = await api.createBooking(user.token, {
+    roomTypeId: room.id,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+  assert.equal(booking.status, 200);
+  const bookingId = booking.body.data.id;
+
+  db.prepare("UPDATE boarding_bookings SET pay_deadline_at = datetime('now', '-1 minute') WHERE id = ?").run(
+    bookingId
+  );
+
+  const pay = await api.payBooking(user.token, bookingId);
+  assert.equal(pay.status, 400);
+  assert.match(pay.body.message, /支付已超时/);
+
+  const row = db.prepare('SELECT status, cancel_reason FROM boarding_bookings WHERE id = ?').get(bookingId);
+  assert.equal(row.status, 'cancelled');
+  assert.equal(row.cancel_reason, '支付超时自动取消');
+
+  const byDate = api.inventoryByDate(await api.inventory(admin, room.id, today(), addDays(today(), 2)));
+  assert.equal(byDate.get(today()).available_count, 1, '超时取消后房态应释放');
+});
