@@ -64,7 +64,7 @@ MySQL 连接池 + 行锁下，库存 1 时 4 个用户并发下单：**1 成功 
 | --- | --- | --- | --- | --- |
 | S1-D1 | P2 | 迁移脚本文档声明 `--verify` 可单独校验，但代码只解析不使用；对已有数据的目标库执行 `--verify` 会以「目标表 stores 非空；请先 reset 或加 --force」失败，校验实际只在迁移结束时自动执行 | `server/scripts/migrate-sqlite-to-mysql.js` | 要么实现只读校验分支（不写入、不要求空库），要么从用法说明中移除该参数 |
 | S1-D2 | P3 | `order_items.unit_price_cents` 为有符号 `BIGINT`，其余 13 个金额列均为 `BIGINT UNSIGNED`，类型不一致 | `server/migrations/001_init.sql:102` | 统一为 `BIGINT UNSIGNED`（当前接口层已校验非负，暂无功能影响） |
-| S1-D3 | P3 | 前端页脚仍显示「Vue 3 · Express · SQLite 构建的宠物用品演示商店」，S1 已迁移 MySQL | `client/src/components/AppFooter.vue`（页脚文案） | 更新为 MySQL 8 表述，避免对外演示口径不一致 |
+| S1-D3 | P3 | 前端页脚仍显示「Vue 3 · Express · SQLite 构建的宠物用品演示商店」，S1 已迁移 MySQL | `client/src/App.vue`（页脚文案） | 更新为 MySQL 8 表述，避免对外演示口径不一致 |
 
 ## 3. 备注
 
