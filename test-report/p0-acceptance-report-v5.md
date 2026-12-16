@@ -32,7 +32,7 @@
 
 ```
 $ cd server && npm test
-# tests 28
+# tests 30
 # pass 30
 # fail 0
 ```
