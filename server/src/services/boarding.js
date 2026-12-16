@@ -230,6 +230,60 @@ async function cageHasOverlap(cageId, checkInDate, checkOutDate, excludeBookingI
   return Boolean(row);
 }
 
+// 冲突第一晚：用于统一文案「该笼位在 {date} 已被占用…」（AC-E-13）
+async function findCageConflictDate(cageId, checkInDate, checkOutDate, excludeBookingId = null, tx = db) {
+  const row = await tx.get(
+    `SELECT check_in_date FROM boarding_cage_assignments
+     WHERE cage_id = ? AND status = 'active'
+       AND check_in_date < ? AND check_out_date > ?
+       AND (? IS NULL OR booking_id != ?)
+     ORDER BY check_in_date LIMIT 1`,
+    [cageId, checkOutDate, checkInDate, excludeBookingId, excludeBookingId]
+  );
+  if (!row) return null;
+  // 入住日可能早于占用开始日，取两者较晚的一天作为第一处冲突
+  return row.check_in_date > checkInDate ? row.check_in_date : checkInDate;
+}
+
+function cageConflictMessage(date) {
+  return `该笼位在 ${date} 已被占用，请更换笼位或调整日期`;
+}
+
+/**
+ * 停用/删除笼位前的未来占用日期（AC-E-14）：
+ * 以逐晚占用表为准，去重升序；data 最多返回 limit 个，total 为未来占用总天数。
+ */
+async function listFutureCageOccupiedDates(cageId, tx = db, limit = 10) {
+  const today = shanghaiToday();
+  const rows = await tx.all(
+    `SELECT DISTINCT o.stay_date FROM boarding_cage_occupancy o
+     JOIN boarding_cage_assignments a ON a.id = o.assignment_id
+     WHERE o.cage_id = ? AND o.stay_date >= ? AND a.status = 'active'
+     ORDER BY o.stay_date`,
+    [cageId, today]
+  );
+  const dates = rows.map((row) => row.stay_date);
+
+  // 兜底：历史数据可能缺逐晚占用行，用活跃占用区间给出最近一天
+  if (!dates.length) {
+    const assignment = await tx.get(
+      `SELECT check_in_date FROM boarding_cage_assignments
+       WHERE cage_id = ? AND status = 'active' AND check_out_date > ?
+       ORDER BY check_in_date LIMIT 1`,
+      [cageId, today]
+    );
+    if (assignment) dates.push(assignment.check_in_date > today ? assignment.check_in_date : today);
+  }
+
+  return { dates: dates.slice(0, limit), total: dates.length };
+}
+
+// 文案按「列出前 3 个 + 等 N 天」拼装（E-04）
+function formatConflictDates(dates, total = dates.length) {
+  if (total <= 3) return dates.join('、');
+  return `${dates.slice(0, 3).join('、')} 等 ${total} 天`;
+}
+
 // 注：入住必须显式指定笼位（AC-B-19），前端通过选笼接口获取空闲笼位
 
 // 写入逐晚占用：UNIQUE(cage_id, stay_date) 冲突即视为该笼位已被占用（BR-11 数据库兜底）
@@ -478,6 +532,10 @@ module.exports = {
   expirePendingBookings,
   activeCageCount,
   cageHasOverlap,
+  findCageConflictDate,
+  cageConflictMessage,
+  listFutureCageOccupiedDates,
+  formatConflictDates,
   insertCageAssignment,
   extendCageAssignment,
   releaseCageAssignments,

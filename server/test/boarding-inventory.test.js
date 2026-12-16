@@ -524,3 +524,79 @@ test('支付超时：释放房态并返回超时文案', async () => {
   const byDate = api.inventoryByDate(await api.inventory(admin, room.id, today(), addDays(today(), 2)));
   assert.equal(byDate.get(today()).available_count, 1, '超时取消后房态应释放');
 });
+
+test('笼位冲突提示第一晚；停用/删除返回未来占用日期（AC-E-13/14/15）', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const staff = await api.login('staff', 'staff123');
+  const room = await api.createRoomType(admin, { cageCount: 2, openDays: 10 });
+
+  const [u1, u2] = await Promise.all([api.newUser(), api.newUser()]);
+  const [p1, p2] = await Promise.all([api.createPet(u1.token), api.createPet(u2.token)]);
+
+  // C1 占用 today ~ today+4（逐晚：today、+1、+2、+3）
+  const first = await api.createPaidBooking(u1.token, {
+    roomTypeId: room.id,
+    petId: p1.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 4),
+  });
+  const [c1, c2] = await api.listCages(admin, room.id);
+  assert.equal((await staffCheckIn(staff, first.id, c1.id)).status, 200);
+
+  // 另一单在 today 入住 C1：文案应给出第一处冲突日（today）
+  const second = await api.createPaidBooking(u2.token, {
+    roomTypeId: room.id,
+    petId: p2.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 1),
+  });
+  const conflict = await staffCheckIn(staff, second.id, c1.id);
+  assert.equal(conflict.status, 409);
+  assert.equal(
+    conflict.body.message,
+    `该笼位在 ${today()} 已被占用，请更换笼位或调整日期`
+  );
+
+  // 取消掉未入住的第二单，释放其房态占用，便于后续验证停用空笼位
+  const cancelSecond = await request(app)
+    .post(`/api/boarding/bookings/${second.id}/cancel`)
+    .set(auth(u2.token));
+  assert.equal(cancelSecond.status, 200);
+
+  // 停用被拒：返回 4 个未来占用日期，文案「前 3 个 + 等 N 天」
+  const deactivate = await request(app)
+    .put(`/api/admin/boarding/cages/${c1.id}`)
+    .set(auth(admin))
+    .send({ status: 'inactive' });
+  assert.equal(deactivate.status, 409);
+  assert.deepEqual(deactivate.body.data.conflict_dates, [
+    today(),
+    addDays(today(), 1),
+    addDays(today(), 2),
+    addDays(today(), 3),
+  ]);
+  assert.match(deactivate.body.message, /等 4 天/);
+
+  // 删除同样返回 conflict_dates
+  const remove = await request(app)
+    .delete(`/api/admin/boarding/cages/${c1.id}`)
+    .set(auth(admin));
+  assert.equal(remove.status, 409);
+  assert.equal(remove.body.data.conflict_dates.length, 4);
+
+  // 无未来占用的 C2 可正常停用，并从可选笼位列表消失
+  const disableFree = await request(app)
+    .put(`/api/admin/boarding/cages/${c2.id}`)
+    .set(auth(admin))
+    .send({ status: 'inactive' });
+  assert.equal(disableFree.status, 200);
+  const selectable = await request(app)
+    .get('/api/staff/boarding/cages')
+    .query({ roomTypeId: room.id, checkIn: today(), checkOut: addDays(today(), 1) })
+    .set(auth(staff));
+  assert.equal(selectable.status, 200);
+  assert.ok(
+    !selectable.body.data.list.some((cage) => cage.id === c2.id),
+    '停用后不应出现在可选笼位列表'
+  );
+});

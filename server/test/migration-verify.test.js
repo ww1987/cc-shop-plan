@@ -85,6 +85,16 @@ test('迁移后 16 表行数与关键金额逐行对账通过', { skip }, async 
   assert.ok(moneyChecks.length >= 7, '应覆盖商品/订单/订单行/售后/寄养金额');
   assert.ok(moneyChecks.every((check) => check.ok));
 
+  // E-02：空地址门店迁移为「待补全」并进入告警清单
+  assert.ok(
+    migrated.warnings.some((warning) => warning.includes('stores.address#2')),
+    '空地址门店应产生告警'
+  );
+  await withTarget(async (connection) => {
+    const [stores] = await connection.query('SELECT address FROM stores WHERE id = 2');
+    assert.equal(stores[0].address, '待补全');
+  });
+
   // 金额换算抽查：189.9 元 → 18990 分
   await withTarget(async (connection) => {
     const [products] = await connection.query('SELECT price_cents FROM products WHERE id = 1');

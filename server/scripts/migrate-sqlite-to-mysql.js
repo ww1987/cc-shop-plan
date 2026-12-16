@@ -115,11 +115,19 @@ const TABLES = [
   {
     name: 'stores',
     columns: ['id', 'name', 'address', 'phone', 'business_hours', 'description', 'image_url', 'status', 'created_at'],
-    map: (row, w) => [
-      row.id, row.name, row.address ?? '', row.phone ?? '', row.business_hours ?? '',
-      row.description ?? '', row.image_url ?? '', row.status ?? 'active',
-      toDatetime(row.created_at, 'stores.created_at', row.id, w),
-    ],
+    map: (row, w) => {
+      // E-02：存量空地址置为「待补全」并告警，不阻断迁移与启动
+      let address = row.address === null || row.address === undefined ? '' : String(row.address).trim();
+      if (!address) {
+        address = '待补全';
+        w.push(`stores.address#${row.id} 地址为空，已置为「待补全」`);
+      }
+      return [
+        row.id, row.name, address, row.phone ?? '', row.business_hours ?? '',
+        row.description ?? '', row.image_url ?? '', row.status ?? 'active',
+        toDatetime(row.created_at, 'stores.created_at', row.id, w),
+      ];
+    },
   },
   {
     name: 'users',
@@ -561,7 +569,7 @@ async function migrateFromSqlite({ sqlite, force = false, dryRun = false, logger
     }
     printWarnings(warnings, logger);
     logger.log('[migrate:sqlite] --dry-run 完成：未连接目标库、未写入任何数据');
-    return { dryRun: true, ok: true };
+    return { dryRun: true, ok: true, warnings };
   }
 
   await ensureDatabase();
@@ -624,7 +632,7 @@ async function migrateFromSqlite({ sqlite, force = false, dryRun = false, logger
       throw new Error('迁移对账未通过，请按 FAIL 项人工处理后重新迁移');
     }
     logger.log('[migrate:sqlite] 迁移完成');
-    return { dryRun: false, ok: true, report, checks: result.checks };
+    return { dryRun: false, ok: true, report, checks: result.checks, warnings };
   } finally {
     await connection.end();
   }

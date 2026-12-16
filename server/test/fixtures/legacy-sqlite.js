@@ -228,7 +228,8 @@ CREATE TABLE after_sales (
 // 每张表至少 1 行，覆盖 16 表行数、金额对账、日期/时间归一化与告警
 const DATA = `
 INSERT INTO stores (id, name, address, phone, business_hours, description, image_url, status, created_at)
-VALUES (1, '旧门店', '旧地址 1 号', '021-0000', '09:00-21:00', '旧库门店', '', 'active', '2026-01-02 03:04:05');
+VALUES (1, '旧门店', '旧地址 1 号', '021-0000', '09:00-21:00', '旧库门店', '', 'active', '2026-01-02 03:04:05'),
+       (2, '待补全门店', '', '', '', '', '', 'active', '2026-01-02 03:04:05');
 INSERT INTO users (id, username, email, password_hash, role, store_id, created_at)
 VALUES (1, 'legacy', 'legacy@shop.local', 'hash', 'user', 1, '2026-01-02 03:04:05'),
        (2, 'oldstaff', 'oldstaff@shop.local', 'hash', 'staff', 1, '2026-01-02 03:04:05');

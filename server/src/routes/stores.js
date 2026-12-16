@@ -20,14 +20,17 @@ router.get('/', async (req, res) => {
        (SELECT MIN(rt.daily_price_cents) FROM boarding_room_types rt
          WHERE rt.store_id = s.id AND rt.status = 'active') AS min_daily_price_cents
      FROM stores s
-     WHERE s.status = 'active'
+     WHERE s.status = 'active' AND s.address <> ''
      ORDER BY s.id`
   );
   res.json({ code: 0, data: list });
 });
 
 router.get('/:id', async (req, res) => {
-  const store = await db.get("SELECT * FROM stores WHERE id = ? AND status = 'active'", [req.params.id]);
+  const store = await db.get(
+    "SELECT * FROM stores WHERE id = ? AND status = 'active' AND address <> ''",
+    [req.params.id]
+  );
   if (!store) return res.status(404).json({ code: 404, message: '门店不存在' });
 
   store.room_types = (
@@ -42,7 +45,10 @@ router.get('/:id', async (req, res) => {
 });
 
 router.get('/:id/room-types', async (req, res) => {
-  const store = await db.get("SELECT id FROM stores WHERE id = ? AND status = 'active'", [req.params.id]);
+  const store = await db.get(
+    "SELECT id FROM stores WHERE id = ? AND status = 'active' AND address <> ''",
+    [req.params.id]
+  );
   if (!store) return res.status(404).json({ code: 404, message: '门店不存在' });
 
   const list = (

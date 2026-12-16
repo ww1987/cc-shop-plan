@@ -272,9 +272,14 @@ router.post('/bookings/:id/check-in', async (req, res) => {
       throw new HttpError(400, '笼位不属于该房型');
     }
     if (cage.status !== 'active') throw new HttpError(400, '笼位当前不可用');
-    if (await B.cageHasOverlap(cage.id, booking.check_in_date, booking.check_out_date, null, tx)) {
-      throw new HttpError(409, '该笼位在所选入住期间已被占用');
-    }
+    const conflictDate = await B.findCageConflictDate(
+      cage.id,
+      booking.check_in_date,
+      booking.check_out_date,
+      null,
+      tx
+    );
+    if (conflictDate) throw new HttpError(409, B.cageConflictMessage(conflictDate));
 
     await updateStatus(
       tx,
@@ -308,11 +313,14 @@ router.post('/bookings/:id/change-cage', async (req, res) => {
       throw new HttpError(400, '笼位不属于该房型');
     }
     if (cage.status !== 'active') throw new HttpError(400, '笼位当前不可用');
-    if (
-      await B.cageHasOverlap(cage.id, booking.check_in_date, booking.check_out_date, booking.id, tx)
-    ) {
-      throw new HttpError(409, '该笼位在所选入住期间已被占用');
-    }
+    const conflictDate = await B.findCageConflictDate(
+      cage.id,
+      booking.check_in_date,
+      booking.check_out_date,
+      booking.id,
+      tx
+    );
+    if (conflictDate) throw new HttpError(409, B.cageConflictMessage(conflictDate));
 
     await B.releaseCageAssignments(booking.id, reason ? `change_cage：${reason}` : 'change_cage', tx);
     await B.insertCageAssignment(booking, cage, tx);
