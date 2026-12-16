@@ -114,7 +114,7 @@ npm test
 | `CORS_ORIGIN` | `http://localhost:5173` | 允许的跨域来源，多个用英文逗号分隔 |
 | `DB_HOST` | `127.0.0.1` | MySQL 主机 |
 | `DB_PORT` | `3306` | MySQL 端口 |
-| `DB_USER` | `root` | MySQL 用户 |
+| `DB_USER` | `cc_shop` | API 连接 MySQL 的应用账号，仅授权 `DB_NAME` 本库；`backup.sh`/`restore.sh` 使用的 root 仅用于备份恢复（MySQL 官方镜像不允许 `MYSQL_USER=root`） |
 | `DB_PASSWORD` | 空 | MySQL 密码 |
 | `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | `true` | MySQL 8 `caching_sha2_password` 在无 TLS 内网需获取 RSA 公钥；连外部库建议启用 TLS 或设为 `false` |
 | `DB_NAME` | `cc_shop` | 数据库名；测试会按进程派生独立 schema |
