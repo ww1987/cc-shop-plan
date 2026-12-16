@@ -7,7 +7,8 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 // 默认密钥等同于无鉴权：生产环境必须显式配置，否则拒绝启动
 if (isProduction && (!process.env.JWT_SECRET || JWT_SECRET === DEFAULT_SECRET)) {
-  throw new Error('生产环境必须通过环境变量 JWT_SECRET 配置独立的 JWT 密钥');
+  // 文案固定，供 AC-DEP-08 在容器日志中断言
+  throw new Error('生产环境必须配置 JWT_SECRET 环境变量（独立随机密钥），拒绝以默认密钥对外提供服务');
 }
 if (!isProduction && JWT_SECRET === DEFAULT_SECRET) {
   console.warn('[auth] 正在使用默认 JWT_SECRET，仅限本地开发，请勿用于生产环境');
