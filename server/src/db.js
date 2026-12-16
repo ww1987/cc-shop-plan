@@ -1,13 +1,13 @@
 // 数据库薄封装：mysql2 连接池 + all/get/run/withTransaction
 // 业务代码不直接持有连接；事务内所有 SQL 必须使用回调传入的 tx
 const mysql = require('mysql2/promise');
-const { poolConfig } = require('./db-config');
+const { poolConfig, timezone } = require('./db-config');
 
 const pool = mysql.createPool(poolConfig);
 
-// 双保险：会话时区固定 UTC，避免服务器时区影响 NOW() 等函数
+// 双保险：会话时区与驱动配置同源，避免服务器时区影响 NOW() 等函数（M-06）
 pool.on('connection', (connection) => {
-  connection.query("SET time_zone = '+00:00'");
+  connection.query('SET time_zone = ?', [timezone]);
 });
 
 /**
@@ -60,7 +60,8 @@ function createExecutor(connection) {
 const executor = createExecutor(pool);
 const { all, get, run } = executor;
 
-async function withTransaction(fn) {
+// 事务执行一次（不重试）
+async function runTransaction(fn) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -76,6 +77,29 @@ async function withTransaction(fn) {
     throw normalizeError(e);
   } finally {
     connection.release();
+  }
+}
+
+const RETRYABLE_ERRORS = new Set(['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT']);
+
+function isRetryable(error) {
+  return Boolean(error) && RETRYABLE_ERRORS.has(error.code);
+}
+
+/**
+ * 事务入口：死锁/锁等待超时做有限次退避重试（M-04）。
+ * 回调内的业务必须可重入（当前调用方均为「读→条件更新」，重试安全）。
+ */
+async function withTransaction(fn, { retries = 2, retryDelayMs = 25 } = {}) {
+  let attempt = 0;
+  for (;;) {
+    try {
+      return await runTransaction(fn);
+    } catch (e) {
+      if (attempt >= retries || !isRetryable(e)) throw e;
+      attempt += 1;
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+    }
   }
 }
 
@@ -98,6 +122,7 @@ module.exports = {
   run,
   withTransaction,
   isDuplicate,
+  isRetryable,
   normalizeError,
   ping,
   close,

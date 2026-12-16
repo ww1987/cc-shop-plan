@@ -73,9 +73,22 @@ npm run dev
 | `npm run db:up` / `db:down` | 启动 / 停止本地 MySQL 容器 |
 | `npm run db:migrate` | 执行 `migrations/*.sql`（按版本、幂等） |
 | `npm run db:seed` | 迁移后写入幂等种子数据 |
-| `npm run db:reset` | 删库重建 + 迁移 + 种子（替代原「删 shop.db」） |
-| `npm run db:migrate:sqlite` | 旧 SQLite 数据迁移（见下节） |
-| `npm test` | 30 个 API 用例，每个测试文件独立 schema |
+| `npm run db:reset -- --yes` | 删库重建 + 迁移 + 种子（破坏性操作，必须显式确认） |
+| `npm run db:migrate:sqlite` | 旧 SQLite 数据迁移 / `--verify` 只读对账（见下节） |
+| `npm test` | API 与迁移对账用例，每个测试文件独立 schema |
+
+#### 测试前置（M-07）
+
+`npm test` 需要可用的 MySQL 8.0.30+，且账号具备 `CREATE/DROP DATABASE` 权限（每个测试文件会建独立 schema 并在结束时删除）：
+
+```bash
+cd server
+cp .env.example .env
+npm run db:up          # 或使用本机 MySQL，并在 .env 中配置连接
+npm test
+```
+
+常见错误：`ECONNREFUSED` 表示 MySQL 未启动；`Access denied` 表示 `DB_USER/DB_PASSWORD` 无建库权限；`Unknown database` 只会在手工执行迁移脚本时出现，测试会自行建库。
 
 ### 环境变量
 
@@ -90,7 +103,7 @@ npm run dev
 | `DB_PASSWORD` | 空 | MySQL 密码 |
 | `DB_NAME` | `cc_shop` | 数据库名；测试会按进程派生独立 schema |
 | `DB_POOL_SIZE` | `10` | 连接池上限；MySQL `max_connections` 建议 ≥ 进程数 × 10 + 5 |
-| `DB_TIMEZONE` | `+00:00` | 连接时区，时间戳统一按 UTC 写入 |
+| `DB_TIMEZONE` | `+00:00` | 驱动与会话共用的时区来源；时间戳仍由 `UTC_TIMESTAMP()` 生成并按 UTC 存储，通常无需修改 |
 
 样例见 `server/.env.example`；`.env` 不入库。SQLite 的 `DB_PATH` 已移除。
 
@@ -99,15 +112,29 @@ npm run dev
 维护窗口内执行，步骤：
 
 1. 停止后端写入，备份 `shop.db`、`shop.db-wal`、`shop.db-shm` 并记录校验和；
-2. 准备空库：`npm run db:reset`（或确认目标库为空）；
+2. 准备空库：`npm run db:reset -- --yes`（或确认目标库为空）；
 3. 预检：`npm run db:migrate:sqlite -- --sqlite ./shop.db --dry-run`
-   - 输出 16 张表行数与告警清单（金额超过两位小数、非法日期/时间等）；
+   - 输出 16 张表行数与告警清单（金额超过两位小数、非法日期/时间等），不连接目标库；
 4. 正式迁移：`npm run db:migrate:sqlite -- --sqlite ./shop.db`
    - 保留原 ID、金额转分、日期/时间归一化、每批 500 行；
-   - 结束后输出行数与 `orders.total_cents` 对账报告；
-5. 启动后端，跑 `npm test` 与演示脚本。
+   - 非空目标库会直接报错，确认覆盖时才加 `--force`（会先清空 16 张表）；
+   - 结束后自动执行对账（16 表行数、关键金额逐行、孤儿外键、负值），FAIL 即非零退出；
+5. 只读复核（可随时执行，不写库、不要求空库）：
+   `npm run db:migrate:sqlite -- --sqlite ./shop.db --verify`
+   - `--verify` 不能与 `--force` / `--dry-run` 组合；
+6. 启动后端，跑 `npm test` 与演示脚本。
 
 迁移脚本要求 Node 22.5+（内置 `node:sqlite`）；低版本可临时安装 `better-sqlite3` 读取源库。
+
+#### 迁移半失败恢复（M-01）
+
+MySQL 的 DDL 会自动提交，而 `migrations/*.sql` 不含 `IF NOT EXISTS`；如果迁移在「建到一半」时失败：
+
+1. 该版本不会写入 `schema_migrations`，但已执行的 `CREATE TABLE` / `ALTER TABLE` 不会回滚；
+2. 直接重跑会在「表已存在」处再次失败，**不能原地重试**；
+3. 空库/可重建环境：执行 `npm run db:reset -- --yes` 重新建库后再迁移；
+4. 已有业务数据（如 002 迁移失败）：先备份，再由 DBA 手工清理本次半建的表/约束，或按备份在新库重放，确认 `schema_migrations` 与结构一致后再启动；
+5. 恢复后务必执行 `npm run db:migrate:sqlite -- --sqlite ./shop.db --verify` 复核数据。
 
 ### 回滚（默认 24 小时窗口）
 
