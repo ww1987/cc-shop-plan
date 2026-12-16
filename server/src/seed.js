@@ -1,5 +1,8 @@
 const bcrypt = require('bcryptjs');
 const db = require('./db');
+const { addDays, shanghaiToday } = require('./services/boarding');
+
+const CALENDAR_DAYS = 60;
 
 const seedUsers = [
   { username: 'admin', email: 'admin@shop.local', password: 'admin123', role: 'admin' },
@@ -48,6 +51,114 @@ const seedProducts = [
   { name: '猫用化毛膏 120g', desc: '帮助排出毛球，改善食欲', price: 49, stock: 75, cat: 'cat-health', species: 'cat', stage: 'adult', brand: '卫仕', shelfLife: 540 },
   { name: '猫用赖氨酸营养膏 100g', desc: '补充赖氨酸，呵护呼吸道', price: 59, stock: 50, cat: 'cat-health', species: 'cat', stage: 'all', brand: '卫仕', shelfLife: 540 },
 ];
+
+const seedStores = [
+  {
+    name: '爪爪寄养·静安店',
+    address: '上海市静安区南京西路 1266 号 3F',
+    phone: '021-6000-1001',
+    businessHours: '09:00-21:00',
+    description: '商场内门店，恒温猫舍与犬舍分区，每日视频反馈。',
+    imageUrl: 'https://picsum.photos/seed/petstore-jingan/800/500',
+    rooms: [
+      { name: '猫咪标准间', species: 'cat', capacity: 1, priceCents: 9800, rooms: 3, area: 2.5, facilities: '恒温空调,独立猫砂盆,每日铲屎,监控' },
+      { name: '猫咪豪华间', species: 'cat', capacity: 1, priceCents: 16800, rooms: 2, area: 4, facilities: '落地窗,猫爬架,单独通风,监控' },
+      { name: '犬用标准间', species: 'dog', capacity: 1, priceCents: 12800, rooms: 3, area: 4, facilities: '独立犬舍,每日遛弯 2 次,监控' },
+    ],
+  },
+  {
+    name: '爪爪寄养·浦东店',
+    address: '上海市浦东新区世纪大道 8 号 B1',
+    phone: '021-6000-1002',
+    businessHours: '08:30-20:30',
+    description: '近世纪公园，带户外活动场地，适合中大型犬。',
+    imageUrl: 'https://picsum.photos/seed/petstore-pudong/800/500',
+    rooms: [
+      { name: '猫咪标准间', species: 'cat', capacity: 1, priceCents: 10800, rooms: 3, area: 2.5, facilities: '恒温空调,独立猫砂盆,每日铲屎,监控' },
+      { name: '猫咪豪华间', species: 'cat', capacity: 1, priceCents: 17800, rooms: 2, area: 4, facilities: '落地窗,猫爬架,单独通风,监控' },
+      { name: '犬用标准间', species: 'dog', capacity: 1, priceCents: 13800, rooms: 3, area: 4, facilities: '独立犬舍,户外活动场,每日遛弯 2 次,监控' },
+    ],
+  },
+];
+
+// 房型名 -> 笼位数量，用于播种房态日历
+const seedRoomCounts = {
+  猫咪标准间: 3,
+  猫咪豪华间: 2,
+  犬用标准间: 3,
+};
+
+// 周五、周六晚按 1.2 倍计价，用于演示节假日调价
+function isWeekendNight(date) {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return weekday === 5 || weekday === 6;
+}
+
+function seedBoarding() {
+  const insertStore = db.prepare(
+    'INSERT INTO stores (name, address, phone, business_hours, description, image_url) VALUES (?, ?, ?, ?, ?, ?)'
+  );
+  const insertRoomType = db.prepare(
+    `INSERT INTO boarding_room_types
+       (store_id, name, description, pet_species, capacity, daily_price_cents, area_sqm, facilities, image_url)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+
+  let newRoomTypes = 0;
+  const createStores = db.transaction(() => {
+    for (const store of seedStores) {
+      if (db.prepare('SELECT id FROM stores WHERE name = ?').get(store.name)) continue;
+      const storeId = insertStore.run(
+        store.name,
+        store.address,
+        store.phone,
+        store.businessHours,
+        store.description,
+        store.imageUrl
+      ).lastInsertRowid;
+      for (const room of store.rooms) {
+        insertRoomType.run(
+          storeId,
+          room.name,
+          `${store.name} ${room.name}，最多可住 ${room.capacity} 只宠物。`,
+          room.species,
+          room.capacity,
+          room.priceCents,
+          room.area,
+          room.facilities,
+          `https://picsum.photos/seed/room-${encodeURIComponent(room.name)}/600/400`
+        );
+        newRoomTypes += 1;
+      }
+    }
+  });
+  createStores();
+  if (newRoomTypes) console.log(`Seeded 2 stores and ${newRoomTypes} pet boarding room types`);
+
+  // 房态日历：为所有房型开放「今天 ~ 今天 +59 天」，已有行不覆盖（保留占用状态）
+  const today = shanghaiToday();
+  const upsertInventory = db.prepare(
+    `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(room_type_id, stay_date) DO NOTHING`
+  );
+  const roomTypes = db.prepare('SELECT id, name, daily_price_cents FROM boarding_room_types').all();
+  let openedDays = 0;
+  const openCalendar = db.transaction(() => {
+    for (const roomType of roomTypes) {
+      const total = seedRoomCounts[roomType.name] || 1;
+      for (let offset = 0; offset < CALENDAR_DAYS; offset += 1) {
+        const date = addDays(today, offset);
+        const priceCents = isWeekendNight(date)
+          ? Math.round(roomType.daily_price_cents * 1.2)
+          : roomType.daily_price_cents;
+        if (upsertInventory.run(roomType.id, date, total, total, priceCents).changes) openedDays += 1;
+      }
+    }
+  });
+  openCalendar();
+  if (openedDays) console.log(`Opened ${openedDays} boarding calendar days (next ${CALENDAR_DAYS} days)`);
+}
 
 function seed() {
   const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
@@ -101,6 +212,8 @@ function seed() {
     }
     console.log(`Seeded ${inserted} pet products`);
   }
+
+  seedBoarding();
 }
 
 module.exports = seed;

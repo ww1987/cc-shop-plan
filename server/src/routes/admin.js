@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { authRequired, adminRequired } = require('../middleware/auth');
 const { HttpError, ORDER_STATUSES, getOrderWithItems, changeStatus } = require('../services/order');
+const B = require('../services/boarding');
 
 const router = express.Router();
 router.use(authRequired, adminRequired);
@@ -301,6 +302,212 @@ router.put('/orders/:id/status', (req, res) => {
   }
   const orderId = changeStatus(req.params.id, status);
   res.json({ code: 0, data: getOrderWithItems(orderId) });
+});
+
+// ---------- 寄养：房型与房态日历 ----------
+function normalizeId(value, field) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, `${field}不合法`);
+  return id;
+}
+
+function normalizeTotalCount(value) {
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 0 || count > 999) {
+    throw new HttpError(400, '可售总数必须是 0 到 999 之间的整数');
+  }
+  return count;
+}
+
+function getAdminRoomType(id) {
+  const roomType = db
+    .prepare(
+      `SELECT rt.*, s.name AS store_name FROM boarding_room_types rt
+       JOIN stores s ON s.id = rt.store_id WHERE rt.id = ?`
+    )
+    .get(id);
+  if (!roomType) throw new HttpError(404, '房型不存在');
+  return roomType;
+}
+
+router.get('/boarding/room-types', (req, res) => {
+  const where = [];
+  const params = [];
+  if (req.query.storeId !== undefined && req.query.storeId !== '') {
+    where.push('rt.store_id = ?');
+    params.push(normalizeId(req.query.storeId, '门店 ID'));
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const list = db
+    .prepare(
+      `SELECT rt.*, s.name AS store_name,
+         (SELECT MIN(available_count) FROM boarding_inventory i
+           WHERE i.room_type_id = rt.id AND i.stay_date >= ? AND i.stay_date <= ?) AS min_available_next7
+       FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id
+       ${whereSql} ORDER BY rt.store_id, rt.id`
+    )
+    .all(B.shanghaiToday(), B.addDays(B.shanghaiToday(), 6), ...params)
+    .map((roomType) => ({ ...roomType, daily_price: B.toYuan(roomType.daily_price_cents) }));
+  res.json({ code: 0, data: list });
+});
+
+router.get('/boarding/inventory', (req, res) => {
+  const roomTypeId = normalizeId(req.query.roomTypeId, '房型 ID');
+  const roomType = getAdminRoomType(roomTypeId);
+
+  const today = B.shanghaiToday();
+  const from = req.query.from === undefined || req.query.from === '' ? today : req.query.from;
+  const to = req.query.to === undefined || req.query.to === '' ? B.addDays(from, 29) : req.query.to;
+  if (!B.isValidDateString(from)) throw new HttpError(400, 'from 格式不正确，应为 YYYY-MM-DD');
+  if (!B.isValidDateString(to)) throw new HttpError(400, 'to 格式不正确，应为 YYYY-MM-DD');
+  const span = B.diffDays(from, to) + 1;
+  if (span <= 0) throw new HttpError(400, 'to 必须不早于 from');
+  if (span > 90) throw new HttpError(400, '房态区间最多 90 天');
+
+  const rows = db
+    .prepare(
+      `SELECT stay_date, total_count, available_count, price_cents FROM boarding_inventory
+       WHERE room_type_id = ? AND stay_date >= ? AND stay_date <= ?`
+    )
+    .all(roomTypeId, from, to);
+  const byDate = new Map(rows.map((row) => [row.stay_date, row]));
+
+  const days = [];
+  for (let index = 0; index < span; index += 1) {
+    const date = B.addDays(from, index);
+    const row = byDate.get(date);
+    const priceCents = row ? row.price_cents : roomType.daily_price_cents;
+    days.push({
+      date,
+      opened: Boolean(row),
+      total_count: row ? row.total_count : 0,
+      available_count: row ? row.available_count : 0,
+      occupied_count: row ? row.total_count - row.available_count : 0,
+      price_cents: priceCents,
+      price: B.toYuan(priceCents),
+    });
+  }
+
+  res.json({
+    code: 0,
+    data: {
+      room_type: {
+        id: roomType.id,
+        store_id: roomType.store_id,
+        store_name: roomType.store_name,
+        name: roomType.name,
+      },
+      from,
+      to,
+      days,
+    },
+  });
+});
+
+// 按区间批量设置可售总数与单晚价格（房间 × 日期，闭区间）
+router.put('/boarding/inventory', (req, res) => {
+  const body = req.body || {};
+  const roomTypeId = normalizeId(body.roomTypeId, '房型 ID');
+  const startDate = B.normalizeDate(body.startDate, '开始日期');
+  const endDate = B.normalizeDate(body.endDate, '结束日期');
+  const totalCount = normalizeTotalCount(body.totalCount);
+  const priceCents =
+    body.price === undefined || body.price === null || body.price === ''
+      ? null
+      : Math.round(normalizePrice(body.price, { required: true }) * 100);
+
+  const today = B.shanghaiToday();
+  if (startDate < today) throw new HttpError(400, '开始日期不能早于今天');
+  if (endDate < startDate) throw new HttpError(400, '结束日期不能早于开始日期');
+  const span = B.diffDays(startDate, endDate) + 1;
+  if (span > 60) throw new HttpError(400, '单次最多维护 60 天的房态');
+
+  const run = db.transaction(() => {
+    const roomType = getAdminRoomType(roomTypeId);
+    const getRow = db.prepare(
+      'SELECT total_count, available_count, price_cents FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?'
+    );
+    const updateRow = db.prepare(
+      `UPDATE boarding_inventory SET total_count = ?, available_count = ?, price_cents = ?
+       WHERE room_type_id = ? AND stay_date = ?`
+    );
+    const insertRow = db.prepare(
+      `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+
+    const days = [];
+    for (let index = 0; index < span; index += 1) {
+      const date = B.addDays(startDate, index);
+      const row = getRow.get(roomType.id, date);
+      const occupied = row ? row.total_count - row.available_count : 0;
+      if (totalCount < occupied) {
+        throw new HttpError(400, `${date} 已有 ${occupied} 个预约占用，可售总数不能小于已占用数`);
+      }
+      const price = priceCents === null ? (row ? row.price_cents : roomType.daily_price_cents) : priceCents;
+      const available = totalCount - occupied;
+      if (row) {
+        updateRow.run(totalCount, available, price, roomType.id, date);
+      } else {
+        insertRow.run(roomType.id, date, totalCount, available, price);
+      }
+      days.push({
+        date,
+        total_count: totalCount,
+        available_count: available,
+        occupied_count: occupied,
+        price_cents: price,
+        price: B.toYuan(price),
+      });
+    }
+    return { room_type_id: roomType.id, updated: days.length, days };
+  });
+
+  res.json({ code: 0, data: run() });
+});
+
+// ---------- 寄养：预约列表与超时处理 ----------
+router.get('/boarding/bookings', (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
+
+  B.expirePendingBookings();
+
+  const where = [];
+  const params = [];
+  const { status, storeId } = req.query;
+  if (status !== undefined && status !== '') {
+    if (!B.BOOKING_STATUSES.includes(status)) throw new HttpError(400, '未知的预约状态');
+    where.push('b.status = ?');
+    params.push(status);
+  }
+  if (storeId !== undefined && storeId !== '') {
+    where.push('b.store_id = ?');
+    params.push(normalizeId(storeId, '门店 ID'));
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+  const total = db
+    .prepare(`SELECT COUNT(*) AS n FROM boarding_bookings b ${whereSql}`)
+    .get(...params).n;
+  const list = db
+    .prepare(
+      `SELECT b.*, u.username FROM boarding_bookings b JOIN users u ON u.id = b.user_id
+       ${whereSql} ORDER BY b.id DESC LIMIT ? OFFSET ?`
+    )
+    .all(...params, pageSize, (page - 1) * pageSize)
+    .map((booking) => {
+      const data = B.serializeBooking(booking, { withNights: false });
+      delete data.notes;
+      return data;
+    });
+
+  res.json({ code: 0, data: { list, total, page, pageSize } });
+});
+
+router.post('/boarding/expire-pending', (req, res) => {
+  const bookingIds = B.expirePendingBookings();
+  res.json({ code: 0, data: { expired: bookingIds.length, booking_ids: bookingIds } });
 });
 
 module.exports = router;

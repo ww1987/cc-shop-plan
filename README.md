@@ -22,6 +22,11 @@
 - 管理后台：商品 / 分类增删改查、订单状态流转；门店店员可只读查看宠物档案
 - 订单状态：待支付 → 已支付 → 已发货 → 已完成；待支付可取消 → 已取消（终态）
 - 用户取消与管理端取消订单都会在事务内回补库存；下单使用事务内条件扣减，库存严格不为负
+- 寄养服务：2 家门店、6 个房型、未来 60 天房态日历（房型 × 日期 → 可售数、单晚价格）
+- 寄养可订校验（日期 / 房态余量 / 宠物归属 / 疫苗有效期 / 物种匹配）；按「晚」计价，离店日不计费
+- 创建预约即在事务内逐晚占用房态（条件扣减 + 唯一约束，严格不超卖），保存逐晚价格快照与定金
+- 定金模拟支付（支付窗口 30 分钟）、取消按 48 小时三档退款并释放房态；预约列表与详情按用户隔离
+- 管理后台：房态日历查询与批量维护（可售总数、单晚价格）、预约列表、支付超时取消
 
 ## 启动
 
@@ -89,6 +94,15 @@ client/            Vue 3 前端
 | GET/POST | /api/pets | 我的宠物列表 / 新增 | 登录 |
 | GET/PUT/DELETE | /api/pets/:id | 宠物详情 / 修改 / 删除 | 登录 |
 | GET | /api/staff/pets/:id | 门店侧宠物档案（含健康备注） | staff / admin |
+| GET | /api/stores | 可售门店列表（房型数、最低日价） | 公开 |
+| GET | /api/stores/:id、/api/stores/:id/room-types | 门店详情（含房型）/ 门店房型列表 | 公开 |
+| GET | /api/room-types/:id | 房型详情（含门店摘要） | 公开 |
+| GET | /api/room-types/:id/calendar?from=&to= | 房态日历（房型 × 日期可售数与价格，最多 60 天） | 公开 |
+| GET | /api/boarding/availability?roomTypeId=&petId=&checkIn=&checkOut= | 寄养可订校验（日期/房态/疫苗/物种） | 登录 |
+| GET/POST | /api/boarding/bookings | 我的预约列表（分页）/ 创建预约（占用房态、价格快照） | 登录 |
+| GET | /api/boarding/bookings/:id | 预约详情（含逐晚明细与取消政策） | 登录 |
+| GET | /api/boarding/bookings/:id/cancel-quote | 取消前退款预览（48 小时三档） | 登录 |
+| POST | /api/boarding/bookings/:id/pay、/cancel | 支付定金 / 取消（分档退款并释放房态） | 登录 |
 | POST | /api/orders | 下单 | 登录 |
 | GET | /api/orders?page=&pageSize=&status= | 订单列表（分页） | 登录 |
 | GET | /api/orders/:id | 订单详情 | 登录 |

@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { authRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
+const { UNFINISHED_STATUSES } = require('../services/boarding');
 
 const router = express.Router();
 router.use(authRequired);
@@ -170,8 +171,19 @@ router.put('/:id', (req, res) => {
 });
 
 router.delete('/:id', (req, res) => {
-  const info = db.prepare('DELETE FROM pets WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
-  if (!info.changes) return res.status(404).json({ code: 404, message: '宠物不存在' });
+  const pet = getOwnPet(req.params.id, req.user.id);
+  if (!pet) return res.status(404).json({ code: 404, message: '宠物不存在' });
+
+  // 存在未完成的寄养预约时不允许删除（AC-PET-03）
+  const placeholders = UNFINISHED_STATUSES.map(() => '?').join(', ');
+  const unfinished = db
+    .prepare(`SELECT COUNT(*) AS n FROM boarding_bookings WHERE pet_id = ? AND status IN (${placeholders})`)
+    .get(pet.id, ...UNFINISHED_STATUSES).n;
+  if (unfinished > 0) {
+    throw new HttpError(400, '该宠物存在未完成的寄养预约，请先处理后再删除');
+  }
+
+  db.prepare('DELETE FROM pets WHERE id = ? AND user_id = ?').run(pet.id, req.user.id);
   res.json({ code: 0, data: true });
 });
 
