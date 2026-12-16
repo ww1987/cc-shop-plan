@@ -8,7 +8,8 @@ import {
   updateAdminRoomType,
 } from '../../api/adminBoarding';
 import { listStoresForAdmin } from '../../api/adminStores';
-import { formatMoney, roomTypeStatusMap } from '../../utils/boarding';
+import { formatCents } from '../../utils';
+import { roomTypeStatusMap } from '../../utils/boarding';
 import { PRODUCT_SPECIES, speciesLabel } from '../../utils/pet';
 import StatusTag from '../../components/StatusTag.vue';
 
@@ -191,7 +192,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="日价" width="84">
         <template #default="{ row }">
-          <span class="cell-price">{{ formatMoney(row.daily_price_cents) }}</span>
+          <span class="cell-price">{{ formatCents(row.daily_price_cents) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="笼位" width="54">

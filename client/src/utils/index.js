@@ -15,8 +15,9 @@ export const orderStatusMap = {
   no_show: { label: '未到店', tone: 'neutral' },
 };
 
-export function formatPrice(value) {
-  return `¥${Number(value || 0).toFixed(2)}`;
+// 契约 v2：接口金额一律为整数分（*_cents），全站展示统一走这里折算成元
+export function formatCents(cents) {
+  return `¥${(Number(cents || 0) / 100).toFixed(2)}`;
 }
 
 export function statusLabel(status) {

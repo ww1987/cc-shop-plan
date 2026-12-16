@@ -6,7 +6,7 @@ import api from '../api';
 import { listCategories, listProducts } from '../api/products';
 import { useAuthStore } from '../stores/auth';
 import { useCartStore } from '../stores/cart';
-import { formatPrice } from '../utils';
+import { formatCents } from '../utils';
 import { speciesLabel, stageLabel } from '../utils/pet';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -151,7 +151,7 @@ onMounted(() => {
         >
           <span class="index-no">{{ String(i + 1).padStart(2, '0') }}</span>
           <span class="index-name">{{ p.name }}</span>
-          <span class="index-price">{{ formatPrice(p.price) }}</span>
+          <span class="index-price">{{ formatCents(p.price_cents) }}</span>
         </router-link>
       </aside>
     </section>
@@ -230,7 +230,7 @@ onMounted(() => {
             </h3>
             <p v-if="productMeta(p)" class="card-meta">{{ productMeta(p) }}</p>
             <div class="card-foot">
-              <span class="price">{{ formatPrice(p.price) }}</span>
+              <span class="price">{{ formatCents(p.price_cents) }}</span>
               <span class="card-stock">库存 {{ p.stock }}</span>
             </div>
             <el-button

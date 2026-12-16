@@ -7,7 +7,8 @@ import {
   refundAfterSale,
   rejectAfterSale,
 } from '../../api/afterSales';
-import { AFTER_SALE_FILTERS, afterSaleStatusMap, formatCents } from '../../utils/afterSale';
+import { formatCents } from '../../utils';
+import { AFTER_SALE_FILTERS, afterSaleStatusMap } from '../../utils/afterSale';
 import { formatDateTime, formatMonthDayTime } from '../../utils/datetime';
 import { safeExternalUrl } from '../../utils/url';
 import StatusTag from '../../components/StatusTag.vue';
@@ -92,6 +93,7 @@ async function submitReview() {
       reviewError.value = '退款金额必须大于 0';
       return;
     }
+    // 契约 v2：审批请求体仍按元提交，只做“不超过行实付（分）”的前端预判
     if (Math.round(amount * 100) > record.item_amount_cents) {
       reviewError.value = `退款金额不能超过该行实付 ${formatCents(record.item_amount_cents)}`;
       return;

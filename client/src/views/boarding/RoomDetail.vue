@@ -4,13 +4,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { getRoomCalendar, getRoomType } from '../../api/boarding';
 import {
   addDays,
-  formatMoney,
   nightsBetween,
   speciesLabelOf,
   toISODate,
   todayISO,
   weekdayLabel,
 } from '../../utils/boarding';
+import { formatCents } from '../../utils';
 import { useAuthStore } from '../../stores/auth';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -208,7 +208,7 @@ onMounted(fetchRoom);
               </p>
             </div>
             <span class="room-price">
-              <strong>{{ formatMoney(room.daily_price_cents) }}</strong>
+              <strong>{{ formatCents(room.daily_price_cents) }}</strong>
               <small>/晚起</small>
             </span>
           </header>
@@ -278,12 +278,12 @@ onMounted(fetchRoom);
                   'is-full': !cell.disabled && cell.available_count === 0,
                 }"
                 :disabled="cell.disabled"
-                :aria-label="`${cell.date} ${cell.weekday}，${cell.disabled ? '不可订' : formatMoney(cell.price_cents)}`"
+                :aria-label="`${cell.date} ${cell.weekday}，${cell.disabled ? '不可订' : formatCents(cell.price_cents)}`"
                 @click="pickDate(cell)"
               >
                 <span class="cal-date">{{ Number(cell.date.slice(5, 7)) }}/{{ Number(cell.date.slice(8, 10)) }}</span>
                 <span class="cal-week">{{ cell.weekday }}</span>
-                <span class="cal-price">{{ cell.disabled ? '—' : formatMoney(cell.price_cents) }}</span>
+                <span class="cal-price">{{ cell.disabled ? '—' : formatCents(cell.price_cents) }}</span>
                 <span v-if="cell.disabled" class="cal-state">不可订</span>
                 <span v-else class="cal-state">余 {{ cell.available_count }} 间</span>
               </button>
@@ -315,19 +315,19 @@ onMounted(fetchRoom);
           <div v-if="nights" class="panel-block price-block">
             <div class="price-row">
               <span>共 {{ nights }} 晚</span>
-              <strong>{{ formatMoney(totalCents) }}</strong>
+              <strong>{{ formatCents(totalCents) }}</strong>
             </div>
 
             <ul class="nightly">
               <li v-for="item in nightly" :key="item.date">
                 <span>{{ item.date }} {{ weekdayLabel(item.date) }}</span>
-                <span>{{ formatMoney(item.price_cents) }}</span>
+                <span>{{ formatCents(item.price_cents) }}</span>
               </li>
             </ul>
 
             <div class="price-row deposit">
               <span>定金（30%）</span>
-              <strong>{{ formatMoney(depositCents) }}</strong>
+              <strong>{{ formatCents(depositCents) }}</strong>
             </div>
             <p class="panel-hint">创建预约后 30 分钟内支付定金，逾期自动取消并释放房态。</p>
           </div>

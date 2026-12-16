@@ -5,12 +5,12 @@ import { listStaffBookings } from '../../api/staff';
 import { getStore } from '../../api/boarding';
 import {
   boardingStatusMap,
-  formatMoney,
   shortDate,
   todayISO,
   weekdayLabel,
   WORKBENCH_TABS,
 } from '../../utils/boarding';
+import { formatCents } from '../../utils';
 import { parseUtc } from '../../utils/datetime';
 import { useAuthStore } from '../../stores/auth';
 import StatusTag from '../../components/StatusTag.vue';
@@ -250,9 +250,9 @@ onMounted(() => {
               · 共 {{ item.nights }} 晚 · 用户 {{ item.username }}
             </p>
             <p class="task-money">
-              房费 {{ formatMoney(item.room_total_cents) }} · 定金 {{ formatMoney(item.deposit_cents) }}
+              房费 {{ formatCents(item.room_total_cents) }} · 定金 {{ formatCents(item.deposit_cents) }}
               <template v-if="item.status === 'checked_out' && balanceDue(item) > 0">
-                · <span class="due">待结 {{ formatMoney(balanceDue(item)) }}</span>
+                · <span class="due">待结 {{ formatCents(balanceDue(item)) }}</span>
               </template>
               <template v-if="item.overdue_nights">
                 · <span class="overdue">超期 {{ item.overdue_nights }} 晚</span>

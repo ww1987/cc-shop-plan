@@ -37,11 +37,6 @@ export function boardingStep(status) {
   return BOARDING_STEPS.findIndex((step) => step.key === status);
 }
 
-export function formatMoney(cents) {
-  const value = Number(cents || 0) / 100;
-  return `¥${value.toFixed(2)}`;
-}
-
 export function formatDate(dateStr) {
   if (!dateStr) return '';
   const [y, m, d] = String(dateStr).slice(0, 10).split('-');
@@ -166,10 +161,3 @@ export function settlePreview(booking, actualDate) {
   const surcharge = overdue * lastNightPriceCents(booking, 0);
   return { overdue, surcharge, base, balance: base + surcharge };
 }
-
-// 金额兜底：优先分，其次元
-export function centsOf(value, centsKey, yuanKey) {
-  if (value?.[centsKey] !== undefined && value?.[centsKey] !== null) return Number(value[centsKey]);
-  return Math.round(Number(value?.[yuanKey] || 0) * 100);
-}
-

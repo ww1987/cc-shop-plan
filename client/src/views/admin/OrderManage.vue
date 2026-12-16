@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import api from '../../api';
-import { formatPrice, statusLabel } from '../../utils';
+import { formatCents, statusLabel } from '../../utils';
 import { formatDateTime } from '../../utils/datetime';
 import StatusTag from '../../components/StatusTag.vue';
 
@@ -81,7 +81,7 @@ onMounted(fetchOrders);
             <div v-for="item in row.items" :key="item.id" class="expand-item">
               <span>{{ item.product_name }}</span>
               <span class="expand-qty">× {{ item.quantity }}</span>
-              <span class="expand-price">{{ formatPrice(item.price * item.quantity) }}</span>
+              <span class="expand-price">{{ formatCents(item.unit_price_cents * item.quantity) }}</span>
             </div>
             <div class="expand-address">收货地址：{{ row.address }}</div>
           </div>
@@ -95,7 +95,7 @@ onMounted(fetchOrders);
       <el-table-column prop="username" label="用户" width="90" />
       <el-table-column label="金额" width="100">
         <template #default="{ row }">
-          <span class="cell-price">{{ formatPrice(row.total_amount) }}</span>
+          <span class="cell-price">{{ formatCents(row.total_cents) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="92">

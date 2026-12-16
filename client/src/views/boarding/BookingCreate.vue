@@ -5,13 +5,13 @@ import { checkAvailability, createBooking, getRoomCalendar, getRoomType } from '
 import { listPets } from '../../api/pets';
 import {
   addDays,
-  formatMoney,
   nightsBetween,
   shortDate,
   speciesLabelOf,
   todayISO,
   weekdayLabel,
 } from '../../utils/boarding';
+import { formatCents } from '../../utils';
 import { petSpeciesLabel } from '../../utils/pet';
 import { useAuthStore } from '../../stores/auth';
 import EmptyState from '../../components/EmptyState.vue';
@@ -330,17 +330,17 @@ onMounted(async () => {
           <ul class="summary-nights">
             <li v-for="item in summary.nightly" :key="item.date">
               <span>{{ item.date }} {{ weekdayLabel(item.date) }}</span>
-              <span>{{ formatMoney(item.price_cents) }}</span>
+              <span>{{ formatCents(item.price_cents) }}</span>
             </li>
           </ul>
 
           <div class="summary-row">
             <span>房费 · 共 {{ summary.nights }} 晚</span>
-            <strong>{{ formatMoney(summary.roomTotal) }}</strong>
+            <strong>{{ formatCents(summary.roomTotal) }}</strong>
           </div>
           <div class="summary-row deposit">
             <span>需支付定金（30%）</span>
-            <strong>{{ formatMoney(summary.deposit) }}</strong>
+            <strong>{{ formatCents(summary.deposit) }}</strong>
           </div>
 
           <p v-if="checking" class="checking" aria-live="polite">正在校验房态与宠物疫苗…</p>

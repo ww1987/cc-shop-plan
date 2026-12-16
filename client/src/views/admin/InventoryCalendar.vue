@@ -3,7 +3,8 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { getAdminInventory, listAdminRoomTypes, updateAdminInventory } from '../../api/adminBoarding';
-import { addDays, formatMoney, todayISO, weekdayLabel } from '../../utils/boarding';
+import { formatCents } from '../../utils';
+import { addDays, todayISO, weekdayLabel } from '../../utils/boarding';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
 
@@ -206,7 +207,7 @@ onMounted(fetchInventory);
         </template>
       </el-table-column>
       <el-table-column label="单晚价格">
-        <template #default="{ row }">{{ formatMoney(row.price_cents) }}</template>
+        <template #default="{ row }">{{ formatCents(row.price_cents) }}</template>
       </el-table-column>
     </el-table>
   </div>

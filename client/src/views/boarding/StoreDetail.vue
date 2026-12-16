@@ -2,7 +2,8 @@
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getStore } from '../../api/boarding';
-import { formatMoney, speciesLabelOf } from '../../utils/boarding';
+import { formatCents } from '../../utils';
+import { speciesLabelOf } from '../../utils/boarding';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
 
@@ -129,7 +130,7 @@ onMounted(fetchStore);
 
               <div class="room-foot">
                 <span class="room-price">
-                  <strong>{{ formatMoney(room.daily_price_cents) }}</strong>
+                  <strong>{{ formatCents(room.daily_price_cents) }}</strong>
                   <small>/晚起</small>
                 </span>
                 <el-button type="primary" plain @click="router.push(`/boarding/rooms/${room.id}`)">

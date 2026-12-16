@@ -18,12 +18,12 @@ import {
   BOARDING_STEPS,
   boardingStatusMap,
   boardingStep,
-  formatMoney,
   settlePreview,
   toISODate,
   todayISO,
   weekdayLabel,
 } from '../../utils/boarding';
+import { formatCents } from '../../utils';
 import { formatDateTime } from '../../utils/datetime';
 import { petSpeciesLabel } from '../../utils/pet';
 import StatusTag from '../../components/StatusTag.vue';
@@ -246,7 +246,7 @@ async function submitCheckOut() {
 async function settle() {
   const amount = balanceDue.value / 100;
   const confirmed = await ElMessageBox.confirm(
-    `待结尾款 ${formatMoney(balanceDue.value)}，确认已收款并结清？本操作为模拟记账。`,
+    `待结尾款 ${formatCents(balanceDue.value)}，确认已收款并结清？本操作为模拟记账。`,
     '结清尾款',
     { type: 'warning', confirmButtonText: '确认结清', cancelButtonText: '取消' }
   ).catch(() => false);
@@ -354,7 +354,7 @@ onMounted(fetchBooking);
       <div v-if="isTerminal" class="status-banner" :class="`tone-${boardingStatusMap[booking.status]?.tone}`">
         <strong>{{ boardingStatusMap[booking.status]?.label }}</strong>
         <p v-if="booking.status === 'rejected'">
-          拒单原因：{{ booking.reject_reason || '—' }} · 退款 {{ formatMoney(booking.refund_cents || 0) }}
+          拒单原因：{{ booking.reject_reason || '—' }} · 退款 {{ formatCents(booking.refund_cents || 0) }}
         </p>
         <p v-else-if="booking.status === 'no_show'">
           标记时间 {{ formatDateTime(booking.no_show_at) }}
@@ -469,15 +469,15 @@ onMounted(fetchBooking);
               </div>
               <div>
                 <dt>超期加收</dt>
-                <dd>{{ formatMoney(booking.surcharge_cents || 0) }}</dd>
+                <dd>{{ formatCents(booking.surcharge_cents || 0) }}</dd>
               </div>
               <div>
                 <dt>尾款金额</dt>
-                <dd>{{ formatMoney(booking.balance_cents || 0) }}</dd>
+                <dd>{{ formatCents(booking.balance_cents || 0) }}</dd>
               </div>
               <div>
                 <dt>已结清</dt>
-                <dd>{{ formatMoney(booking.balance_paid_cents || 0) }}</dd>
+                <dd>{{ formatCents(booking.balance_paid_cents || 0) }}</dd>
               </div>
               <div>
                 <dt>结清时间</dt>
@@ -486,7 +486,7 @@ onMounted(fetchBooking);
               <div>
                 <dt>结算状态</dt>
                 <dd :class="balanceDue > 0 ? 'overdue' : 'settled'">
-                  {{ balanceDue > 0 ? `待结 ${formatMoney(balanceDue)}` : '已结清' }}
+                  {{ balanceDue > 0 ? `待结 ${formatCents(balanceDue)}` : '已结清' }}
                 </dd>
               </div>
             </dl>
@@ -549,7 +549,7 @@ onMounted(fetchBooking);
 
           <template v-else-if="booking.status === 'checked_out'">
             <p class="action-title">{{ balanceDue > 0 ? '待结清尾款' : '尾款已结清' }}</p>
-            <p class="action-charge">{{ formatMoney(balanceDue) }}</p>
+            <p class="action-charge">{{ formatCents(balanceDue) }}</p>
             <p class="action-hint">未结清尾款不能完成预约；结清为模拟记账，不涉及真实打款。</p>
             <el-button v-if="canSettle" type="primary" class="block-btn" :loading="acting" @click="settle">
               结清尾款
@@ -570,19 +570,19 @@ onMounted(fetchBooking);
           <dl class="mini-summary">
             <div>
               <dt>房费合计</dt>
-              <dd>{{ formatMoney(booking.room_total_cents) }}</dd>
+              <dd>{{ formatCents(booking.room_total_cents) }}</dd>
             </div>
             <div>
               <dt>定金</dt>
-              <dd>{{ formatMoney(booking.deposit_cents) }}</dd>
+              <dd>{{ formatCents(booking.deposit_cents) }}</dd>
             </div>
             <div v-if="booking.surcharge_cents">
               <dt>超期加收</dt>
-              <dd>{{ formatMoney(booking.surcharge_cents) }}</dd>
+              <dd>{{ formatCents(booking.surcharge_cents) }}</dd>
             </div>
             <div class="strong">
               <dt>待结尾款</dt>
-              <dd>{{ formatMoney(balanceDue) }}</dd>
+              <dd>{{ formatCents(balanceDue) }}</dd>
             </div>
           </dl>
         </aside>
@@ -680,15 +680,15 @@ onMounted(fetchBooking);
       <div class="settle-preview">
         <div class="preview-row">
           <span>房费 − 定金</span>
-          <span>{{ formatMoney(checkOutPreview.base) }}</span>
+          <span>{{ formatCents(checkOutPreview.base) }}</span>
         </div>
         <div class="preview-row">
           <span>超期 {{ checkOutPreview.overdue }} 晚加收</span>
-          <span>{{ formatMoney(checkOutPreview.surcharge) }}</span>
+          <span>{{ formatCents(checkOutPreview.surcharge) }}</span>
         </div>
         <div class="preview-row total">
           <span>尾款合计</span>
-          <strong>{{ formatMoney(checkOutPreview.balance) }}</strong>
+          <strong>{{ formatCents(checkOutPreview.balance) }}</strong>
         </div>
       </div>
       <template #footer>

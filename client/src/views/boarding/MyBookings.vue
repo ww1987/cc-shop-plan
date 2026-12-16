@@ -5,10 +5,10 @@ import { listBookings } from '../../api/boarding';
 import {
   BOARDING_FILTERS,
   boardingStatusMap,
-  formatMoney,
   shortDate,
   weekdayLabel,
 } from '../../utils/boarding';
+import { formatCents } from '../../utils';
 import { formatDateTime } from '../../utils/datetime';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
@@ -148,11 +148,11 @@ onMounted(fetchBookings);
           <div class="card-side">
             <div class="amount">
               <span class="amount-label">房费合计</span>
-              <strong>{{ formatMoney(item.room_total_cents) }}</strong>
+              <strong>{{ formatCents(item.room_total_cents) }}</strong>
             </div>
             <div class="amount sub">
               <span class="amount-label">定金</span>
-              <span>{{ formatMoney(item.deposit_cents) }}</span>
+              <span>{{ formatCents(item.deposit_cents) }}</span>
             </div>
             <el-button @click="router.push(`/boarding/bookings/${item.id}`)">查看详情</el-button>
           </div>
