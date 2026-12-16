@@ -13,7 +13,11 @@ api.interceptors.response.use(
   (res) => res.data.data,
   (err) => {
     const status = err.response?.status;
-    const message = err.response?.data?.message || '请求失败，请稍后重试';
+    // 错误文案：说明发生了什么 + 下一步，不暴露堆栈或内部细节
+    const message = err.response
+      ? err.response.data?.message ||
+        (status >= 500 ? '服务暂时不可用，请稍后再试' : '请求未完成，请稍后重试')
+      : '网络开小差了，请检查网络后重试';
     if (status === 401) {
       localStorage.removeItem('shop_token');
       localStorage.removeItem('shop_user');

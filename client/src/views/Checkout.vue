@@ -5,13 +5,29 @@ import { ElMessage } from 'element-plus';
 import api from '../api';
 import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
+import EmptyState from '../components/EmptyState.vue';
+import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const router = useRouter();
 const cart = useCartStore();
 const address = ref('');
 const submitting = ref(false);
+const loading = ref(true);
+const loadError = ref(false);
 
-onMounted(() => cart.refresh());
+async function loadCart() {
+  loading.value = true;
+  loadError.value = false;
+  try {
+    await cart.refresh();
+  } catch (e) {
+    loadError.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(loadCart);
 
 async function submitOrder() {
   if (!address.value.trim()) return ElMessage.warning('请填写收货地址');
@@ -28,53 +44,294 @@ async function submitOrder() {
 </script>
 
 <template>
-  <div class="page-card">
-    <h2 class="title">确认订单</h2>
-    <el-empty v-if="!cart.items.length" description="购物车为空">
-      <el-button type="primary" @click="router.push('/')">去逛逛</el-button>
-    </el-empty>
-    <template v-else>
-      <h3>商品清单</h3>
-      <el-table :data="cart.items" size="small">
-        <el-table-column prop="name" label="商品" min-width="200" />
-        <el-table-column label="单价" width="120">
-          <template #default="{ row }">{{ formatPrice(row.price) }}</template>
-        </el-table-column>
-        <el-table-column prop="quantity" label="数量" width="80" />
-        <el-table-column label="小计" width="120">
-          <template #default="{ row }">{{ formatPrice(row.price * row.quantity) }}</template>
-        </el-table-column>
-      </el-table>
-
-      <h3>收货地址</h3>
-      <el-input v-model="address" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="请输入收货地址" />
-
-      <div class="summary">
-        <span>合计：<b class="price">{{ formatPrice(cart.total) }}</b></span>
-        <el-button type="primary" size="large" :loading="submitting" @click="submitOrder">提交订单</el-button>
+  <div class="checkout-page">
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">Checkout</p>
+        <h1 class="page-title">确认订单</h1>
+        <p class="page-sub">核对商品并填写收货信息，提交后生成待支付订单。</p>
       </div>
-    </template>
+      <router-link to="/cart" class="back-link"><span aria-hidden="true">←</span> 返回购物车</router-link>
+    </header>
+
+    <LoadingSkeleton v-if="loading && !cart.items.length" variant="rows" :count="2" />
+
+    <EmptyState
+      v-else-if="!loading && loadError"
+      mark="!"
+      title="结算信息加载失败"
+      hint="网络开小差了，请检查网络后重试。"
+    >
+      <el-button type="primary" @click="loadCart">重新加载</el-button>
+    </EmptyState>
+
+    <EmptyState
+      v-else-if="!loading && !cart.items.length"
+      mark="单"
+      title="购物车为空，无法结算"
+      hint="先挑选商品加入购物车，再回来提交订单。"
+    >
+      <el-button type="primary" @click="router.push('/')">去逛逛</el-button>
+    </EmptyState>
+
+    <form v-else-if="!loading" class="checkout-layout" @submit.prevent="submitOrder">
+      <section class="checkout-main">
+        <div class="block">
+          <div class="block-head">
+            <span class="step-no">01</span>
+            <h2>收货信息</h2>
+          </div>
+          <label class="field-label" for="address">收货地址</label>
+          <el-input
+            id="address"
+            v-model="address"
+            type="textarea"
+            :rows="4"
+            maxlength="200"
+            show-word-limit
+            placeholder="例如：上海市徐汇区 XX 路 88 号 3 号楼 501"
+          />
+          <p class="field-hint">演示项目不会真实发货，地址仅用于订单记录。</p>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <span class="step-no">02</span>
+            <h2>商品清单</h2>
+            <span class="block-meta">{{ cart.items.length }} 种 · {{ cart.count }} 件</span>
+          </div>
+
+          <ul class="item-list">
+            <li v-for="item in cart.items" :key="item.id" class="item-row">
+              <div class="item-info">
+                <span class="item-name">{{ item.name }}</span>
+                <span class="item-meta">{{ formatPrice(item.price) }} × {{ item.quantity }}</span>
+              </div>
+              <span class="item-sub">{{ formatPrice(item.price * item.quantity) }}</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <aside class="summary-panel">
+        <p class="eyebrow">Payable</p>
+        <h2 class="summary-title">应付金额</h2>
+        <dl class="summary-lines">
+          <div class="summary-row">
+            <dt>商品件数</dt>
+            <dd>{{ cart.count }}</dd>
+          </div>
+          <div class="summary-row">
+            <dt>商品金额</dt>
+            <dd>{{ formatPrice(cart.total) }}</dd>
+          </div>
+          <div class="summary-row">
+            <dt>运费</dt>
+            <dd class="muted">—</dd>
+          </div>
+        </dl>
+        <div class="summary-total">
+          <span>合计</span>
+          <span class="price">{{ formatPrice(cart.total) }}</span>
+        </div>
+        <el-button type="primary" size="large" class="submit-btn" :loading="submitting" native-type="submit">
+          提交订单
+        </el-button>
+        <p class="summary-note">提交后可在订单详情页完成模拟支付。</p>
+      </aside>
+    </form>
   </div>
 </template>
 
 <style scoped>
-.title {
-  margin: 0 0 20px;
+.checkout-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 32px;
+  align-items: start;
 }
-h3 {
-  font-size: 15px;
-  margin: 24px 0 12px;
-}
-.price {
-  color: #f56c6c;
-  font-weight: 700;
-  font-size: 18px;
-}
-.summary {
-  margin-top: 24px;
+
+.checkout-main {
   display: flex;
-  justify-content: flex-end;
-  align-items: center;
+  flex-direction: column;
   gap: 24px;
+}
+
+.block {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 26px 28px 28px;
+}
+
+.block-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.step-no {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+.block-head h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.block-meta {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.field-hint {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.item-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.item-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.item-meta {
+  font-size: 12px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.item-sub {
+  font-size: 13px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 摘要 */
+.summary-panel {
+  position: sticky;
+  top: 108px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--ink);
+  border-radius: var(--radius);
+  padding: 24px;
+}
+
+.summary-title {
+  margin: 8px 0 20px;
+  font-size: 22px;
+}
+
+.summary-lines {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.summary-row dt {
+  color: var(--muted);
+}
+
+.summary-row dd {
+  margin: 0;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 18px 0 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.summary-total .price {
+  font-size: 26px;
+}
+
+.submit-btn {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.summary-note {
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted-2);
+}
+
+@media (max-width: 1080px) {
+  .checkout-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .summary-panel {
+    position: static;
+    max-width: 420px;
+    width: 100%;
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .block {
+    padding: 20px 18px 22px;
+  }
 }
 </style>

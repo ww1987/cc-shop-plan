@@ -17,6 +17,10 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     isLoggedIn: (s) => !!s.token,
     isAdmin: (s) => s.user?.role === 'admin',
+    isStaff: (s) => s.user?.role === 'staff',
+    // 门店工作台对 staff 与 admin 均开放
+    canWorkbench: (s) => ['staff', 'admin'].includes(s.user?.role),
+    storeId: (s) => s.user?.store_id || null,
   },
   actions: {
     setAuth(token, user) {

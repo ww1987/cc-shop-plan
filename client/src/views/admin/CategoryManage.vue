@@ -62,18 +62,38 @@ onMounted(fetchCategories);
 </script>
 
 <template>
-  <div>
-    <div class="toolbar">
-      <h2>分类管理</h2>
+  <div class="admin-page">
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">Taxonomy</p>
+        <h1 class="admin-title">分类管理</h1>
+        <p class="page-sub">共 {{ categories.length }} 个分类 · 删除分类后商品会变为未分类</p>
+      </div>
       <el-button type="primary" @click="openCreate">新增分类</el-button>
-    </div>
+    </header>
 
     <el-table v-loading="loading" :data="categories">
-      <el-table-column prop="id" label="ID" width="60" />
-      <el-table-column prop="name" label="名称" min-width="160" />
-      <el-table-column prop="slug" label="标识" width="160" />
-      <el-table-column prop="product_count" label="商品数" width="100" />
-      <el-table-column label="操作" width="150">
+      <el-table-column prop="id" label="ID" width="64">
+        <template #default="{ row }">
+          <span class="mono">{{ row.id }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="name" label="名称" min-width="180">
+        <template #default="{ row }">
+          <span class="cell-name">{{ row.name }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="slug" label="标识" width="180">
+        <template #default="{ row }">
+          <span class="mono">{{ row.slug }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="商品数" width="110">
+        <template #default="{ row }">
+          <span class="cell-count">{{ row.product_count }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="140" align="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
           <el-button link type="danger" @click="remove(row)">删除</el-button>
@@ -99,13 +119,33 @@ onMounted(fetchCategories);
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
+.admin-title {
+  margin: 6px 0 0;
+  font-size: 26px;
 }
-.toolbar h2 {
-  margin: 0;
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-2);
+  letter-spacing: 0.04em;
+}
+
+.cell-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.cell-count {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 560px) {
+  .admin-title {
+    font-size: 22px;
+  }
 }
 </style>
