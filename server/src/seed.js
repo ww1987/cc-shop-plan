@@ -81,13 +81,6 @@ const seedStores = [
   },
 ];
 
-// 房型名 -> 笼位数量，用于播种房态日历
-const seedRoomCounts = {
-  猫咪标准间: 3,
-  猫咪豪华间: 2,
-  犬用标准间: 3,
-};
-
 // 周五、周六晚按 1.2 倍计价，用于演示节假日调价
 function isWeekendNight(date) {
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -105,6 +98,11 @@ function seedBoarding() {
   );
 
   let newRoomTypes = 0;
+  let newCages = 0;
+  const countCages = db.prepare('SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ?');
+  const insertCage = db.prepare(
+    "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')"
+  );
   const createStores = db.transaction(() => {
     for (const store of seedStores) {
       if (db.prepare('SELECT id FROM stores WHERE name = ?').get(store.name)) continue;
@@ -117,7 +115,7 @@ function seedBoarding() {
         store.imageUrl
       ).lastInsertRowid;
       for (const room of store.rooms) {
-        insertRoomType.run(
+        const roomTypeId = insertRoomType.run(
           storeId,
           room.name,
           `${store.name} ${room.name}，最多可住 ${room.capacity} 只宠物。`,
@@ -127,32 +125,52 @@ function seedBoarding() {
           room.area,
           room.facilities,
           `https://picsum.photos/seed/room-${encodeURIComponent(room.name)}/600/400`
-        );
+        ).lastInsertRowid;
         newRoomTypes += 1;
+        // 笼位在房型创建事务内生成，保证与种子定义一致
+        for (let index = 1; index <= room.rooms; index += 1) {
+          const code = String(index).padStart(2, '0');
+          insertCage.run(roomTypeId, code, code);
+          newCages += 1;
+        }
       }
     }
   });
   createStores();
   if (newRoomTypes) console.log(`Seeded 2 stores and ${newRoomTypes} pet boarding room types`);
 
-  // 笼位：房型首次创建时按笼位数生成（Q-B-01 房态落到具体笼位），已存在则不重复生成
-  const countCages = db.prepare('SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ?');
-  const insertCage = db.prepare(
-    "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')"
-  );
-  let newCages = 0;
-  const createCages = db.transaction(() => {
-    for (const roomType of db.prepare('SELECT id, name FROM boarding_room_types').all()) {
-      if (countCages.get(roomType.id).n > 0) continue;
-      const target = seedRoomCounts[roomType.name] || 1;
-      for (let index = 1; index <= target; index += 1) {
-        const code = String(index).padStart(2, '0');
-        insertCage.run(roomType.id, code, code);
-        newCages += 1;
-      }
+  // 旧库一次性补笼位：仅在迁移标记不存在时补种子房型的空笼位；
+  // 之后管理员把笼位删空，重启也不会再补（N-04）
+  const CAGES_SEEDED_KEY = 'boarding_cages_seeded_v1';
+  const cagesSeeded = db.prepare('SELECT value FROM seed_meta WHERE key = ?').get(CAGES_SEEDED_KEY);
+  if (!cagesSeeded) {
+    const seededCageCounts = new Map();
+    for (const store of seedStores) {
+      for (const room of store.rooms) seededCageCounts.set(`${store.name}|${room.name}`, room.rooms);
     }
-  });
-  createCages();
+    const backfillCages = db.transaction(() => {
+      const roomTypes = db
+        .prepare(
+          `SELECT rt.id, rt.name, s.name AS store_name
+           FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id`
+        )
+        .all();
+      for (const roomType of roomTypes) {
+        const target = seededCageCounts.get(`${roomType.store_name}|${roomType.name}`);
+        if (!target) continue;
+        if (countCages.get(roomType.id).n > 0) continue;
+        for (let index = 1; index <= target; index += 1) {
+          const code = String(index).padStart(2, '0');
+          insertCage.run(roomType.id, code, code);
+          newCages += 1;
+        }
+      }
+      db.prepare("INSERT OR REPLACE INTO seed_meta (key, value) VALUES (?, 'done')").run(
+        CAGES_SEEDED_KEY
+      );
+    });
+    backfillCages();
+  }
   if (newCages) console.log(`Seeded ${newCages} boarding cages`);
 
   // 店员归属门店（切片 3 门店数据范围），已有归属不覆盖

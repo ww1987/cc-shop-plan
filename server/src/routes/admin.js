@@ -161,13 +161,9 @@ router.put('/products/:id', (req, res) => {
       ? product.name
       : normalizeText(body.name, { field: '商品名称', max: 120, required: true });
   const price = normalizePrice(body.price) ?? product.price;
-  // 库存只在显式提交时更新，并用乐观锁条件，避免把下单扣减掉的库存整体回写（AC-O-01）
+  // 库存为「绝对值设置」：仅显式提交时更新（前端只在管理员改动库存时提交），
+  // 未传则不改动，避免编辑其他字段把下单扣减的库存整体回写（AC-O-01 / N-05）
   const stock = body.stock === undefined ? undefined : normalizeStock(body.stock, { required: true });
-  // 可选 expectedStock：调用方带上自己看到的库存版本时，可精确识别「编辑期间已被下单」
-  const expectedStock =
-    stock === undefined || body.expectedStock === undefined || body.expectedStock === null
-      ? null
-      : normalizeStock(body.expectedStock, { required: true });
   const description =
     body.description === undefined
       ? product.description
@@ -211,13 +207,9 @@ router.put('/products/:id', (req, res) => {
       product.id
     );
 
-    // 库存乐观锁：仅当库存仍是提交方看到的版本（未传则用请求内读到的值）才写入
+    // 库存为绝对值设置：显式提交即覆盖，不做版本比较
     if (stock !== undefined) {
-      const baseline = expectedStock === null ? product.stock : expectedStock;
-      const info = db
-        .prepare('UPDATE products SET stock = ? WHERE id = ? AND stock = ?')
-        .run(stock, product.id, baseline);
-      if (!info.changes) throw new HttpError(409, '库存已被其他操作变更，请刷新后重试');
+      db.prepare('UPDATE products SET stock = ? WHERE id = ?').run(stock, product.id);
     }
   });
   updateProduct();
@@ -297,6 +289,25 @@ function getStoreOr404(id) {
   return store;
 }
 
+// 门店图片仅允许 http/https 绝对链接，避免 javascript:/data: 进入前端 img src（N-09）
+function normalizeExternalUrl(value, field) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new HttpError(400, `${field}必须是字符串`);
+  const text = value.trim();
+  if (!text) return '';
+  if (text.length > 500) throw new HttpError(400, `${field}不能超过 500 个字符`);
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch (e) {
+    throw new HttpError(400, `${field}必须是合法的 http/https 链接`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new HttpError(400, `${field}必须是合法的 http/https 链接`);
+  }
+  return text;
+}
+
 router.get('/stores', (req, res) => {
   const list = db
     .prepare(
@@ -326,7 +337,7 @@ router.post('/stores', (req, res) => {
       ? ''
       : normalizeText(body.description, { field: '门店介绍', max: 1000 });
   const imageUrl =
-    body.image_url === undefined ? '' : normalizeText(body.image_url, { field: '门店图片', max: 500 });
+    body.image_url === undefined ? '' : normalizeExternalUrl(body.image_url, '门店图片');
   const status =
     body.status === undefined ? 'active' : normalizeEnum(body.status, STORE_STATUSES, '门店状态');
 
@@ -369,7 +380,7 @@ router.put('/stores/:id', (req, res) => {
   const imageUrl =
     body.image_url === undefined
       ? store.image_url
-      : normalizeText(body.image_url, { field: '门店图片', max: 500 });
+      : normalizeExternalUrl(body.image_url, '门店图片');
   const status =
     body.status === undefined
       ? store.status
