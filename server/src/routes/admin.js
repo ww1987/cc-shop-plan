@@ -1,11 +1,11 @@
-const express = require('express');
 const db = require('../db');
+const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired, adminRequired } = require('../middleware/auth');
 const { HttpError, ORDER_STATUSES, getOrderWithItems, changeStatus } = require('../services/order');
 const B = require('../services/boarding');
 const A = require('../services/afterSale');
 
-const router = express.Router();
+const router = createRouter();
 router.use(authRequired, adminRequired);
 
 const MAX_PAGE_SIZE = 100;
@@ -26,17 +26,23 @@ function normalizeText(value, { field, max, required = false }) {
   return text;
 }
 
-function normalizePrice(value, { required = false } = {}) {
-  if ((value === undefined || value === null || value === '') && !required) return undefined;
+// 请求体金额仍以「元」提交，最多两位小数；返回整数分
+function normalizePriceCents(value, { required = false } = {}) {
+  if (value === undefined || value === null || value === '') {
+    if (!required) return undefined;
+    // 空值、负数、超过两位小数统一文案（契约 v2 §5）
+    throw new HttpError(400, '价格最多两位小数且不能为负');
+  }
   const price = Number(value);
-  if (!Number.isFinite(price) || price < 0 || price > 9999999) {
-    throw new HttpError(400, '价格必须是 0 到 9999999 之间的数字');
+  if (!Number.isFinite(price) || price < 0) {
+    throw new HttpError(400, '价格最多两位小数且不能为负');
   }
   const cents = Math.round(price * 100);
   if (Math.abs(price * 100 - cents) > 1e-6) {
-    throw new HttpError(400, '价格最多保留两位小数');
+    throw new HttpError(400, '价格最多两位小数且不能为负');
   }
-  return cents / 100;
+  if (price > 9999999) throw new HttpError(400, '价格不能超过 9999999 元');
+  return cents;
 }
 
 function normalizeStock(value, { required = false } = {}) {
@@ -51,13 +57,13 @@ function normalizeStock(value, { required = false } = {}) {
   return stock;
 }
 
-function normalizeCategoryId(value) {
+async function normalizeCategoryId(value) {
   if (value === undefined || value === null || value === '') return null;
   const categoryId = Number(value);
   if (!Number.isInteger(categoryId) || categoryId <= 0) {
     throw new HttpError(400, '分类 ID 不合法');
   }
-  const exists = db.prepare('SELECT id FROM categories WHERE id = ?').get(categoryId);
+  const exists = await db.get('SELECT id FROM categories WHERE id = ?', [categoryId]);
   if (!exists) throw new HttpError(400, '分类不存在');
   return categoryId;
 }
@@ -79,21 +85,20 @@ function normalizeShelfLifeDays(value) {
 }
 
 function getProduct(id) {
-  return db
-    .prepare(
-      `SELECT p.*, c.name AS category_name, c.slug AS category_slug
-       FROM products p LEFT JOIN categories c ON c.id = p.category_id
-       WHERE p.id = ?`
-    )
-    .get(id);
+  return db.get(
+    `SELECT p.*, c.name AS category_name, c.slug AS category_slug
+     FROM products p LEFT JOIN categories c ON c.id = p.category_id
+     WHERE p.id = ?`,
+    [id]
+  );
 }
 
 function isUniqueError(e) {
-  return e && e.code === 'SQLITE_CONSTRAINT_UNIQUE';
+  return db.isDuplicate(e);
 }
 
 // ---------- 商品管理 ----------
-router.get('/products', (req, res) => {
+router.get('/products', async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
 
@@ -110,47 +115,45 @@ router.get('/products', (req, res) => {
   }
   const whereSql = `WHERE ${where.join(' AND ')}`;
 
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM products p ${whereSql}`).get(...params).n;
-  const list = db
-    .prepare(
-      `SELECT p.*, c.name AS category_name, c.slug AS category_slug
-       FROM products p LEFT JOIN categories c ON c.id = p.category_id
-       ${whereSql} ORDER BY p.id DESC LIMIT ? OFFSET ?`
-    )
-    .all(...params, pageSize, (page - 1) * pageSize);
+  const totalRow = await db.get(`SELECT COUNT(*) AS n FROM products p ${whereSql}`, params);
+  const list = await db.all(
+    `SELECT p.*, c.name AS category_name, c.slug AS category_slug
+     FROM products p LEFT JOIN categories c ON c.id = p.category_id
+     ${whereSql} ORDER BY p.id DESC LIMIT ? OFFSET ?`,
+    [...params, pageSize, (page - 1) * pageSize]
+  );
 
-  res.json({ code: 0, data: { list, total, page, pageSize } });
+  res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
 });
 
-router.post('/products', (req, res) => {
+router.post('/products', async (req, res) => {
   const body = req.body || {};
   const name = normalizeText(body.name ?? '', { field: '商品名称', max: 120, required: true });
-  const price = normalizePrice(body.price, { required: true });
+  const priceCents = normalizePriceCents(body.price, { required: true });
   const stock =
     body.stock === undefined || body.stock === null || body.stock === ''
       ? 0
       : normalizeStock(body.stock);
   const description = body.description === undefined ? '' : normalizeText(body.description, { field: '商品描述', max: 2000 });
   const imageUrl = body.image_url === undefined ? '' : normalizeText(body.image_url, { field: '图片地址', max: 500 });
-  const categoryId = normalizeCategoryId(body.category_id);
+  const categoryId = await normalizeCategoryId(body.category_id);
   const species = body.species === undefined ? 'all' : normalizeEnum(body.species, SPECIES, '适用物种');
   const stage = body.stage === undefined ? 'all' : normalizeEnum(body.stage, STAGES, '适用阶段');
   const brand = body.brand === undefined ? '' : normalizeText(body.brand, { field: '品牌', max: 50 });
   const shelfLifeDays = normalizeShelfLifeDays(body.shelf_life_days);
   const status = body.status === undefined ? 'on_sale' : normalizeEnum(body.status, SELLABLE_STATUSES, '商品状态');
 
-  const info = db
-    .prepare(
-      `INSERT INTO products
-         (name, description, price, stock, image_url, category_id, species, stage, brand, shelf_life_days, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(name, description, price, stock, imageUrl, categoryId, species, stage, brand, shelfLifeDays, status);
-  res.json({ code: 0, data: getProduct(info.lastInsertRowid) });
+  const info = await db.run(
+    `INSERT INTO products
+       (name, description, price_cents, stock, image_url, category_id, species, stage, brand, shelf_life_days, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [name, description, priceCents, stock, imageUrl, categoryId, species, stage, brand, shelfLifeDays, status]
+  );
+  res.json({ code: 0, data: await getProduct(info.insertId) });
 });
 
-router.put('/products/:id', (req, res) => {
-  const product = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
+router.put('/products/:id', async (req, res) => {
+  const product = await db.get('SELECT * FROM products WHERE id = ?', [req.params.id]);
   if (!product || product.status === 'deleted') {
     return res.status(404).json({ code: 404, message: '商品不存在' });
   }
@@ -160,7 +163,7 @@ router.put('/products/:id', (req, res) => {
     body.name === undefined
       ? product.name
       : normalizeText(body.name, { field: '商品名称', max: 120, required: true });
-  const price = normalizePrice(body.price) ?? product.price;
+  const priceCents = normalizePriceCents(body.price) ?? product.price_cents;
   // 库存为「绝对值设置」：仅显式提交时更新（前端只在管理员改动库存时提交），
   // 未传则不改动，避免编辑其他字段把下单扣减的库存整体回写（AC-O-01 / N-05）
   const stock = body.stock === undefined ? undefined : normalizeStock(body.stock, { required: true });
@@ -173,7 +176,7 @@ router.put('/products/:id', (req, res) => {
       ? product.image_url
       : normalizeText(body.image_url, { field: '图片地址', max: 500 });
   const categoryId =
-    body.category_id === undefined ? product.category_id : normalizeCategoryId(body.category_id);
+    body.category_id === undefined ? product.category_id : await normalizeCategoryId(body.category_id);
   const species =
     body.species === undefined ? product.species : normalizeEnum(body.species, SPECIES, '适用物种');
   const stage =
@@ -187,41 +190,41 @@ router.put('/products/:id', (req, res) => {
   const status =
     body.status === undefined ? product.status : normalizeEnum(body.status, SELLABLE_STATUSES, '商品状态');
 
-  const updateProduct = db.transaction(() => {
-    db.prepare(
+  await db.withTransaction(async (tx) => {
+    await tx.run(
       `UPDATE products
-       SET name = ?, description = ?, price = ?, image_url = ?, category_id = ?,
+       SET name = ?, description = ?, price_cents = ?, image_url = ?, category_id = ?,
            species = ?, stage = ?, brand = ?, shelf_life_days = ?, status = ?
-       WHERE id = ?`
-    ).run(
-      name,
-      description,
-      price,
-      imageUrl,
-      categoryId,
-      species,
-      stage,
-      brand,
-      shelfLifeDays,
-      status,
-      product.id
+       WHERE id = ?`,
+      [
+        name,
+        description,
+        priceCents,
+        imageUrl,
+        categoryId,
+        species,
+        stage,
+        brand,
+        shelfLifeDays,
+        status,
+        product.id,
+      ]
     );
 
     // 库存为绝对值设置：显式提交即覆盖，不做版本比较
     if (stock !== undefined) {
-      db.prepare('UPDATE products SET stock = ? WHERE id = ?').run(stock, product.id);
+      await tx.run('UPDATE products SET stock = ? WHERE id = ?', [stock, product.id]);
     }
   });
-  updateProduct();
-  res.json({ code: 0, data: getProduct(product.id) });
+  res.json({ code: 0, data: await getProduct(product.id) });
 });
 
 // 软删除：仅置状态，保留历史订单快照与购物车引用
-router.delete('/products/:id', (req, res) => {
-  const info = db
-    .prepare("UPDATE products SET status = 'deleted' WHERE id = ? AND status != 'deleted'")
-    .run(req.params.id);
-  if (!info.changes) return res.status(404).json({ code: 404, message: '商品不存在' });
+router.delete('/products/:id', async (req, res) => {
+  const info = await db.run("UPDATE products SET status = 'deleted' WHERE id = ? AND status != 'deleted'", [
+    req.params.id,
+  ]);
+  if (!info.affectedRows) return res.status(404).json({ code: 404, message: '商品不存在' });
   res.json({ code: 0, data: { id: Number(req.params.id), status: 'deleted' } });
 });
 
@@ -234,21 +237,21 @@ function normalizeSlug(value) {
   return slug;
 }
 
-router.post('/categories', (req, res) => {
+router.post('/categories', async (req, res) => {
   const body = req.body || {};
   const name = normalizeText(body.name ?? '', { field: '分类名称', max: 50, required: true });
   const slug = normalizeSlug(body.slug ?? '');
   try {
-    const info = db.prepare('INSERT INTO categories (name, slug) VALUES (?, ?)').run(name, slug);
-    res.json({ code: 0, data: db.prepare('SELECT * FROM categories WHERE id = ?').get(info.lastInsertRowid) });
+    const info = await db.run('INSERT INTO categories (name, slug) VALUES (?, ?)', [name, slug]);
+    res.json({ code: 0, data: await db.get('SELECT * FROM categories WHERE id = ?', [info.insertId]) });
   } catch (e) {
     if (isUniqueError(e)) throw new HttpError(409, '分类名称或标识已存在');
     throw e;
   }
 });
 
-router.put('/categories/:id', (req, res) => {
-  const category = db.prepare('SELECT * FROM categories WHERE id = ?').get(req.params.id);
+router.put('/categories/:id', async (req, res) => {
+  const category = await db.get('SELECT * FROM categories WHERE id = ?', [req.params.id]);
   if (!category) return res.status(404).json({ code: 404, message: '分类不存在' });
 
   const body = req.body || {};
@@ -258,33 +261,34 @@ router.put('/categories/:id', (req, res) => {
       : normalizeText(body.name, { field: '分类名称', max: 50, required: true });
   const slug = body.slug === undefined ? category.slug : normalizeSlug(body.slug);
   try {
-    db.prepare('UPDATE categories SET name = ?, slug = ? WHERE id = ?').run(name, slug, category.id);
-    res.json({ code: 0, data: db.prepare('SELECT * FROM categories WHERE id = ?').get(category.id) });
+    await db.run('UPDATE categories SET name = ?, slug = ? WHERE id = ?', [name, slug, category.id]);
+    res.json({ code: 0, data: await db.get('SELECT * FROM categories WHERE id = ?', [category.id]) });
   } catch (e) {
     if (isUniqueError(e)) throw new HttpError(409, '分类名称或标识已存在');
     throw e;
   }
 });
 
-router.delete('/categories/:id', (req, res) => {
-  const category = db.prepare('SELECT id FROM categories WHERE id = ?').get(req.params.id);
+router.delete('/categories/:id', async (req, res) => {
+  const category = await db.get('SELECT id FROM categories WHERE id = ?', [req.params.id]);
   if (!category) return res.status(404).json({ code: 404, message: '分类不存在' });
 
   // 有未删除商品的分类不允许删除，避免商品变成"未分类"
-  const used = db
-    .prepare("SELECT COUNT(*) AS n FROM products WHERE category_id = ? AND status != 'deleted'")
-    .get(category.id).n;
-  if (used > 0) throw new HttpError(409, '该分类下仍有商品，无法删除');
+  const used = await db.get(
+    "SELECT COUNT(*) AS n FROM products WHERE category_id = ? AND status != 'deleted'",
+    [category.id]
+  );
+  if (used.n > 0) throw new HttpError(409, '该分类下仍有商品，无法删除');
 
-  db.prepare('DELETE FROM categories WHERE id = ?').run(category.id);
+  await db.run('DELETE FROM categories WHERE id = ?', [category.id]);
   res.json({ code: 0, data: true });
 });
 
 // ---------- 门店管理（A-02：基础信息与启停用） ----------
 const STORE_STATUSES = ['active', 'inactive'];
 
-function getStoreOr404(id) {
-  const store = db.prepare('SELECT * FROM stores WHERE id = ?').get(id);
+async function getStoreOr404(id) {
+  const store = await db.get('SELECT * FROM stores WHERE id = ?', [id]);
   if (!store) throw new HttpError(404, '门店不存在');
   return store;
 }
@@ -308,21 +312,19 @@ function normalizeExternalUrl(value, field) {
   return text;
 }
 
-router.get('/stores', (req, res) => {
-  const list = db
-    .prepare(
-      `SELECT s.*,
-         (SELECT COUNT(*) FROM boarding_room_types rt WHERE rt.store_id = s.id) AS room_type_count,
-         (SELECT COUNT(*) FROM boarding_room_types rt
-           WHERE rt.store_id = s.id AND rt.status = 'active') AS active_room_type_count,
-         (SELECT COUNT(*) FROM users u WHERE u.role = 'staff' AND u.store_id = s.id) AS staff_count
-       FROM stores s ORDER BY s.id`
-    )
-    .all();
+router.get('/stores', async (req, res) => {
+  const list = await db.all(
+    `SELECT s.*,
+       (SELECT COUNT(*) FROM boarding_room_types rt WHERE rt.store_id = s.id) AS room_type_count,
+       (SELECT COUNT(*) FROM boarding_room_types rt
+         WHERE rt.store_id = s.id AND rt.status = 'active') AS active_room_type_count,
+       (SELECT COUNT(*) FROM users u WHERE u.role = 'staff' AND u.store_id = s.id) AS staff_count
+     FROM stores s ORDER BY s.id`
+  );
   res.json({ code: 0, data: list });
 });
 
-router.post('/stores', (req, res) => {
+router.post('/stores', async (req, res) => {
   const body = req.body || {};
   const name = normalizeText(body.name ?? '', { field: '门店名称', max: 60, required: true });
   const address =
@@ -342,21 +344,20 @@ router.post('/stores', (req, res) => {
     body.status === undefined ? 'active' : normalizeEnum(body.status, STORE_STATUSES, '门店状态');
 
   try {
-    const info = db
-      .prepare(
-        `INSERT INTO stores (name, address, phone, business_hours, description, image_url, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(name, address, phone, businessHours, description, imageUrl, status);
-    res.json({ code: 0, data: getStoreOr404(info.lastInsertRowid) });
+    const info = await db.run(
+      `INSERT INTO stores (name, address, phone, business_hours, description, image_url, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [name, address, phone, businessHours, description, imageUrl, status]
+    );
+    res.json({ code: 0, data: await getStoreOr404(info.insertId) });
   } catch (e) {
     if (isUniqueError(e)) throw new HttpError(409, '门店名称已存在');
     throw e;
   }
 });
 
-router.put('/stores/:id', (req, res) => {
-  const store = getStoreOr404(req.params.id);
+router.put('/stores/:id', async (req, res) => {
+  const store = await getStoreOr404(req.params.id);
   const body = req.body || {};
 
   const name =
@@ -387,47 +388,49 @@ router.put('/stores/:id', (req, res) => {
       : normalizeEnum(body.status, STORE_STATUSES, '门店状态');
 
   try {
-    db.prepare(
+    await db.run(
       `UPDATE stores
        SET name = ?, address = ?, phone = ?, business_hours = ?, description = ?, image_url = ?, status = ?
-       WHERE id = ?`
-    ).run(name, address, phone, businessHours, description, imageUrl, status, store.id);
+       WHERE id = ?`,
+      [name, address, phone, businessHours, description, imageUrl, status, store.id]
+    );
   } catch (e) {
     if (isUniqueError(e)) throw new HttpError(409, '门店名称已存在');
     throw e;
   }
-  res.json({ code: 0, data: getStoreOr404(store.id) });
+  res.json({ code: 0, data: await getStoreOr404(store.id) });
 });
 
 // 删除门店：存在房型（含笼位/房态）或预约时不允许，避免级联丢数据
-router.delete('/stores/:id', (req, res) => {
-  const store = getStoreOr404(req.params.id);
+router.delete('/stores/:id', async (req, res) => {
+  const store = await getStoreOr404(req.params.id);
 
-  const roomTypeCount = db
-    .prepare('SELECT COUNT(*) AS n FROM boarding_room_types WHERE store_id = ?')
-    .get(store.id).n;
-  if (roomTypeCount > 0) {
-    throw new HttpError(400, `该门店仍有 ${roomTypeCount} 个房型，请先停用或删除房型后再删除门店`);
+  const roomTypeCount = await db.get('SELECT COUNT(*) AS n FROM boarding_room_types WHERE store_id = ?', [
+    store.id,
+  ]);
+  if (roomTypeCount.n > 0) {
+    throw new HttpError(400, `该门店仍有 ${roomTypeCount.n} 个房型，请先停用或删除房型后再删除门店`);
   }
-  const bookingCount = db
-    .prepare('SELECT COUNT(*) AS n FROM boarding_bookings WHERE store_id = ?')
-    .get(store.id).n;
-  if (bookingCount > 0) {
-    throw new HttpError(400, `该门店存在 ${bookingCount} 条寄养预约，无法删除，请改为停用`);
+  const bookingCount = await db.get('SELECT COUNT(*) AS n FROM boarding_bookings WHERE store_id = ?', [
+    store.id,
+  ]);
+  if (bookingCount.n > 0) {
+    throw new HttpError(400, `该门店存在 ${bookingCount.n} 条寄养预约，无法删除，请改为停用`);
   }
-  const staffCount = db
-    .prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'staff' AND store_id = ?")
-    .get(store.id).n;
-  if (staffCount > 0) {
+  const staffCount = await db.get(
+    "SELECT COUNT(*) AS n FROM users WHERE role = 'staff' AND store_id = ?",
+    [store.id]
+  );
+  if (staffCount.n > 0) {
     throw new HttpError(400, '该门店仍有店员账号归属，无法删除，请先调整店员门店');
   }
 
-  db.prepare('DELETE FROM stores WHERE id = ?').run(store.id);
+  await db.run('DELETE FROM stores WHERE id = ?', [store.id]);
   res.json({ code: 0, data: { id: store.id, deleted: true } });
 });
 
 // ---------- 订单管理 ----------
-router.get('/orders', (req, res) => {
+router.get('/orders', async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
 
@@ -441,29 +444,26 @@ router.get('/orders', (req, res) => {
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-  const total = db
-    .prepare(`SELECT COUNT(*) AS n FROM orders o ${whereSql}`)
-    .get(...params).n;
-  const list = db
-    .prepare(
-      `SELECT o.*, u.username FROM orders o JOIN users u ON u.id = o.user_id
-       ${whereSql} ORDER BY o.id DESC LIMIT ? OFFSET ?`
-    )
-    .all(...params, pageSize, (page - 1) * pageSize);
+  const totalRow = await db.get(`SELECT COUNT(*) AS n FROM orders o ${whereSql}`, params);
+  const list = await db.all(
+    `SELECT o.*, u.username FROM orders o JOIN users u ON u.id = o.user_id
+     ${whereSql} ORDER BY o.id DESC LIMIT ? OFFSET ?`,
+    [...params, pageSize, (page - 1) * pageSize]
+  );
   for (const order of list) {
-    order.items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(order.id);
+    order.items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
   }
 
-  res.json({ code: 0, data: { list, total, page, pageSize } });
+  res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
 });
 
-router.put('/orders/:id/status', (req, res) => {
+router.put('/orders/:id/status', async (req, res) => {
   const { status } = req.body || {};
   if (typeof status !== 'string') {
     throw new HttpError(400, '请提供订单状态');
   }
-  const orderId = changeStatus(req.params.id, status);
-  res.json({ code: 0, data: getOrderWithItems(orderId) });
+  const orderId = await changeStatus(req.params.id, status);
+  res.json({ code: 0, data: await getOrderWithItems(orderId) });
 });
 
 // ---------- 寄养：房型与房态日历 ----------
@@ -485,18 +485,17 @@ function normalizeTotalCount(value) {
   return count;
 }
 
-function getAdminRoomType(id) {
-  const roomType = db
-    .prepare(
-      `SELECT rt.*, s.name AS store_name FROM boarding_room_types rt
-       JOIN stores s ON s.id = rt.store_id WHERE rt.id = ?`
-    )
-    .get(id);
+async function getAdminRoomType(id) {
+  const roomType = await db.get(
+    `SELECT rt.*, s.name AS store_name FROM boarding_room_types rt
+     JOIN stores s ON s.id = rt.store_id WHERE rt.id = ?`,
+    [id]
+  );
   if (!roomType) throw new HttpError(404, '房型不存在');
   return roomType;
 }
 
-router.get('/boarding/room-types', (req, res) => {
+router.get('/boarding/room-types', async (req, res) => {
   const where = [];
   const params = [];
   if (req.query.storeId !== undefined && req.query.storeId !== '') {
@@ -504,27 +503,25 @@ router.get('/boarding/room-types', (req, res) => {
     params.push(normalizeId(req.query.storeId, '门店 ID'));
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const list = db
-    .prepare(
-      `SELECT rt.*, s.name AS store_name,
-         (SELECT COUNT(*) FROM boarding_cages c
-           WHERE c.room_type_id = rt.id AND c.status = 'active') AS cage_count,
-         (SELECT COUNT(*) FROM boarding_bookings b
-           WHERE b.room_type_id = rt.id
-             AND b.status IN ('pending_payment', 'confirmed', 'checked_in', 'checked_out')) AS active_bookings,
-         (SELECT MIN(available_count) FROM boarding_inventory i
-           WHERE i.room_type_id = rt.id AND i.stay_date >= ? AND i.stay_date <= ?) AS min_available_next7
-       FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id
-       ${whereSql} ORDER BY rt.store_id, rt.id`
-    )
-    .all(B.shanghaiToday(), B.addDays(B.shanghaiToday(), 6), ...params)
-    .map((roomType) => ({ ...roomType, daily_price: B.toYuan(roomType.daily_price_cents) }));
+  const list = await db.all(
+    `SELECT rt.*, s.name AS store_name,
+       (SELECT COUNT(*) FROM boarding_cages c
+         WHERE c.room_type_id = rt.id AND c.status = 'active') AS cage_count,
+       (SELECT COUNT(*) FROM boarding_bookings b
+         WHERE b.room_type_id = rt.id
+           AND b.status IN ('pending_payment', 'confirmed', 'checked_in', 'checked_out')) AS active_bookings,
+       (SELECT MIN(available_count) FROM boarding_inventory i
+         WHERE i.room_type_id = rt.id AND i.stay_date >= ? AND i.stay_date <= ?) AS min_available_next7
+     FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id
+     ${whereSql} ORDER BY rt.store_id, rt.id`,
+    [B.shanghaiToday(), B.addDays(B.shanghaiToday(), 6), ...params]
+  );
   res.json({ code: 0, data: list });
 });
 
-router.get('/boarding/inventory', (req, res) => {
+router.get('/boarding/inventory', async (req, res) => {
   const roomTypeId = normalizeId(req.query.roomTypeId, '房型 ID');
-  const roomType = getAdminRoomType(roomTypeId);
+  const roomType = await getAdminRoomType(roomTypeId);
 
   const today = B.shanghaiToday();
   const from = req.query.from === undefined || req.query.from === '' ? today : req.query.from;
@@ -535,12 +532,11 @@ router.get('/boarding/inventory', (req, res) => {
   if (span <= 0) throw new HttpError(400, 'to 必须不早于 from');
   if (span > 90) throw new HttpError(400, '房态区间最多 90 天');
 
-  const rows = db
-    .prepare(
-      `SELECT stay_date, total_count, available_count, price_cents FROM boarding_inventory
-       WHERE room_type_id = ? AND stay_date >= ? AND stay_date <= ?`
-    )
-    .all(roomTypeId, from, to);
+  const rows = await db.all(
+    `SELECT stay_date, total_count, available_count, price_cents FROM boarding_inventory
+     WHERE room_type_id = ? AND stay_date >= ? AND stay_date <= ?`,
+    [roomTypeId, from, to]
+  );
   const byDate = new Map(rows.map((row) => [row.stay_date, row]));
 
   const days = [];
@@ -555,10 +551,10 @@ router.get('/boarding/inventory', (req, res) => {
       available_count: row ? row.available_count : 0,
       occupied_count: row ? row.total_count - row.available_count : 0,
       price_cents: priceCents,
-      price: B.toYuan(priceCents),
     });
   }
 
+  const cageCount = await B.activeCageCount(roomType.id);
   res.json({
     code: 0,
     data: {
@@ -568,8 +564,8 @@ router.get('/boarding/inventory', (req, res) => {
         store_name: roomType.store_name,
         name: roomType.name,
         // 后台价格日历需要知道可售总数上限（A-03/B-03）
-        cage_count: B.activeCageCount(roomType.id),
-        max_total_count: B.activeCageCount(roomType.id),
+        cage_count: cageCount,
+        max_total_count: cageCount,
       },
       from,
       to,
@@ -579,7 +575,7 @@ router.get('/boarding/inventory', (req, res) => {
 });
 
 // 按区间批量设置可售总数与单晚价格（房间 × 日期，闭区间）
-router.put('/boarding/inventory', (req, res) => {
+router.put('/boarding/inventory', async (req, res) => {
   const body = req.body || {};
   const roomTypeId = normalizeId(body.roomTypeId, '房型 ID');
   const startDate = B.normalizeDate(body.startDate, '开始日期');
@@ -588,7 +584,7 @@ router.put('/boarding/inventory', (req, res) => {
   const priceCents =
     body.price === undefined || body.price === null || body.price === ''
       ? null
-      : Math.round(normalizePrice(body.price, { required: true }) * 100);
+      : normalizePriceCents(body.price, { required: true });
 
   const today = B.shanghaiToday();
   if (startDate < today) throw new HttpError(400, '开始日期不能早于今天');
@@ -596,30 +592,22 @@ router.put('/boarding/inventory', (req, res) => {
   const span = B.diffDays(startDate, endDate) + 1;
   if (span > 60) throw new HttpError(400, '单次最多维护 60 天的房态');
 
-  const run = db.transaction(() => {
-    const roomType = getAdminRoomType(roomTypeId);
+  const result = await db.withTransaction(async (tx) => {
+    const roomType = await getAdminRoomType(roomTypeId);
     // Q-B-01：房态总数不得超过该房型可用笼位数，保证入住时一定能分到具体笼位
-    const cageCount = B.activeCageCount(roomType.id);
+    const cageCount = await B.activeCageCount(roomType.id, tx);
     if (cageCount === 0) throw new HttpError(400, '请先维护房型笼位');
     if (totalCount > cageCount) {
       throw new HttpError(400, `可售总数不能超过该房型可用笼位数（${cageCount}）`);
     }
-    const getRow = db.prepare(
-      'SELECT total_count, available_count, price_cents FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?'
-    );
-    const updateRow = db.prepare(
-      `UPDATE boarding_inventory SET total_count = ?, available_count = ?, price_cents = ?
-       WHERE room_type_id = ? AND stay_date = ?`
-    );
-    const insertRow = db.prepare(
-      `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
-       VALUES (?, ?, ?, ?, ?)`
-    );
 
     const days = [];
     for (let index = 0; index < span; index += 1) {
       const date = B.addDays(startDate, index);
-      const row = getRow.get(roomType.id, date);
+      const row = await tx.get(
+        'SELECT total_count, available_count, price_cents FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?',
+        [roomType.id, date]
+      );
       const occupied = row ? row.total_count - row.available_count : 0;
       if (totalCount < occupied) {
         throw new HttpError(400, `${date} 已有 ${occupied} 个预约占用，可售总数不能小于已占用数`);
@@ -627,9 +615,17 @@ router.put('/boarding/inventory', (req, res) => {
       const price = priceCents === null ? (row ? row.price_cents : roomType.daily_price_cents) : priceCents;
       const available = totalCount - occupied;
       if (row) {
-        updateRow.run(totalCount, available, price, roomType.id, date);
+        await tx.run(
+          `UPDATE boarding_inventory SET total_count = ?, available_count = ?, price_cents = ?
+           WHERE room_type_id = ? AND stay_date = ?`,
+          [totalCount, available, price, roomType.id, date]
+        );
       } else {
-        insertRow.run(roomType.id, date, totalCount, available, price);
+        await tx.run(
+          `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
+           VALUES (?, ?, ?, ?, ?)`,
+          [roomType.id, date, totalCount, available, price]
+        );
       }
       days.push({
         date,
@@ -637,21 +633,20 @@ router.put('/boarding/inventory', (req, res) => {
         available_count: available,
         occupied_count: occupied,
         price_cents: price,
-        price: B.toYuan(price),
       });
     }
     return { room_type_id: roomType.id, updated: days.length, days };
   });
 
-  res.json({ code: 0, data: run() });
+  res.json({ code: 0, data: result });
 });
 
 // ---------- 寄养：预约列表与超时处理 ----------
-router.get('/boarding/bookings', (req, res) => {
+router.get('/boarding/bookings', async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
 
-  B.expirePendingBookings();
+  await B.expirePendingBookings();
 
   const where = [];
   const params = [];
@@ -667,26 +662,24 @@ router.get('/boarding/bookings', (req, res) => {
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-  const total = db
-    .prepare(`SELECT COUNT(*) AS n FROM boarding_bookings b ${whereSql}`)
-    .get(...params).n;
-  const list = db
-    .prepare(
+  const totalRow = await db.get(`SELECT COUNT(*) AS n FROM boarding_bookings b ${whereSql}`, params);
+  const list = (
+    await db.all(
       `SELECT b.*, u.username FROM boarding_bookings b JOIN users u ON u.id = b.user_id
-       ${whereSql} ORDER BY b.id DESC LIMIT ? OFFSET ?`
+       ${whereSql} ORDER BY b.id DESC LIMIT ? OFFSET ?`,
+      [...params, pageSize, (page - 1) * pageSize]
     )
-    .all(...params, pageSize, (page - 1) * pageSize)
-    .map((booking) => {
-      const data = B.serializeBooking(booking, { withNights: false });
-      delete data.notes;
-      return data;
-    });
+  ).map((booking) => {
+    const data = B.serializeBooking(booking, { withNights: false });
+    delete data.notes;
+    return data;
+  });
 
-  res.json({ code: 0, data: { list, total, page, pageSize } });
+  res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
 });
 
-router.post('/boarding/expire-pending', (req, res) => {
-  const bookingIds = B.expirePendingBookings();
+router.post('/boarding/expire-pending', async (req, res) => {
+  const bookingIds = await B.expirePendingBookings();
   res.json({ code: 0, data: { expired: bookingIds.length, booking_ids: bookingIds } });
 });
 
@@ -724,10 +717,10 @@ function isWeekendNight(date) {
   return weekday === 5 || weekday === 6;
 }
 
-router.post('/boarding/room-types', (req, res) => {
+router.post('/boarding/room-types', async (req, res) => {
   const body = req.body || {};
   const storeId = normalizeId(body.storeId, '门店 ID');
-  const store = db.prepare('SELECT id FROM stores WHERE id = ?').get(storeId);
+  const store = await db.get('SELECT id FROM stores WHERE id = ?', [storeId]);
   if (!store) throw new HttpError(400, '门店不存在');
 
   const name = normalizeText(body.name ?? '', { field: '房型名称', max: 60, required: true });
@@ -740,7 +733,7 @@ router.post('/boarding/room-types', (req, res) => {
       ? 'all'
       : normalizeEnum(body.petSpecies, ROOM_SPECIES, '适用物种');
   const capacity = body.capacity === undefined ? 1 : normalizeCapacity(body.capacity, { required: true });
-  const priceCents = Math.round(normalizePrice(body.dailyPrice, { required: true }) * 100);
+  const priceCents = normalizePriceCents(body.dailyPrice, { required: true });
   const cageCount = normalizeCageCount(body.cageCount);
   const openDays =
     body.openDays === undefined || body.openDays === ''
@@ -757,58 +750,55 @@ router.post('/boarding/room-types', (req, res) => {
   const imageUrl =
     body.imageUrl === undefined ? '' : normalizeText(body.imageUrl, { field: '图片地址', max: 500 });
 
-  const run = db.transaction(() => {
-    let roomTypeId;
+  const roomTypeId = await db.withTransaction(async (tx) => {
+    let newRoomTypeId;
     try {
-      roomTypeId = db
-        .prepare(
-          `INSERT INTO boarding_room_types
-             (store_id, name, description, pet_species, capacity, daily_price_cents, area_sqm, facilities, image_url)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(storeId, name, description, petSpecies, capacity, priceCents, areaSqm, facilities, imageUrl)
-        .lastInsertRowid;
+      const info = await tx.run(
+        `INSERT INTO boarding_room_types
+           (store_id, name, description, pet_species, capacity, daily_price_cents, area_sqm, facilities, image_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [storeId, name, description, petSpecies, capacity, priceCents, areaSqm, facilities, imageUrl]
+      );
+      newRoomTypeId = info.insertId;
     } catch (e) {
       if (isUniqueError(e)) throw new HttpError(409, '该门店下房型名称已存在');
       throw e;
     }
 
-    const insertCage = db.prepare(
-      "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')"
-    );
     for (let index = 1; index <= cageCount; index += 1) {
       const code = String(index).padStart(2, '0');
-      insertCage.run(roomTypeId, code, code);
+      await tx.run(
+        "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')",
+        [newRoomTypeId, code, code]
+      );
     }
 
     const today = B.shanghaiToday();
-    const insertInventory = db.prepare(
-      `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
-       VALUES (?, ?, ?, ?, ?) ON CONFLICT(room_type_id, stay_date) DO NOTHING`
-    );
     for (let offset = 0; offset < openDays; offset += 1) {
       const date = B.addDays(today, offset);
       const price = isWeekendNight(date) ? Math.round(priceCents * 1.2) : priceCents;
-      insertInventory.run(roomTypeId, date, cageCount, cageCount, price);
+      await tx.run(
+        `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
+         VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id`,
+        [newRoomTypeId, date, cageCount, cageCount, price]
+      );
     }
-    return roomTypeId;
+    return newRoomTypeId;
   });
 
-  const roomTypeId = run();
-  const roomType = getAdminRoomType(roomTypeId);
+  const roomType = await getAdminRoomType(roomTypeId);
   res.json({
     code: 0,
     data: {
       ...roomType,
-      daily_price: B.toYuan(roomType.daily_price_cents),
-      cage_count: B.activeCageCount(roomType.id),
+      cage_count: await B.activeCageCount(roomType.id),
       opened_days: openDays,
     },
   });
 });
 
-router.put('/boarding/room-types/:id', (req, res) => {
-  const roomType = getAdminRoomType(req.params.id);
+router.put('/boarding/room-types/:id', async (req, res) => {
+  const roomType = await getAdminRoomType(req.params.id);
   const body = req.body || {};
 
   const name =
@@ -831,7 +821,7 @@ router.put('/boarding/room-types/:id', (req, res) => {
   const priceCents =
     body.dailyPrice === undefined
       ? roomType.daily_price_cents
-      : Math.round(normalizePrice(body.dailyPrice, { required: true }) * 100);
+      : normalizePriceCents(body.dailyPrice, { required: true });
   const areaSqm = body.areaSqm === undefined ? roomType.area_sqm : normalizeArea(body.areaSqm);
   const facilities =
     body.facilities === undefined
@@ -847,105 +837,104 @@ router.put('/boarding/room-types/:id', (req, res) => {
       : normalizeEnum(body.status, ['active', 'inactive'], '房型状态');
 
   try {
-    db.prepare(
+    await db.run(
       `UPDATE boarding_room_types
        SET name = ?, description = ?, pet_species = ?, capacity = ?, daily_price_cents = ?,
            area_sqm = ?, facilities = ?, image_url = ?, status = ?
-       WHERE id = ?`
-    ).run(
-      name,
-      description,
-      petSpecies,
-      capacity,
-      priceCents,
-      areaSqm,
-      facilities,
-      imageUrl,
-      status,
-      roomType.id
+       WHERE id = ?`,
+      [
+        name,
+        description,
+        petSpecies,
+        capacity,
+        priceCents,
+        areaSqm,
+        facilities,
+        imageUrl,
+        status,
+        roomType.id,
+      ]
     );
   } catch (e) {
     if (isUniqueError(e)) throw new HttpError(409, '该门店下房型名称已存在');
     throw e;
   }
 
-  const updated = getAdminRoomType(roomType.id);
+  const updated = await getAdminRoomType(roomType.id);
   res.json({
     code: 0,
     data: {
       ...updated,
-      daily_price: B.toYuan(updated.daily_price_cents),
-      cage_count: B.activeCageCount(updated.id),
+      cage_count: await B.activeCageCount(updated.id),
     },
   });
 });
 
 // ---------- 寄养：笼位维护 ----------
-router.get('/boarding/cages', (req, res) => {
+router.get('/boarding/cages', async (req, res) => {
   const roomTypeId = normalizeId(req.query.roomTypeId, '房型 ID');
-  const roomType = getAdminRoomType(roomTypeId);
+  const roomType = await getAdminRoomType(roomTypeId);
 
-  const list = db
-    .prepare(
-      `SELECT c.*,
-         (SELECT b.id FROM boarding_cage_assignments a
-            JOIN boarding_bookings b ON b.id = a.booking_id
-           WHERE a.cage_id = c.id AND a.status = 'active' ORDER BY a.id LIMIT 1) AS active_booking_id
-       FROM boarding_cages c WHERE c.room_type_id = ? ORDER BY c.code, c.id`
-    )
-    .all(roomType.id)
-    .map((cage) => {
-      const { active_booking_id: bookingId, ...rest } = cage;
-      const booking = bookingId
-        ? db
-            .prepare('SELECT id, pet_name, check_out_date FROM boarding_bookings WHERE id = ?')
-            .get(bookingId)
-        : null;
-      return { ...rest, current_booking: booking || null };
-    });
+  const cages = await db.all(
+    `SELECT c.*,
+       (SELECT b.id FROM boarding_cage_assignments a
+          JOIN boarding_bookings b ON b.id = a.booking_id
+         WHERE a.cage_id = c.id AND a.status = 'active' ORDER BY a.id LIMIT 1) AS active_booking_id
+     FROM boarding_cages c WHERE c.room_type_id = ? ORDER BY c.code, c.id`,
+    [roomType.id]
+  );
+  const list = [];
+  for (const cage of cages) {
+    const { active_booking_id: bookingId, ...rest } = cage;
+    const booking = bookingId
+      ? await db.get('SELECT id, pet_name, check_out_date FROM boarding_bookings WHERE id = ?', [bookingId])
+      : null;
+    list.push({ ...rest, current_booking: booking || null });
+  }
 
   res.json({
     code: 0,
     data: {
-      room_type: { id: roomType.id, name: roomType.name, cage_count: B.activeCageCount(roomType.id) },
+      room_type: { id: roomType.id, name: roomType.name, cage_count: await B.activeCageCount(roomType.id) },
       list,
     },
   });
 });
 
-router.post('/boarding/cages', (req, res) => {
+router.post('/boarding/cages', async (req, res) => {
   const body = req.body || {};
   const roomTypeId = normalizeId(body.roomTypeId, '房型 ID');
-  const roomType = getAdminRoomType(roomTypeId);
+  const roomType = await getAdminRoomType(roomTypeId);
   const code = normalizeText(body.code ?? '', { field: '笼位编号', max: 20, required: true });
   const name =
     body.name === undefined ? code : normalizeText(body.name, { field: '笼位名称', max: 40 });
   const note = body.note === undefined ? '' : normalizeText(body.note, { field: '备注', max: 200 });
 
-  const run = db.transaction(() => {
-    const oldCount = B.activeCageCount(roomType.id);
+  const result = await db.withTransaction(async (tx) => {
+    const oldCount = await B.activeCageCount(roomType.id, tx);
+    let info;
     try {
-      const info = db
-        .prepare("INSERT INTO boarding_cages (room_type_id, code, name, note, status) VALUES (?, ?, ?, ?, 'active')")
-        .run(roomType.id, code, name, note);
-      const sync = B.syncInventoryForCageDelta(roomType.id, oldCount, 1);
-      return { id: info.lastInsertRowid, inventory_updated: sync.updated };
+      info = await tx.run(
+        "INSERT INTO boarding_cages (room_type_id, code, name, note, status) VALUES (?, ?, ?, ?, 'active')",
+        [roomType.id, code, name, note]
+      );
     } catch (e) {
       if (isUniqueError(e)) throw new HttpError(409, '该房型下笼位编号已存在');
       throw e;
     }
+    const sync = await B.syncInventoryForCageDelta(roomType.id, oldCount, 1, tx);
+    return { id: info.insertId, inventory_updated: sync.updated };
   });
 
-  const result = run();
-  const cage = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(result.id);
+  const cage = await db.get('SELECT * FROM boarding_cages WHERE id = ?', [result.id]);
   res.json({
     code: 0,
-    data: { ...cage, cage_count: B.activeCageCount(roomType.id), inventory_updated: result.inventory_updated },
+    data: { ...cage, cage_count: await B.activeCageCount(roomType.id), inventory_updated: result.inventory_updated },
   });
 });
 
-router.put('/boarding/cages/:id', (req, res) => {
-  const cage = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(req.params.id);
+router.put('/boarding/cages/:id', async (req, res) => {
+  const cage = await db.get('SELECT * FROM boarding_cages WHERE id = ?', [req.params.id]);
   if (!cage) return res.status(404).json({ code: 404, message: '笼位不存在' });
 
   const body = req.body || {};
@@ -957,89 +946,89 @@ router.put('/boarding/cages/:id', (req, res) => {
       ? cage.status
       : normalizeEnum(body.status, ['active', 'maintenance', 'inactive'], '笼位状态');
 
-  const run = db.transaction(() => {
-    let inventoryUpdated = 0;
+  const inventoryUpdated = await db.withTransaction(async (tx) => {
+    let updated = 0;
     if (status !== cage.status) {
-      const oldCount = B.activeCageCount(cage.room_type_id);
+      const oldCount = await B.activeCageCount(cage.room_type_id, tx);
       if (cage.status === 'active' && status !== 'active') {
-        const inUse = db
-          .prepare("SELECT COUNT(*) AS n FROM boarding_cage_assignments WHERE cage_id = ? AND status = 'active'")
-          .get(cage.id).n;
-        if (inUse > 0) throw new HttpError(409, '该笼位有在住预约，无法停用');
-        const sync = B.syncInventoryForCageDelta(cage.room_type_id, oldCount, -1);
+        const inUse = await tx.get(
+          "SELECT COUNT(*) AS n FROM boarding_cage_assignments WHERE cage_id = ? AND status = 'active'",
+          [cage.id]
+        );
+        if (inUse.n > 0) throw new HttpError(409, '该笼位有在住预约，无法停用');
+        const sync = await B.syncInventoryForCageDelta(cage.room_type_id, oldCount, -1, tx);
         if (!sync.ok) {
           throw new HttpError(409, `${sync.date} 房态总数已超过可用笼位数，无法停用该笼位`);
         }
-        inventoryUpdated = sync.updated;
+        updated = sync.updated;
       } else if (cage.status !== 'active' && status === 'active') {
-        inventoryUpdated = B.syncInventoryForCageDelta(cage.room_type_id, oldCount, 1).updated;
+        updated = (await B.syncInventoryForCageDelta(cage.room_type_id, oldCount, 1, tx)).updated;
       }
     }
 
     try {
-      db.prepare('UPDATE boarding_cages SET code = ?, name = ?, note = ?, status = ? WHERE id = ?').run(
+      await tx.run('UPDATE boarding_cages SET code = ?, name = ?, note = ?, status = ? WHERE id = ?', [
         code,
         name,
         note,
         status,
-        cage.id
-      );
+        cage.id,
+      ]);
     } catch (e) {
       if (isUniqueError(e)) throw new HttpError(409, '该房型下笼位编号已存在');
       throw e;
     }
-    return inventoryUpdated;
+    return updated;
   });
 
-  const inventoryUpdated = run();
-  const updated = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(cage.id);
+  const updated = await db.get('SELECT * FROM boarding_cages WHERE id = ?', [cage.id]);
   res.json({
     code: 0,
     data: {
       ...updated,
-      cage_count: B.activeCageCount(cage.room_type_id),
+      cage_count: await B.activeCageCount(cage.room_type_id),
       inventory_updated: inventoryUpdated,
     },
   });
 });
 
-router.delete('/boarding/cages/:id', (req, res) => {
-  const cage = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(req.params.id);
+router.delete('/boarding/cages/:id', async (req, res) => {
+  const cage = await db.get('SELECT * FROM boarding_cages WHERE id = ?', [req.params.id]);
   if (!cage) return res.status(404).json({ code: 404, message: '笼位不存在' });
 
-  const used = db
-    .prepare('SELECT COUNT(*) AS n FROM boarding_cage_assignments WHERE cage_id = ?')
-    .get(cage.id).n;
-  if (used > 0) throw new HttpError(409, '该笼位存在历史占用记录，请改为停用');
+  const used = await db.get(
+    'SELECT COUNT(*) AS n FROM boarding_cage_assignments WHERE cage_id = ?',
+    [cage.id]
+  );
+  if (used.n > 0) throw new HttpError(409, '该笼位存在历史占用记录，请改为停用');
 
-  const run = db.transaction(() => {
+  await db.withTransaction(async (tx) => {
     if (cage.status === 'active') {
-      const oldCount = B.activeCageCount(cage.room_type_id);
-      const sync = B.syncInventoryForCageDelta(cage.room_type_id, oldCount, -1);
+      const oldCount = await B.activeCageCount(cage.room_type_id, tx);
+      const sync = await B.syncInventoryForCageDelta(cage.room_type_id, oldCount, -1, tx);
       if (!sync.ok) {
         throw new HttpError(409, `${sync.date} 房态总数已超过可用笼位数，无法删除该笼位`);
       }
     }
-    db.prepare('DELETE FROM boarding_cages WHERE id = ?').run(cage.id);
+    await tx.run('DELETE FROM boarding_cages WHERE id = ?', [cage.id]);
   });
-  run();
 
-  res.json({ code: 0, data: { id: cage.id, deleted: true, cage_count: B.activeCageCount(cage.room_type_id) } });
+  res.json({ code: 0, data: { id: cage.id, deleted: true, cage_count: await B.activeCageCount(cage.room_type_id) } });
 });
 
 // ---------- 售后管理 ----------
-function getAfterSaleOr404(id) {
-  const afterSale = A.getAfterSale(id);
+async function getAfterSaleOr404(id, tx = db) {
+  const afterSale = await A.getAfterSale(id, undefined, tx);
   if (!afterSale) throw new HttpError(404, '售后单不存在');
   return afterSale;
 }
 
-function afterSaleDetail(row) {
-  const order = db.prepare('SELECT order_no FROM orders WHERE id = ?').get(row.order_id);
-  return { ...A.serializeAfterSale(row), order_no: order ? order.order_no : null };
+async function afterSaleDetail(row) {
+  const order = await db.get('SELECT order_no FROM orders WHERE id = ?', [row.order_id]);
+  return { ...(await A.serializeAfterSale(row)), order_no: order ? order.order_no : null };
 }
 
-router.get('/after-sales', (req, res) => {
+router.get('/after-sales', async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
 
@@ -1053,27 +1042,27 @@ router.get('/after-sales', (req, res) => {
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM after_sales a ${whereSql}`).get(...params).n;
-  const list = db
-    .prepare(
-      `SELECT a.*, u.username, o.order_no
-       FROM after_sales a
-       JOIN users u ON u.id = a.user_id
-       JOIN orders o ON o.id = a.order_id
-       ${whereSql} ORDER BY a.id DESC LIMIT ? OFFSET ?`
-    )
-    .all(...params, pageSize, (page - 1) * pageSize)
-    .map((row) => A.serializeAfterSale(row));
+  const totalRow = await db.get(`SELECT COUNT(*) AS n FROM after_sales a ${whereSql}`, params);
+  const rows = await db.all(
+    `SELECT a.*, u.username, o.order_no
+     FROM after_sales a
+     JOIN users u ON u.id = a.user_id
+     JOIN orders o ON o.id = a.order_id
+     ${whereSql} ORDER BY a.id DESC LIMIT ? OFFSET ?`,
+    [...params, pageSize, (page - 1) * pageSize]
+  );
+  const list = [];
+  for (const row of rows) list.push(await A.serializeAfterSale(row));
 
-  res.json({ code: 0, data: { list, total, page, pageSize } });
+  res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
 });
 
-router.post('/after-sales/:id/approve', (req, res) => {
+router.post('/after-sales/:id/approve', async (req, res) => {
   const body = req.body || {};
-  const refundCents = Math.round(normalizePrice(body.refundAmount, { required: true }) * 100);
+  const refundCents = normalizePriceCents(body.refundAmount, { required: true });
 
-  const run = db.transaction(() => {
-    const afterSale = getAfterSaleOr404(req.params.id);
+  const afterSaleId = await db.withTransaction(async (tx) => {
+    const afterSale = await getAfterSaleOr404(req.params.id, tx);
     if (afterSale.status !== 'applied') throw new HttpError(400, '当前售后状态不可审批');
     if (refundCents <= 0) throw new HttpError(400, '退款金额必须大于 0');
     if (refundCents > afterSale.item_amount_cents) {
@@ -1082,61 +1071,55 @@ router.post('/after-sales/:id/approve', (req, res) => {
         `退款金额不能超过该行实付 ¥${(afterSale.item_amount_cents / 100).toFixed(2)}`
       );
     }
-    const info = db
-      .prepare(
-        `UPDATE after_sales
-         SET status = 'approved', refund_cents = ?, reviewed_by = ?, reviewed_at = datetime('now'),
-             updated_at = datetime('now')
-         WHERE id = ? AND status = 'applied'`
-      )
-      .run(refundCents, req.user.id, afterSale.id);
-    if (!info.changes) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    const info = await tx.run(
+      `UPDATE after_sales
+       SET status = 'approved', refund_cents = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(),
+           updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'applied'`,
+      [refundCents, req.user.id, afterSale.id]
+    );
+    if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
     return afterSale.id;
   });
 
-  const afterSaleId = run();
-  res.json({ code: 0, data: afterSaleDetail(A.getAfterSale(afterSaleId)) });
+  res.json({ code: 0, data: await afterSaleDetail(await A.getAfterSale(afterSaleId)) });
 });
 
-router.post('/after-sales/:id/reject', (req, res) => {
+router.post('/after-sales/:id/reject', async (req, res) => {
   const reason = normalizeText(req.body?.reason, { field: '拒绝原因', max: 200, required: true });
 
-  const run = db.transaction(() => {
-    const afterSale = getAfterSaleOr404(req.params.id);
+  const afterSaleId = await db.withTransaction(async (tx) => {
+    const afterSale = await getAfterSaleOr404(req.params.id, tx);
     if (afterSale.status !== 'applied') throw new HttpError(400, '当前售后状态不可拒绝');
-    const info = db
-      .prepare(
-        `UPDATE after_sales
-         SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = datetime('now'),
-             updated_at = datetime('now')
-         WHERE id = ? AND status = 'applied'`
-      )
-      .run(reason, req.user.id, afterSale.id);
-    if (!info.changes) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    const info = await tx.run(
+      `UPDATE after_sales
+       SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(),
+           updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'applied'`,
+      [reason, req.user.id, afterSale.id]
+    );
+    if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
     return afterSale.id;
   });
 
-  const afterSaleId = run();
-  res.json({ code: 0, data: afterSaleDetail(A.getAfterSale(afterSaleId)) });
+  res.json({ code: 0, data: await afterSaleDetail(await A.getAfterSale(afterSaleId)) });
 });
 
-router.post('/after-sales/:id/refund', (req, res) => {
-  const run = db.transaction(() => {
-    const afterSale = getAfterSaleOr404(req.params.id);
+router.post('/after-sales/:id/refund', async (req, res) => {
+  const afterSaleId = await db.withTransaction(async (tx) => {
+    const afterSale = await getAfterSaleOr404(req.params.id, tx);
     if (afterSale.status !== 'approved') throw new HttpError(400, '当前售后状态不可退款');
-    const info = db
-      .prepare(
-        `UPDATE after_sales
-         SET status = 'refunded', refunded_at = datetime('now'), updated_at = datetime('now')
-         WHERE id = ? AND status = 'approved'`
-      )
-      .run(afterSale.id);
-    if (!info.changes) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    const info = await tx.run(
+      `UPDATE after_sales
+       SET status = 'refunded', refunded_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'approved'`,
+      [afterSale.id]
+    );
+    if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
     return afterSale.id;
   });
 
-  const afterSaleId = run();
-  res.json({ code: 0, data: afterSaleDetail(A.getAfterSale(afterSaleId)) });
+  res.json({ code: 0, data: await afterSaleDetail(await A.getAfterSale(afterSaleId)) });
 });
 
 module.exports = router;

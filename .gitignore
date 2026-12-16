@@ -1,6 +1,9 @@
 node_modules/
 dist/
+server/.env
+.env
+*.log
+# 旧 SQLite 数据文件：仅用于一次性迁移，不再由服务读写
 server/shop.db
 server/shop.db-shm
 server/shop.db-wal
-*.log

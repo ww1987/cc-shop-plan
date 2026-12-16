@@ -14,16 +14,16 @@ test('下单扣减库存，取消订单回补库存', async () => {
   await api.addToCart(user.token, product.id, 3);
   const created = await api.createOrder(user.token);
   assert.equal(created.status, 200);
-  assert.equal(created.body.data.total_amount, 59.7);
+  assert.equal(created.body.data.total_cents, 5970);
   assert.equal(created.body.data.status, 'pending');
-  assert.equal(db.prepare('SELECT stock FROM products WHERE id = ?').get(product.id).stock, 7);
+  assert.equal((await db.get('SELECT stock FROM products WHERE id = ?', [product.id])).stock, 7);
 
   const cancelled = await api.request(app)
     .post(`/api/orders/${created.body.data.id}/cancel`)
     .set(auth(user.token));
   assert.equal(cancelled.status, 200);
   assert.equal(cancelled.body.data.status, 'cancelled');
-  assert.equal(db.prepare('SELECT stock FROM products WHERE id = ?').get(product.id).stock, 10);
+  assert.equal((await db.get('SELECT stock FROM products WHERE id = ?', [product.id])).stock, 10);
 });
 
 test('库存不足时下单失败且库存不为负，购物车不丢', async () => {
@@ -37,13 +37,16 @@ test('库存不足时下单失败且库存不为负，购物车不丢', async ()
 
   const first = await api.createOrder(buyer1.token);
   assert.equal(first.status, 200);
-  assert.equal(db.prepare('SELECT stock FROM products WHERE id = ?').get(product.id).stock, 0);
+  assert.equal((await db.get('SELECT stock FROM products WHERE id = ?', [product.id])).stock, 0);
 
   const second = await api.createOrder(buyer2.token);
   assert.equal(second.status, 400);
   assert.match(second.body.message, /库存不足/);
-  assert.equal(db.prepare('SELECT stock FROM products WHERE id = ?').get(product.id).stock, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM orders WHERE user_id = ?').get(buyer2.user.id).n, 0);
+  assert.equal((await db.get('SELECT stock FROM products WHERE id = ?', [product.id])).stock, 0);
+  assert.equal(
+    (await db.get('SELECT COUNT(*) AS n FROM orders WHERE user_id = ?', [buyer2.user.id])).n,
+    0
+  );
   // 事务回滚后购物车仍保留，便于用户调整
   const cart = await api.request(app).get('/api/cart').set(auth(buyer2.token));
   assert.equal(cart.body.data.length, 1);
@@ -55,14 +58,14 @@ test('并发下单同一件库存只有一单成功', async () => {
   const buyers = await Promise.all([api.newUser(), api.newUser(), api.newUser(), api.newUser()]);
   for (const buyer of buyers) await api.addToCart(buyer.token, product.id, 1);
 
-  const ordersBefore = db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
+  const ordersBefore = (await db.get('SELECT COUNT(*) AS n FROM orders')).n;
   const results = await Promise.all(buyers.map((buyer) => api.createOrder(buyer.token)));
   assert.deepEqual(
     results.map((res) => res.status).sort(),
     [200, 400, 400, 400]
   );
-  assert.equal(db.prepare('SELECT stock FROM products WHERE id = ?').get(product.id).stock, 0);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, ordersBefore + 1);
+  assert.equal((await db.get('SELECT stock FROM products WHERE id = ?', [product.id])).stock, 0);
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM orders')).n, ordersBefore + 1);
 });
 
 test('管理端库存按绝对值设置：未传不改、null 拒绝、显式覆盖', async () => {
@@ -72,7 +75,7 @@ test('管理端库存按绝对值设置：未传不改、null 拒绝、显式覆
 
   await api.addToCart(user.token, product.id, 2);
   assert.equal((await api.createOrder(user.token)).status, 200);
-  assert.equal(db.prepare('SELECT stock FROM products WHERE id = ?').get(product.id).stock, 8);
+  assert.equal((await db.get('SELECT stock FROM products WHERE id = ?', [product.id])).stock, 8);
 
   // 只改名称时库存保持被扣减后的值，不会被整体回写
   const renamed = await api

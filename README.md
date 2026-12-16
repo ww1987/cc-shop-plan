@@ -6,10 +6,11 @@
 
 - 前端：Vue 3 + Vite + Vue Router + Pinia + Element Plus + Axios
 - 后端：Node.js + Express
-- 数据库：SQLite（better-sqlite3）
+- 数据库：MySQL 8.0.30+（mysql2 连接池，原生 SQL）
 - 认证：JWT + bcryptjs
 
-运行环境：Node.js >= 18（`server/package.json` 已声明 `engines`），better-sqlite3 使用 11.x，在 Node 18/20/22 均有预编译包。
+运行环境：Node.js >= 18（`server/package.json` 已声明 `engines`），MySQL 8.0.30+。
+金额口径：**库内与接口出参均为整数分（`*_cents`）**，请求体金额仍以「元」提交（最多两位小数）。
 
 ## 功能
 
@@ -39,23 +40,42 @@
 
 ## 启动
 
-需要两个终端：
+前置：本机有 Docker（推荐）或已运行的 MySQL 8.0.30+。
 
 ```bash
-# 终端 1：后端（http://localhost:3000）
+# 1. 启动 MySQL（首次会创建命名卷）
 cd server
 npm install
-npm run dev
+cp .env.example .env   # 按需修改 DB_PASSWORD / DB_NAME
+npm run db:up          # docker compose up -d mysql；也可用本机 MySQL
 
-# 终端 2：前端（http://localhost:5173）
+# 2. 建表 + 种子数据（幂等，可重复执行）
+npm run db:migrate
+npm run db:seed
+
+# 3. 启动 API（http://localhost:3000）
+npm run dev
+```
+
+```bash
+# 另一个终端：前端（http://localhost:5173）
 cd client
 npm install
 npm run dev
 ```
 
-首次启动后端时会自动建表并写入种子数据（`server/shop.db`）。
+`npm run dev` 启动时会先执行版本化迁移、再执行种子数据，然后监听端口；迁移失败直接退出，避免空表对外服务。
 
-删除 `server/shop.db`、`server/shop.db-wal`、`server/shop.db-shm` 后重启即可重置数据（WAL 模式下只删主库可能残留数据）。
+常用脚本：
+
+| 命令 | 说明 |
+| ---- | ---- |
+| `npm run db:up` / `db:down` | 启动 / 停止本地 MySQL 容器 |
+| `npm run db:migrate` | 执行 `migrations/*.sql`（按版本、幂等） |
+| `npm run db:seed` | 迁移后写入幂等种子数据 |
+| `npm run db:reset` | 删库重建 + 迁移 + 种子（替代原「删 shop.db」） |
+| `npm run db:migrate:sqlite` | 旧 SQLite 数据迁移（见下节） |
+| `npm test` | 30 个 API 用例，每个测试文件独立 schema |
 
 ### 环境变量
 
@@ -64,7 +84,39 @@ npm run dev
 | `PORT` | `3000` | 后端监听端口 |
 | `JWT_SECRET` | `dev-secret` | JWT 密钥。`NODE_ENV=production` 时必须显式配置非默认值，否则进程拒绝启动 |
 | `CORS_ORIGIN` | `http://localhost:5173` | 允许的跨域来源，多个用英文逗号分隔 |
-| `DB_PATH` | `server/shop.db` | SQLite 数据库路径；测试可指向独立临时文件或 `:memory:`，避免污染本地数据 |
+| `DB_HOST` | `127.0.0.1` | MySQL 主机 |
+| `DB_PORT` | `3306` | MySQL 端口 |
+| `DB_USER` | `root` | MySQL 用户 |
+| `DB_PASSWORD` | 空 | MySQL 密码 |
+| `DB_NAME` | `cc_shop` | 数据库名；测试会按进程派生独立 schema |
+| `DB_POOL_SIZE` | `10` | 连接池上限；MySQL `max_connections` 建议 ≥ 进程数 × 10 + 5 |
+| `DB_TIMEZONE` | `+00:00` | 连接时区，时间戳统一按 UTC 写入 |
+
+样例见 `server/.env.example`；`.env` 不入库。SQLite 的 `DB_PATH` 已移除。
+
+### 旧数据迁移（SQLite → MySQL）
+
+维护窗口内执行，步骤：
+
+1. 停止后端写入，备份 `shop.db`、`shop.db-wal`、`shop.db-shm` 并记录校验和；
+2. 准备空库：`npm run db:reset`（或确认目标库为空）；
+3. 预检：`npm run db:migrate:sqlite -- --sqlite ./shop.db --dry-run`
+   - 输出 16 张表行数与告警清单（金额超过两位小数、非法日期/时间等）；
+4. 正式迁移：`npm run db:migrate:sqlite -- --sqlite ./shop.db`
+   - 保留原 ID、金额转分、日期/时间归一化、每批 500 行；
+   - 结束后输出行数与 `orders.total_cents` 对账报告；
+5. 启动后端，跑 `npm test` 与演示脚本。
+
+迁移脚本要求 Node 22.5+（内置 `node:sqlite`）；低版本可临时安装 `better-sqlite3` 读取源库。
+
+### 回滚（默认 24 小时窗口）
+
+不保留 SQLite 双驱动，回滚依赖「版本回退 + 数据备份」：
+
+- **R1 代码回滚**（尚未产生新业务数据）：部署回 `05fb0a6` 镜像/分支，恢复备份的 `shop.db*`，重启；目标 30 分钟内恢复。
+- **R2 数据回滚**（已产生少量数据且必须退回 SQLite）：按备份差异人工导出（MySQL → SQLite，尽力而为），需业务签字确认丢失范围。
+- **R3 前滚修复**（超过 24 小时或数据量大）：不再回 SQLite，按缺陷修复 + 数据订正脚本前滚，订正留审计记录。
+
 
 ## 演示账号
 
@@ -78,10 +130,14 @@ npm run dev
 
 ```
 server/            Express API
-  src/db.js        建表与增量迁移
+  migrations/      版本化 DDL（schema_migrations 记录版本）
+  scripts/         SQLite → MySQL 一次性迁移脚本
+  src/db.js        mysql2 连接池与 all/get/run/withTransaction
+  src/db-config.js 连接配置与环境变量
+  src/migrate.js   迁移执行器
   src/seed.js      种子数据（宠物类目、用品、演示账号）
   src/routes/      auth / products / categories / cart / orders / pets / staff / admin
-  src/services/    订单状态流转与库存回补
+  src/services/    订单状态流转、库存回补、寄养与售后
 client/            Vue 3 前端
   src/views/       页面（含 admin/ 管理后台）
   src/stores/      Pinia（auth / cart）
@@ -90,9 +146,11 @@ client/            Vue 3 前端
 ## API 概览
 
 响应约定：成功为 `{ code: 0, data }`，失败为 `{ code: <HTTP 状态码>, message }`；列表分页统一为 `data: { list, total, page, pageSize }`。
+金额约定：**响应中的所有金额字段均为整数分并以 `_cents` 结尾**（如 `price_cents`、`total_cents`、`unit_price_cents`、`refund_cents`）；请求体金额仍为元（最多两位小数）。
 
 | 方法 | 路径 | 说明 | 权限 |
 | ---- | ---- | ---- | ---- |
+| GET | /api/health | 健康检查（DB ping，不鉴权） | 公开 |
 | POST | /api/auth/register | 注册 | 公开 |
 | POST | /api/auth/login | 登录 | 公开 |
 | GET | /api/auth/me | 当前用户 | 登录 |
@@ -144,4 +202,4 @@ client/            Vue 3 前端
 | GET/POST | /api/admin/stores | 门店列表（含已停用，附房型/店员数）/ 新增门店 | 管理员 |
 | PUT/DELETE | /api/admin/stores/:id | 修改 / 删除门店（有关联房型、预约或店员归属时 400） | 管理员 |
 
-接口契约详见共享目录 `pet-store/api-contract-slice1.html`。
+接口契约详见共享目录 `pet-store/api-contract-v2.html`（v2：金额整数分与 MySQL 迁移，破坏性变更）。

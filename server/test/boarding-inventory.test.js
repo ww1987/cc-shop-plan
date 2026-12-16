@@ -21,33 +21,38 @@ const staffCheckOut = (staffToken, bookingId, actualCheckOutDate) =>
  * 把在住预约整体平移到过去（模拟自然产生的时间流逝），并把原占用日房态回补，
  * 得到「应已离店但仍在住」的超期场景。check_out 必须早于今天才能触发超期。
  */
-function shiftBookingToPast(bookingId, checkInDate, checkOutDate) {
-  const assignment = db
-    .prepare("SELECT * FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'active'")
-    .get(bookingId);
-  const booking = db.prepare('SELECT * FROM boarding_bookings WHERE id = ?').get(bookingId);
+async function shiftBookingToPast(bookingId, checkInDate, checkOutDate) {
+  const assignment = await db.get(
+    "SELECT * FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'active'",
+    [bookingId]
+  );
+  const booking = await db.get('SELECT * FROM boarding_bookings WHERE id = ?', [bookingId]);
 
-  db.prepare('UPDATE boarding_bookings SET check_in_date = ?, check_out_date = ?, nights = ? WHERE id = ?').run(
+  await db.run('UPDATE boarding_bookings SET check_in_date = ?, check_out_date = ?, nights = ? WHERE id = ?', [
     checkInDate,
     checkOutDate,
     api.B.diffDays(checkInDate, checkOutDate),
-    bookingId
-  );
-  db.prepare(
-    'UPDATE boarding_cage_assignments SET check_in_date = ?, check_out_date = ? WHERE id = ?'
-  ).run(checkInDate, checkOutDate, assignment.id);
+    bookingId,
+  ]);
+  await db.run('UPDATE boarding_cage_assignments SET check_in_date = ?, check_out_date = ? WHERE id = ?', [
+    checkInDate,
+    checkOutDate,
+    assignment.id,
+  ]);
 
-  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(bookingId);
+  await db.run('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?', [bookingId]);
   for (const date of api.B.enumerateStayDates(checkInDate, checkOutDate)) {
-    db.prepare(
-      'INSERT INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id) VALUES (?, ?, ?, ?)'
-    ).run(assignment.cage_id, date, bookingId, assignment.id);
+    await db.run(
+      'INSERT INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id) VALUES (?, ?, ?, ?)',
+      [assignment.cage_id, date, bookingId, assignment.id]
+    );
   }
 
   // 原预约占用的是今天，平移到过去后今天房态应回补
-  db.prepare(
-    'UPDATE boarding_inventory SET available_count = available_count + 1 WHERE room_type_id = ? AND stay_date = ? AND available_count < total_count'
-  ).run(booking.room_type_id, today());
+  await db.run(
+    'UPDATE boarding_inventory SET available_count = available_count + 1 WHERE room_type_id = ? AND stay_date = ? AND available_count < total_count',
+    [booking.room_type_id, today()]
+  );
 }
 
 test('预约逐晚扣减房态，取消后回补', async () => {
@@ -193,10 +198,11 @@ test('同一笼位同一晚只能一人：重复选笼返回 409', async () => {
   assert.equal(ok.status, 200);
 
   for (const cage of [cageA, cageB]) {
-    const occupied = db
-      .prepare('SELECT COUNT(*) AS n FROM boarding_cage_occupancy WHERE cage_id = ? AND stay_date = ?')
-      .get(cage.id, today()).n;
-    assert.equal(occupied, 1);
+    const occupied = await db.get(
+      'SELECT COUNT(*) AS n FROM boarding_cage_occupancy WHERE cage_id = ? AND stay_date = ?',
+      [cage.id, today()]
+    );
+    assert.equal(occupied.n, 1);
   }
   const detail = await request(app)
     .get(`/api/staff/boarding/bookings/${first.id}`)
@@ -222,7 +228,7 @@ test('超期离店：按超期晚数加收房费，历史超期夜不重复扣�
   assert.equal((await staffCheckIn(staff, main.id, cage.id)).status, 200);
 
   // 模拟时间流逝：预约应昨天离店，但客人今天才办理离店
-  shiftBookingToPast(main.id, addDays(today(), -2), addDays(today(), -1));
+  await shiftBookingToPast(main.id, addDays(today(), -2), addDays(today(), -1));
 
   const other = await api.createBooking(u2.token, {
     roomTypeId: room.id,
@@ -252,11 +258,10 @@ test('超期离店：按超期晚数加收房费，历史超期夜不重复扣�
     '超期夜是历史日期（无房态行），不应重复扣减今天'
   );
 
-  const assignment = db
-    .prepare(
-      "SELECT check_out_date FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'released' ORDER BY id DESC LIMIT 1"
-    )
-    .get(main.id);
+  const assignment = await db.get(
+    "SELECT check_out_date FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'released' ORDER BY id DESC LIMIT 1",
+    [main.id]
+  );
   assert.equal(assignment.check_out_date, today());
 
   const wrongAmount = await request(app)
@@ -269,7 +274,7 @@ test('超期离店：按超期晚数加收房费，历史超期夜不重复扣�
   const settled = await request(app)
     .post(`/api/staff/boarding/bookings/${main.id}/settle-balance`)
     .set(auth(staff))
-    .send({ amount: checkOut.body.data.balance });
+    .send({ amount: checkOut.body.data.balance_cents / 100 });
   assert.equal(settled.status, 200);
 
   const completed = await request(app)
@@ -297,10 +302,11 @@ test('历史夜售满不阻断离店：200 + 超期加收，房态不为负（AP
 
   // 模拟时间流逝：应昨天离店，且昨晚房态已售满（available_count=0）
   const yesterday = addDays(today(), -1);
-  shiftBookingToPast(booking.id, addDays(today(), -2), yesterday);
-  db.prepare(
-    'INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents) VALUES (?, ?, 3, 0, 10000)'
-  ).run(room.id, yesterday);
+  await shiftBookingToPast(booking.id, addDays(today(), -2), yesterday);
+  await db.run(
+    'INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents) VALUES (?, ?, 3, 0, 10000)',
+    [room.id, yesterday]
+  );
 
   const checkOut = await staffCheckOut(staff, booking.id, today());
   assert.equal(checkOut.status, 200);
@@ -308,9 +314,12 @@ test('历史夜售满不阻断离店：200 + 超期加收，房态不为负（AP
   assert.equal(checkOut.body.data.overdue_nights, 1);
   assert.ok(checkOut.body.data.surcharge_cents > 0, '超期应产生加收');
 
-  const available = db
-    .prepare('SELECT available_count FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?')
-    .get(room.id, yesterday).available_count;
+  const available = (
+    await db.get('SELECT available_count FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?', [
+      room.id,
+      yesterday,
+    ])
+  ).available_count;
   assert.equal(available, 0, '历史夜售满时只钳制到 0，不能出现负数');
   assert.ok(available >= 0);
 });
@@ -331,38 +340,40 @@ test('服务层超期延长：同步扣减历史夜房态，未开放日期跳�
   const [cage] = await api.listCages(admin, room.id);
   assert.equal((await staffCheckIn(staff, booking.id, cage.id)).status, 200);
 
-  const assignment = db
-    .prepare("SELECT * FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'active'")
-    .get(booking.id);
+  const assignment = await db.get(
+    "SELECT * FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'active'",
+    [booking.id]
+  );
   // 把占用平移到「应昨天离店」，并人工补开历史房态行，让同步扣减分支可被验证
   const yesterday = addDays(today(), -1);
-  db.prepare('UPDATE boarding_cage_assignments SET check_in_date = ?, check_out_date = ? WHERE id = ?').run(
+  await db.run('UPDATE boarding_cage_assignments SET check_in_date = ?, check_out_date = ? WHERE id = ?', [
     addDays(today(), -2),
     yesterday,
-    assignment.id
+    assignment.id,
+  ]);
+  await db.run('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?', [booking.id]);
+  await db.run(
+    'INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents) VALUES (?, ?, 2, 2, 10000)',
+    [room.id, yesterday]
   );
-  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(booking.id);
-  db.prepare(
-    'INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents) VALUES (?, ?, 2, 2, 10000)'
-  ).run(room.id, yesterday);
 
-  const extended = api.B.extendCageAssignment(booking.id, today());
+  const extended = await api.B.extendCageAssignment(booking.id, today());
   assert.equal(extended.check_out_date, today());
   assert.equal(
-    db
-      .prepare('SELECT available_count FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?')
-      .get(room.id, yesterday).available_count,
+    (
+      await db.get('SELECT available_count FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?', [
+        room.id,
+        yesterday,
+      ])
+    ).available_count,
     1,
     '延长占用应同步扣减该晚房态'
   );
 
   // 未开放房态的历史日期直接跳过，不报错也不扣减
-  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(booking.id);
-  db.prepare('DELETE FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?').run(
-    room.id,
-    yesterday
-  );
-  assert.doesNotThrow(() => api.B.extendCageAssignment(booking.id, today()));
+  await db.run('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?', [booking.id]);
+  await db.run('DELETE FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?', [room.id, yesterday]);
+  await assert.doesNotReject(() => api.B.extendCageAssignment(booking.id, today()));
 });
 
 test('今天/未来售满：超期延长 409 且事务整体回滚（状态、占用、房态均不变）', async () => {
@@ -383,57 +394,61 @@ test('今天/未来售满：超期延长 409 且事务整体回滚（状态、�
 
   // 把预约平移到「今天应离店」，原今天占用改为昨天，避免延长时与自身逐晚占用冲突
   const yesterday = addDays(today(), -1);
-  const assignment = db
-    .prepare("SELECT * FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'active'")
-    .get(booking.id);
-  db.prepare('UPDATE boarding_bookings SET check_in_date = ?, check_out_date = ?, nights = 1 WHERE id = ?').run(
+  const assignment = await db.get(
+    "SELECT * FROM boarding_cage_assignments WHERE booking_id = ? AND status = 'active'",
+    [booking.id]
+  );
+  await db.run('UPDATE boarding_bookings SET check_in_date = ?, check_out_date = ?, nights = 1 WHERE id = ?', [
     yesterday,
     today(),
-    booking.id
-  );
-  db.prepare('UPDATE boarding_cage_assignments SET check_in_date = ?, check_out_date = ? WHERE id = ?').run(
+    booking.id,
+  ]);
+  await db.run('UPDATE boarding_cage_assignments SET check_in_date = ?, check_out_date = ? WHERE id = ?', [
     yesterday,
     today(),
-    assignment.id
+    assignment.id,
+  ]);
+  await db.run('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?', [booking.id]);
+  await db.run(
+    'INSERT INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id) VALUES (?, ?, ?, ?)',
+    [cage.id, yesterday, booking.id, assignment.id]
   );
-  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(booking.id);
-  db.prepare(
-    'INSERT INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id) VALUES (?, ?, ?, ?)'
-  ).run(cage.id, yesterday, booking.id, assignment.id);
 
   // 今天剩 1 间、明天已售满：延长 [今天, 明天] 时今天先扣减、明天再 409
-  db.prepare('UPDATE boarding_inventory SET available_count = 1 WHERE room_type_id = ? AND stay_date = ?').run(
+  await db.run('UPDATE boarding_inventory SET available_count = 1 WHERE room_type_id = ? AND stay_date = ?', [
     room.id,
-    today()
-  );
-  db.prepare('UPDATE boarding_inventory SET available_count = 0 WHERE room_type_id = ? AND stay_date = ?').run(
+    today(),
+  ]);
+  await db.run('UPDATE boarding_inventory SET available_count = 0 WHERE room_type_id = ? AND stay_date = ?', [
     room.id,
-    addDays(today(), 1)
-  );
+    addDays(today(), 1),
+  ]);
 
   // 与路由同一事务边界：延长占用 + 状态流转，任一步失败整体回滚
-  const runCheckOut = db.transaction(() => {
-    api.B.extendCageAssignment(booking.id, addDays(today(), 2));
-    db.prepare(
-      "UPDATE boarding_bookings SET status = 'checked_out', actual_check_out_date = ?, overdue_nights = 1 WHERE id = ? AND status = 'checked_in'"
-    ).run(addDays(today(), 1), booking.id);
+  const runCheckOut = db.withTransaction(async (tx) => {
+    await api.B.extendCageAssignment(booking.id, addDays(today(), 2), tx);
+    await tx.run(
+      "UPDATE boarding_bookings SET status = 'checked_out', actual_check_out_date = ?, overdue_nights = 1 WHERE id = ? AND status = 'checked_in'",
+      [addDays(today(), 1), booking.id]
+    );
   });
-  assert.throws(runCheckOut, /后续日期笼位不足/);
+  await assert.rejects(runCheckOut, /后续日期笼位不足/);
 
-  const bookingRow = db
-    .prepare('SELECT status, actual_check_out_date FROM boarding_bookings WHERE id = ?')
-    .get(booking.id);
+  const bookingRow = await db.get('SELECT status, actual_check_out_date FROM boarding_bookings WHERE id = ?', [
+    booking.id,
+  ]);
   assert.equal(bookingRow.status, 'checked_in', '409 后预约应仍为在住');
   assert.equal(bookingRow.actual_check_out_date, null);
 
-  const assignmentRow = db
-    .prepare('SELECT check_out_date FROM boarding_cage_assignments WHERE id = ?')
-    .get(assignment.id);
+  const assignmentRow = await db.get('SELECT check_out_date FROM boarding_cage_assignments WHERE id = ?', [
+    assignment.id,
+  ]);
   assert.equal(assignmentRow.check_out_date, today(), '占用区间不应被延长');
 
-  const occupancy = db
-    .prepare('SELECT stay_date FROM boarding_cage_occupancy WHERE booking_id = ? ORDER BY stay_date')
-    .all(booking.id);
+  const occupancy = await db.all(
+    'SELECT stay_date FROM boarding_cage_occupancy WHERE booking_id = ? ORDER BY stay_date',
+    [booking.id]
+  );
   assert.deepEqual(
     occupancy.map((row) => row.stay_date),
     [yesterday],
@@ -486,15 +501,15 @@ test('支付超时：释放房态并返回超时文案', async () => {
   assert.equal(booking.status, 200);
   const bookingId = booking.body.data.id;
 
-  db.prepare("UPDATE boarding_bookings SET pay_deadline_at = datetime('now', '-1 minute') WHERE id = ?").run(
-    bookingId
-  );
+  await db.run("UPDATE boarding_bookings SET pay_deadline_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 MINUTE) WHERE id = ?", [
+    bookingId,
+  ]);
 
   const pay = await api.payBooking(user.token, bookingId);
   assert.equal(pay.status, 400);
   assert.match(pay.body.message, /支付已超时/);
 
-  const row = db.prepare('SELECT status, cancel_reason FROM boarding_bookings WHERE id = ?').get(bookingId);
+  const row = await db.get('SELECT status, cancel_reason FROM boarding_bookings WHERE id = ?', [bookingId]);
   assert.equal(row.status, 'cancelled');
   assert.equal(row.cancel_reason, '支付超时自动取消');
 

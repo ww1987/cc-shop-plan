@@ -87,197 +87,214 @@ function isWeekendNight(date) {
   return weekday === 5 || weekday === 6;
 }
 
-function seedBoarding() {
-  const insertStore = db.prepare(
-    'INSERT INTO stores (name, address, phone, business_hours, description, image_url) VALUES (?, ?, ?, ?, ?, ?)'
-  );
-  const insertRoomType = db.prepare(
-    `INSERT INTO boarding_room_types
-       (store_id, name, description, pet_species, capacity, daily_price_cents, area_sqm, facilities, image_url)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  );
-
+async function seedBoarding() {
   let newRoomTypes = 0;
   let newCages = 0;
-  const countCages = db.prepare('SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ?');
-  const insertCage = db.prepare(
-    "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')"
-  );
-  const createStores = db.transaction(() => {
+
+  const createStores = await db.withTransaction(async (tx) => {
     for (const store of seedStores) {
-      if (db.prepare('SELECT id FROM stores WHERE name = ?').get(store.name)) continue;
-      const storeId = insertStore.run(
-        store.name,
-        store.address,
-        store.phone,
-        store.businessHours,
-        store.description,
-        store.imageUrl
-      ).lastInsertRowid;
+      const existing = await tx.get('SELECT id FROM stores WHERE name = ?', [store.name]);
+      if (existing) continue;
+      const storeResult = await tx.run(
+        'INSERT INTO stores (name, address, phone, business_hours, description, image_url) VALUES (?, ?, ?, ?, ?, ?)',
+        [store.name, store.address, store.phone, store.businessHours, store.description, store.imageUrl]
+      );
+      const storeId = storeResult.insertId;
       for (const room of store.rooms) {
-        const roomTypeId = insertRoomType.run(
-          storeId,
-          room.name,
-          `${store.name} ${room.name}，最多可住 ${room.capacity} 只宠物。`,
-          room.species,
-          room.capacity,
-          room.priceCents,
-          room.area,
-          room.facilities,
-          `https://picsum.photos/seed/room-${encodeURIComponent(room.name)}/600/400`
-        ).lastInsertRowid;
+        const roomResult = await tx.run(
+          `INSERT INTO boarding_room_types
+             (store_id, name, description, pet_species, capacity, daily_price_cents, area_sqm, facilities, image_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            storeId,
+            room.name,
+            `${store.name} ${room.name}，最多可住 ${room.capacity} 只宠物。`,
+            room.species,
+            room.capacity,
+            room.priceCents,
+            room.area,
+            room.facilities,
+            `https://picsum.photos/seed/room-${encodeURIComponent(room.name)}/600/400`,
+          ]
+        );
         newRoomTypes += 1;
         // 笼位在房型创建事务内生成，保证与种子定义一致
         for (let index = 1; index <= room.rooms; index += 1) {
           const code = String(index).padStart(2, '0');
-          insertCage.run(roomTypeId, code, code);
+          await tx.run(
+            "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')",
+            [roomResult.insertId, code, code]
+          );
           newCages += 1;
         }
       }
     }
   });
-  createStores();
   if (newRoomTypes) console.log(`Seeded 2 stores and ${newRoomTypes} pet boarding room types`);
 
   // 旧库一次性补笼位：仅在迁移标记不存在时补种子房型的空笼位；
   // 之后管理员把笼位删空，重启也不会再补（N-04）
   const CAGES_SEEDED_KEY = 'boarding_cages_seeded_v1';
-  const cagesSeeded = db.prepare('SELECT value FROM seed_meta WHERE key = ?').get(CAGES_SEEDED_KEY);
+  const cagesSeeded = await db.get('SELECT `value` FROM seed_meta WHERE `key` = ?', [CAGES_SEEDED_KEY]);
   if (!cagesSeeded) {
     const seededCageCounts = new Map();
     for (const store of seedStores) {
       for (const room of store.rooms) seededCageCounts.set(`${store.name}|${room.name}`, room.rooms);
     }
-    const backfillCages = db.transaction(() => {
-      const roomTypes = db
-        .prepare(
-          `SELECT rt.id, rt.name, s.name AS store_name
-           FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id`
-        )
-        .all();
+    await db.withTransaction(async (tx) => {
+      const roomTypes = await tx.all(
+        `SELECT rt.id, rt.name, s.name AS store_name
+         FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id`
+      );
       for (const roomType of roomTypes) {
         const target = seededCageCounts.get(`${roomType.store_name}|${roomType.name}`);
         if (!target) continue;
-        if (countCages.get(roomType.id).n > 0) continue;
+        const countRow = await tx.get('SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ?', [
+          roomType.id,
+        ]);
+        if (countRow.n > 0) continue;
         for (let index = 1; index <= target; index += 1) {
           const code = String(index).padStart(2, '0');
-          insertCage.run(roomType.id, code, code);
+          await tx.run(
+            "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')",
+            [roomType.id, code, code]
+          );
           newCages += 1;
         }
       }
-      db.prepare("INSERT OR REPLACE INTO seed_meta (key, value) VALUES (?, 'done')").run(
-        CAGES_SEEDED_KEY
+      await tx.run(
+        "INSERT INTO seed_meta (`key`, `value`) VALUES (?, 'done') ON DUPLICATE KEY UPDATE `value` = 'done'",
+        [CAGES_SEEDED_KEY]
       );
     });
-    backfillCages();
   }
   if (newCages) console.log(`Seeded ${newCages} boarding cages`);
 
-  // 店员归属门店（切片 3 门店数据范围），已有归属不覆盖
-  const firstStore = db.prepare('SELECT id FROM stores ORDER BY id LIMIT 1').get();
+  // 店员归属门店（门店数据范围），已有归属不覆盖
+  const firstStore = await db.get('SELECT id FROM stores ORDER BY id LIMIT 1');
   if (firstStore) {
-    const info = db
-      .prepare("UPDATE users SET store_id = ? WHERE role = 'staff' AND store_id IS NULL")
-      .run(firstStore.id);
-    if (info.changes) console.log(`Assigned ${info.changes} staff account(s) to store #${firstStore.id}`);
+    const info = await db.run("UPDATE users SET store_id = ? WHERE role = 'staff' AND store_id IS NULL", [
+      firstStore.id,
+    ]);
+    if (info.affectedRows) console.log(`Assigned ${info.affectedRows} staff account(s) to store #${firstStore.id}`);
   }
 
   // 房态日历：仅对「种子创建的房型」且完全没有房态记录时开放「今天 ~ 今天 +59 天」，
-  // 总数取该房型真实可用笼位数。后台新建房型（含 openDays=0）不会被重启重新打开（A-03/切片 2 §10）
+  // 总数取该房型真实可用笼位数。后台新建房型（含 openDays=0）不会被重启重新打开
   const today = shanghaiToday();
-  const upsertInventory = db.prepare(
-    `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(room_type_id, stay_date) DO NOTHING`
-  );
   const seededRoomKeys = new Set();
   for (const store of seedStores) {
     for (const room of store.rooms) seededRoomKeys.add(`${store.name}|${room.name}`);
   }
-  const roomTypes = db
-    .prepare(
+  let openedDays = 0;
+  await db.withTransaction(async (tx) => {
+    const roomTypes = await tx.all(
       `SELECT rt.id, rt.name, rt.daily_price_cents, s.name AS store_name
        FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id`
-    )
-    .all();
-  const countInventory = db.prepare('SELECT COUNT(*) AS n FROM boarding_inventory WHERE room_type_id = ?');
-  const countActiveCages = db.prepare(
-    "SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ? AND status = 'active'"
-  );
-  let openedDays = 0;
-  const openCalendar = db.transaction(() => {
+    );
     for (const roomType of roomTypes) {
       if (!seededRoomKeys.has(`${roomType.store_name}|${roomType.name}`)) continue;
-      if (countInventory.get(roomType.id).n > 0) continue;
-      const total = countActiveCages.get(roomType.id).n;
+      const inventoryCount = await tx.get('SELECT COUNT(*) AS n FROM boarding_inventory WHERE room_type_id = ?', [
+        roomType.id,
+      ]);
+      if (inventoryCount.n > 0) continue;
+      const cageCount = await tx.get(
+        "SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ? AND status = 'active'",
+        [roomType.id]
+      );
+      const total = cageCount.n;
       if (total < 1) continue;
       for (let offset = 0; offset < CALENDAR_DAYS; offset += 1) {
         const date = addDays(today, offset);
         const priceCents = isWeekendNight(date)
           ? Math.round(roomType.daily_price_cents * 1.2)
           : roomType.daily_price_cents;
-        if (upsertInventory.run(roomType.id, date, total, total, priceCents).changes) openedDays += 1;
+        const result = await tx.run(
+          `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
+           VALUES (?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE id = id`,
+          [roomType.id, date, total, total, priceCents]
+        );
+        if (result.affectedRows) openedDays += 1;
       }
     }
   });
-  openCalendar();
   if (openedDays) console.log(`Opened ${openedDays} boarding calendar days (next ${CALENDAR_DAYS} days)`);
 }
 
-function seed() {
-  const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
-  if (userCount === 0) {
-    const insertUser = db.prepare(
-      'INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)'
-    );
+async function seed() {
+  const userCount = await db.get('SELECT COUNT(*) AS n FROM users');
+  if (userCount.n === 0) {
     for (const user of seedUsers) {
-      insertUser.run(user.username, user.email, bcrypt.hashSync(user.password, 10), user.role);
+      await db.run('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)', [
+        user.username,
+        user.email,
+        bcrypt.hashSync(user.password, 10),
+        user.role,
+      ]);
     }
     console.log('Seeded users: admin/admin123, demo/demo123, staff/staff123');
   }
 
-  const categoryCount = db.prepare('SELECT COUNT(*) AS n FROM categories').get().n;
-  if (categoryCount === 0) {
-    const insertCategory = db.prepare('INSERT INTO categories (name, slug) VALUES (?, ?)');
+  const categoryCount = await db.get('SELECT COUNT(*) AS n FROM categories');
+  if (categoryCount.n === 0) {
     for (const [name, slug] of seedCategories) {
-      insertCategory.run(name, slug);
+      await db.run('INSERT INTO categories (name, slug) VALUES (?, ?)', [name, slug]);
     }
     console.log(`Seeded ${seedCategories.length} pet categories`);
   }
 
-  const productCount = db.prepare('SELECT COUNT(*) AS n FROM products').get().n;
-  if (productCount === 0) {
+  const productCount = await db.get('SELECT COUNT(*) AS n FROM products');
+  if (productCount.n === 0) {
     const categoryIds = {};
-    for (const row of db.prepare('SELECT id, slug FROM categories').all()) {
+    for (const row of await db.all('SELECT id, slug FROM categories')) {
       categoryIds[row.slug] = row.id;
     }
-    const insertProduct = db.prepare(
-      `INSERT INTO products
-         (name, description, price, stock, image_url, category_id, species, stage, brand, shelf_life_days, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'on_sale')`
-    );
     let inserted = 0;
     for (const product of seedProducts) {
       const categoryId = categoryIds[product.cat];
       if (!categoryId) continue;
-      insertProduct.run(
-        product.name,
-        product.desc,
-        product.price,
-        product.stock,
-        `https://picsum.photos/seed/shop${product.cat}${encodeURIComponent(product.name)}/600/400`,
-        categoryId,
-        product.species,
-        product.stage,
-        product.brand,
-        product.shelfLife
+      await db.run(
+        `INSERT INTO products
+           (name, description, price_cents, stock, image_url, category_id, species, stage, brand, shelf_life_days, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'on_sale')`,
+        [
+          product.name,
+          product.desc,
+          Math.round(product.price * 100),
+          product.stock,
+          `https://picsum.photos/seed/shop${product.cat}${encodeURIComponent(product.name)}/600/400`,
+          categoryId,
+          product.species,
+          product.stage,
+          product.brand,
+          product.shelfLife,
+        ]
       );
       inserted += 1;
     }
     console.log(`Seeded ${inserted} pet products`);
   }
 
-  seedBoarding();
+  await seedBoarding();
 }
 
 module.exports = seed;
+
+if (require.main === module) {
+  const dbModule = require('./db');
+  seed()
+    .then(async () => {
+      await dbModule.close();
+      process.exit(0);
+    })
+    .catch(async (error) => {
+      console.error(error);
+      try {
+        await dbModule.close();
+      } catch (closeError) {
+        // 关闭失败不影响退出码
+      }
+      process.exit(1);
+    });
+}

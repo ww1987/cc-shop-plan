@@ -6,7 +6,7 @@ const api = require('./helpers/api');
 
 const { request, app, auth, today, addDays } = api;
 
-// T-08：完成时间用固定日期写入，避免 SQLite datetime('now') 与冻结的「今天」跨午夜错位
+// T-08：完成时间用固定日期写入，避免「今天」冻结与数据库取时跨午夜错位
 const completedAt = (daysAgo) => `${addDays(today(), -daysAgo)} 04:00:00`;
 
 let productSeq = 0;
@@ -72,7 +72,7 @@ test('售后 7 天窗口：完成当日可申请，第 7 天可申请，第 8 �
   assert.match(duplicate.body.message, /处理中/);
 
   const boundary = await completedOrder(admin, user.token);
-  db.prepare('UPDATE orders SET completed_at = ? WHERE id = ?').run(completedAt(7), boundary.orderId);
+  await db.run('UPDATE orders SET completed_at = ? WHERE id = ?', [completedAt(7), boundary.orderId]);
   assert.equal(
     (
       await applyAfterSale(user.token, {
@@ -85,7 +85,7 @@ test('售后 7 天窗口：完成当日可申请，第 7 天可申请，第 8 �
   );
 
   const expired = await completedOrder(admin, user.token);
-  db.prepare('UPDATE orders SET completed_at = ? WHERE id = ?').run(completedAt(8), expired.orderId);
+  await db.run('UPDATE orders SET completed_at = ? WHERE id = ?', [completedAt(8), expired.orderId]);
   const tooLate = await applyAfterSale(user.token, {
     orderItemId: expired.item.id,
     type: 'refund_only',
@@ -95,7 +95,7 @@ test('售后 7 天窗口：完成当日可申请，第 7 天可申请，第 8 �
   assert.match(tooLate.body.message, /7 天售后时限/);
 
   const missingCompletedAt = await completedOrder(admin, user.token);
-  db.prepare('UPDATE orders SET completed_at = NULL WHERE id = ?').run(missingCompletedAt.orderId);
+  await db.run('UPDATE orders SET completed_at = NULL WHERE id = ?', [missingCompletedAt.orderId]);
   const missing = await applyAfterSale(user.token, {
     orderItemId: missingCompletedAt.item.id,
     type: 'refund_only',
@@ -165,7 +165,7 @@ test('审批退款金额不得超过订单行实付，审批人落库，状态�
   });
   assert.equal(applied.status, 200);
   const afterSaleId = applied.body.data.id;
-  assert.equal(applied.body.data.item_amount, 100);
+  assert.equal(applied.body.data.item_amount_cents, 10000);
 
   const tooMuch = await request(app)
     .post(`/api/admin/after-sales/${afterSaleId}/approve`)
@@ -219,7 +219,7 @@ test('审批退款金额不得超过订单行实付，审批人落库，状态�
     .set(auth(admin));
   assert.equal(refunded.status, 200);
   assert.equal(refunded.body.data.status, 'refunded');
-  assert.equal(refunded.body.data.refund, 30);
+  assert.equal(refunded.body.data.refund_cents, 3000);
 
   assert.equal(
     (await request(app).post(`/api/admin/after-sales/${afterSaleId}/refund`).set(auth(admin))).status,

@@ -1,9 +1,9 @@
-const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
+const { createRouter } = require('../middleware/asyncRoute');
 const { sign, authRequired } = require('../middleware/auth');
 
-const router = express.Router();
+const router = createRouter();
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,20}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -19,7 +19,7 @@ function publicUser(u) {
   };
 }
 
-router.post('/register', (req, res) => {
+router.post('/register', async (req, res) => {
   const body = req.body || {};
   const username = typeof body.username === 'string' ? body.username.trim() : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -38,19 +38,18 @@ router.post('/register', (req, res) => {
     return res.status(400).json({ code: 400, message: '密码长度需为 6-72 位' });
   }
 
-  const exists = db
-    .prepare('SELECT id FROM users WHERE username = ? OR email = ?')
-    .get(username, email);
+  const exists = await db.get('SELECT id FROM users WHERE username = ? OR email = ?', [username, email]);
   if (exists) {
     return res.status(409).json({ code: 409, message: '用户名或邮箱已被占用' });
   }
 
   const hash = bcrypt.hashSync(password, 10);
   try {
-    const info = db
-      .prepare('INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)')
-      .run(username, email, hash, 'user');
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+    const info = await db.run(
+      'INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, ?)',
+      [username, email, hash, 'user']
+    );
+    const user = await db.get('SELECT * FROM users WHERE id = ?', [info.insertId]);
     res.json({
       code: 0,
       data: {
@@ -60,23 +59,21 @@ router.post('/register', (req, res) => {
     });
   } catch (e) {
     // 并发注册同名时“先查后插”会漏判，这里兜住唯一约束
-    if (e.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+    if (db.isDuplicate(e)) {
       return res.status(409).json({ code: 409, message: '用户名或邮箱已被占用' });
     }
     throw e;
   }
 });
 
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
   const body = req.body || {};
   const username = typeof body.username === 'string' ? body.username.trim() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   if (!username || !password) {
     return res.status(400).json({ code: 400, message: '请输入用户名和密码' });
   }
-  const user = db
-    .prepare('SELECT * FROM users WHERE username = ? OR email = ?')
-    .get(username, username);
+  const user = await db.get('SELECT * FROM users WHERE username = ? OR email = ?', [username, username]);
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {
     return res.status(401).json({ code: 401, message: '用户名或密码错误' });
   }
@@ -89,8 +86,8 @@ router.post('/login', (req, res) => {
   });
 });
 
-router.get('/me', authRequired, (req, res) => {
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+router.get('/me', authRequired, async (req, res) => {
+  const user = await db.get('SELECT * FROM users WHERE id = ?', [req.user.id]);
   if (!user) return res.status(401).json({ code: 401, message: '用户不存在' });
   res.json({ code: 0, data: publicUser(user) });
 });

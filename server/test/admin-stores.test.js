@@ -86,7 +86,7 @@ test('有房型或店员归属的门店不可删除，空门店可删除，缺�
     .set(auth(admin))
     .send({ name: storeName() });
   const staffStoreId = withStaff.body.data.id;
-  db.prepare("UPDATE users SET store_id = ? WHERE username = 'staff'").run(staffStoreId);
+  await db.run("UPDATE users SET store_id = ? WHERE username = 'staff'", [staffStoreId]);
   try {
     const blockedByStaff = await request(app)
       .delete(`/api/admin/stores/${staffStoreId}`)
@@ -94,7 +94,7 @@ test('有房型或店员归属的门店不可删除，空门店可删除，缺�
     assert.equal(blockedByStaff.status, 400);
     assert.match(blockedByStaff.body.message, /店员/);
   } finally {
-    db.prepare("UPDATE users SET store_id = 1 WHERE username = 'staff'").run();
+    await db.run("UPDATE users SET store_id = 1 WHERE username = 'staff'");
   }
   await request(app).delete(`/api/admin/stores/${staffStoreId}`).set(auth(admin));
 

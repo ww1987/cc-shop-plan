@@ -87,11 +87,15 @@ function parseNightly(snapshot) {
     return list.map((item) => ({
       date: item.date,
       price_cents: item.price_cents,
-      price: toYuan(item.price_cents),
     }));
   } catch (e) {
     return [];
   }
+}
+
+function snapshotNightlyPriceCents(booking) {
+  const nightly = parseNightly(booking.nightly_price_snapshot);
+  return nightly.length ? nightly[nightly.length - 1].price_cents : null;
 }
 
 // 状态守卫：pending_payment 可支付/取消；confirmed 可取消；其余终态不可操作
@@ -102,7 +106,6 @@ function computeCancelQuote(booking, nowMs = Date.now()) {
     status: booking.status,
     check_in_date: booking.check_in_date,
     deposit_cents: depositCents,
-    deposit: toYuan(depositCents),
     rules: [
       '距入住时间超过 48 小时取消：全额退还定金',
       '距入住时间不超过 48 小时且非入住当日取消：退还 50% 定金',
@@ -120,7 +123,6 @@ function computeCancelQuote(booking, nowMs = Date.now()) {
       tier_label: '预约已进入履约阶段',
       refund_rate: 0,
       refund_cents: 0,
-      refund: 0,
       deduct_cents: 0,
       message: '当前预约状态不可取消',
     };
@@ -138,7 +140,6 @@ function computeCancelQuote(booking, nowMs = Date.now()) {
       tier_label: '待支付预约取消',
       refund_rate: 0,
       refund_cents: 0,
-      refund: 0,
       deduct_cents: 0,
       message: '预约尚未支付定金，取消不产生退款',
     };
@@ -175,7 +176,6 @@ function computeCancelQuote(booking, nowMs = Date.now()) {
     tier_label: labels[tier],
     refund_rate: rate,
     refund_cents: refundCents,
-    refund: toYuan(refundCents),
     deduct_cents: depositCents - refundCents,
     message: messages[tier],
   };
@@ -185,13 +185,9 @@ function serializeBooking(booking, { withNights = true } = {}) {
   const data = {
     ...booking,
     nightly_price_snapshot: undefined,
-    room_total: toYuan(booking.room_total_cents),
-    deposit: toYuan(booking.deposit_cents),
-    paid: toYuan(booking.paid_cents),
-    refund: booking.refund_cents === null ? null : toYuan(booking.refund_cents),
-    surcharge: toYuan(booking.surcharge_cents || 0),
-    balance: toYuan(booking.balance_cents || 0),
-    balance_paid: toYuan(booking.balance_paid_cents || 0),
+    deposit_rate: Number(booking.deposit_rate),
+    refund_rate:
+      booking.refund_rate === null || booking.refund_rate === undefined ? null : Number(booking.refund_rate),
     cage: booking.cage_id ? { id: booking.cage_id, code: booking.cage_code } : null,
     // 入住及之后不再允许用户自行取消（切片 3 状态机）
     can_pay: booking.status === 'pending_payment',
@@ -204,47 +200,49 @@ function serializeBooking(booking, { withNights = true } = {}) {
   return data;
 }
 
-function getBooking(id, userId) {
+async function getBooking(id, userId, tx = db) {
   const sql =
     userId === undefined
       ? 'SELECT * FROM boarding_bookings WHERE id = ?'
       : 'SELECT * FROM boarding_bookings WHERE id = ? AND user_id = ?';
-  return userId === undefined ? db.prepare(sql).get(id) : db.prepare(sql).get(id, userId);
+  const params = userId === undefined ? [id] : [id, userId];
+  return tx.get(sql, params);
 }
 
 // ---------- 笼位分配（Q-B-01：入住时落到具体笼位，同一笼位在住期不可重叠） ----------
-function activeCageCount(roomTypeId) {
-  return db
-    .prepare("SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ? AND status = 'active'")
-    .get(roomTypeId).n;
+async function activeCageCount(roomTypeId, tx = db) {
+  const row = await tx.get(
+    "SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ? AND status = 'active'",
+    [roomTypeId]
+  );
+  return row.n;
 }
 
-function cageHasOverlap(cageId, checkInDate, checkOutDate, excludeBookingId = null) {
-  const row = db
-    .prepare(
-      `SELECT id FROM boarding_cage_assignments
-       WHERE cage_id = ? AND status = 'active'
-         AND check_in_date < ? AND check_out_date > ?
-         AND (? IS NULL OR booking_id != ?)
-       LIMIT 1`
-    )
-    .get(cageId, checkOutDate, checkInDate, excludeBookingId, excludeBookingId);
+async function cageHasOverlap(cageId, checkInDate, checkOutDate, excludeBookingId = null, tx = db) {
+  const row = await tx.get(
+    `SELECT id FROM boarding_cage_assignments
+     WHERE cage_id = ? AND status = 'active'
+       AND check_in_date < ? AND check_out_date > ?
+       AND (? IS NULL OR booking_id != ?)
+     LIMIT 1`,
+    [cageId, checkOutDate, checkInDate, excludeBookingId, excludeBookingId]
+  );
   return Boolean(row);
 }
 
 // 注：入住必须显式指定笼位（AC-B-19），前端通过选笼接口获取空闲笼位
 
 // 写入逐晚占用：UNIQUE(cage_id, stay_date) 冲突即视为该笼位已被占用（BR-11 数据库兜底）
-function insertCageOccupancy(assignmentId, bookingId, cageId, fromDate, toDate) {
-  const insert = db.prepare(
-    `INSERT INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id)
-     VALUES (?, ?, ?, ?)`
-  );
+async function insertCageOccupancy(assignmentId, bookingId, cageId, fromDate, toDate, tx = db) {
   for (const date of enumerateStayDates(fromDate, toDate)) {
     try {
-      insert.run(cageId, date, bookingId, assignmentId);
+      await tx.run(
+        `INSERT INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id)
+         VALUES (?, ?, ?, ?)`,
+        [cageId, date, bookingId, assignmentId]
+      );
     } catch (e) {
-      if (e.code === 'SQLITE_CONSTRAINT_UNIQUE' || e.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
+      if (db.isDuplicate(e)) {
         throw new HttpError(409, `该笼位在 ${date} 已被占用，请更换笼位或调整日期`);
       }
       throw e;
@@ -252,19 +250,25 @@ function insertCageOccupancy(assignmentId, bookingId, cageId, fromDate, toDate) 
   }
 }
 
-function insertCageAssignment(booking, cage) {
-  const assignmentId = db
-    .prepare(
-      `INSERT INTO boarding_cage_assignments
-         (booking_id, cage_id, room_type_id, check_in_date, check_out_date, status)
-       VALUES (?, ?, ?, ?, ?, 'active')`
-    )
-    .run(booking.id, cage.id, booking.room_type_id, booking.check_in_date, booking.check_out_date)
-    .lastInsertRowid;
-  insertCageOccupancy(assignmentId, booking.id, cage.id, booking.check_in_date, booking.check_out_date);
-  db.prepare(
-    `UPDATE boarding_bookings SET cage_id = ?, cage_code = ?, updated_at = datetime('now') WHERE id = ?`
-  ).run(cage.id, cage.code, booking.id);
+async function insertCageAssignment(booking, cage, tx = db) {
+  const result = await tx.run(
+    `INSERT INTO boarding_cage_assignments
+       (booking_id, cage_id, room_type_id, check_in_date, check_out_date, status)
+     VALUES (?, ?, ?, ?, ?, 'active')`,
+    [booking.id, cage.id, booking.room_type_id, booking.check_in_date, booking.check_out_date]
+  );
+  await insertCageOccupancy(
+    result.insertId,
+    booking.id,
+    cage.id,
+    booking.check_in_date,
+    booking.check_out_date,
+    tx
+  );
+  await tx.run(
+    "UPDATE boarding_bookings SET cage_id = ?, cage_code = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?",
+    [cage.id, cage.code, booking.id]
+  );
 }
 
 /**
@@ -272,85 +276,86 @@ function insertCageAssignment(booking, cage) {
  * 新增日期逐晚写入笼位占用，并同步扣减房型可售数（保持「可售数 = 空闲笼位数」BR-11）。
  * 任一晚笼位或房态不足都抛 409，由调用方事务整体回滚（AC-B-23/24）。
  */
-function extendCageAssignment(bookingId, newCheckOutDate) {
-  const assignment = db
-    .prepare(
-      `SELECT * FROM boarding_cage_assignments
-       WHERE booking_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`
-    )
-    .get(bookingId);
+async function extendCageAssignment(bookingId, newCheckOutDate, tx = db) {
+  const assignment = await tx.get(
+    `SELECT * FROM boarding_cage_assignments
+     WHERE booking_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`,
+    [bookingId]
+  );
   if (!assignment) {
     throw new HttpError(409, '该预约没有在住笼位占用，无法登记超期离店，请先换笼');
   }
   if (newCheckOutDate <= assignment.check_out_date) return assignment;
 
   const extensionDates = enumerateStayDates(assignment.check_out_date, newCheckOutDate);
-  insertCageOccupancy(
+  await insertCageOccupancy(
     assignment.id,
     bookingId,
     assignment.cage_id,
     assignment.check_out_date,
-    newCheckOutDate
+    newCheckOutDate,
+    tx
   );
 
-  const getInventory = db.prepare(
-    'SELECT available_count FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?'
-  );
-  const decInventory = db.prepare(
-    `UPDATE boarding_inventory SET available_count = available_count - 1
-     WHERE room_type_id = ? AND stay_date = ? AND available_count >= 1`
-  );
   const today = shanghaiToday();
   for (const date of extensionDates) {
-    const row = getInventory.get(assignment.room_type_id, date);
+    const row = await tx.get(
+      'SELECT available_count FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?',
+      [assignment.room_type_id, date]
+    );
     // 该晚未开放房态（历史日期已不可再售）时无需扣减
     if (!row) continue;
     if (date < today) {
       // 历史夜已不可售：尽力扣到 0 即可，绝不阻断合法离店（T-01）
-      if (row.available_count > 0) decInventory.run(assignment.room_type_id, date);
+      if (row.available_count > 0) {
+        await tx.run(
+          `UPDATE boarding_inventory SET available_count = available_count - 1
+           WHERE room_type_id = ? AND stay_date = ? AND available_count >= 1`,
+          [assignment.room_type_id, date]
+        );
+      }
       continue;
     }
     // 今天及未来：售满则拒绝超期，由调用方事务整体回滚（AC-B-24）
     if (row.available_count < 1) {
       throw new HttpError(409, `后续日期笼位不足（${date}），请先换笼或调整离店日期`);
     }
-    decInventory.run(assignment.room_type_id, date);
+    await tx.run(
+      `UPDATE boarding_inventory SET available_count = available_count - 1
+       WHERE room_type_id = ? AND stay_date = ? AND available_count >= 1`,
+      [assignment.room_type_id, date]
+    );
   }
 
-  db.prepare('UPDATE boarding_cage_assignments SET check_out_date = ? WHERE id = ?').run(
+  await tx.run('UPDATE boarding_cage_assignments SET check_out_date = ? WHERE id = ?', [
     newCheckOutDate,
-    assignment.id
-  );
+    assignment.id,
+  ]);
   return { ...assignment, check_out_date: newCheckOutDate };
 }
 
-function releaseCageAssignments(bookingId, reason) {
-  const changed = db
-    .prepare(
-      `UPDATE boarding_cage_assignments
-       SET status = 'released', released_at = datetime('now'), released_reason = ?
-       WHERE booking_id = ? AND status = 'active'`
-    )
-    .run(reason, bookingId).changes;
+async function releaseCageAssignments(bookingId, reason, tx = db) {
+  const info = await tx.run(
+    `UPDATE boarding_cage_assignments
+     SET status = 'released', released_at = UTC_TIMESTAMP(), released_reason = ?
+     WHERE booking_id = ? AND status = 'active'`,
+    [reason, bookingId]
+  );
   // 释放后删除逐晚占用，历史区间仍由 assignments 保留可追溯
-  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(bookingId);
-  return changed;
+  await tx.run('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?', [bookingId]);
+  return info.affectedRows;
 }
 
 /**
  * 笼位数量变化时同步未来房态：只调整 total_count 等于原笼位数的日期，
  * 人工设定过更低总数的日期保持不变；下调时保证不低于已占用数。
  */
-function syncInventoryForCageDelta(roomTypeId, oldCount, delta) {
+async function syncInventoryForCageDelta(roomTypeId, oldCount, delta, tx = db) {
   const today = shanghaiToday();
-  const rows = db
-    .prepare(
-      `SELECT stay_date, total_count, available_count FROM boarding_inventory
-       WHERE room_type_id = ? AND stay_date >= ?`
-    )
-    .all(roomTypeId, today);
-  const update = db.prepare(
-    'UPDATE boarding_inventory SET total_count = ?, available_count = ? WHERE room_type_id = ? AND stay_date = ?'
+  const rows = await tx.all(
+    `SELECT stay_date, total_count, available_count FROM boarding_inventory
+     WHERE room_type_id = ? AND stay_date >= ?`,
+    [roomTypeId, today]
   );
 
   let updated = 0;
@@ -359,7 +364,10 @@ function syncInventoryForCageDelta(roomTypeId, oldCount, delta) {
     if (row.total_count === oldCount) {
       const nextTotal = row.total_count + delta;
       if (nextTotal < occupied) return { ok: false, date: row.stay_date };
-      update.run(nextTotal, nextTotal - occupied, roomTypeId, row.stay_date);
+      await tx.run(
+        'UPDATE boarding_inventory SET total_count = ?, available_count = ? WHERE room_type_id = ? AND stay_date = ?',
+        [nextTotal, nextTotal - occupied, roomTypeId, row.stay_date]
+      );
       updated += 1;
     } else if (delta < 0 && row.total_count > oldCount + delta) {
       return { ok: false, date: row.stay_date };
@@ -369,78 +377,82 @@ function syncInventoryForCageDelta(roomTypeId, oldCount, delta) {
 }
 
 // 超期单价：优先使用下单快照最后一晚价格，保证历史金额可追溯（AC-B-14）
-function overdueNightlyPriceCents(booking) {
-  const nightly = parseNightly(booking.nightly_price_snapshot);
-  if (nightly.length) return nightly[nightly.length - 1].price_cents;
-  const roomType = db
-    .prepare('SELECT daily_price_cents FROM boarding_room_types WHERE id = ?')
-    .get(booking.room_type_id);
+async function overdueNightlyPriceCents(booking, tx = db) {
+  const fromSnapshot = snapshotNightlyPriceCents(booking);
+  if (fromSnapshot !== null) return fromSnapshot;
+  const roomType = await tx.get('SELECT daily_price_cents FROM boarding_room_types WHERE id = ?', [
+    booking.room_type_id,
+  ]);
   return roomType ? roomType.daily_price_cents : 0;
 }
 
-// 尾款 = 房费总额 − 已付定金 + 超期加收
-function computeSettlement(booking, actualCheckOutDate) {
+// 尾款 = 房费总额 − 已付定金 + 超期加收；同步纯函数，超期单价由调用方取好传入
+function computeSettlement(booking, actualCheckOutDate, overduePriceCents) {
   const overdueNights = Math.max(0, diffDays(booking.check_out_date, actualCheckOutDate));
-  const overduePriceCents = overdueNightlyPriceCents(booking);
-  const surchargeCents = overdueNights * overduePriceCents;
+  const priceCents =
+    overduePriceCents === undefined ? snapshotNightlyPriceCents(booking) ?? 0 : overduePriceCents;
+  const surchargeCents = overdueNights * priceCents;
   const balanceBaseCents = Math.max(0, booking.room_total_cents - booking.paid_cents);
   return {
     overdue_nights: overdueNights,
-    overdue_price_cents: overduePriceCents,
+    overdue_price_cents: priceCents,
     surcharge_cents: surchargeCents,
     balance_base_cents: balanceBaseCents,
     balance_cents: balanceBaseCents + surchargeCents,
   };
 }
 
-function listCageHistory(bookingId) {
-  return db
-    .prepare(
-      `SELECT a.id, a.cage_id, c.code AS cage_code, a.check_in_date, a.check_out_date,
-              a.status, a.assigned_at, a.released_at, a.released_reason
-       FROM boarding_cage_assignments a JOIN boarding_cages c ON c.id = a.cage_id
-       WHERE a.booking_id = ? ORDER BY a.id`
-    )
-    .all(bookingId);
+async function listCageHistory(bookingId, tx = db) {
+  return tx.all(
+    `SELECT a.id, a.cage_id, c.code AS cage_code, a.check_in_date, a.check_out_date,
+            a.status, a.assigned_at, a.released_at, a.released_reason
+     FROM boarding_cage_assignments a JOIN boarding_cages c ON c.id = a.cage_id
+     WHERE a.booking_id = ? ORDER BY a.id`,
+    [bookingId]
+  );
 }
 
 // 释放该单占用的每一晚房态；不超过 total_count，避免管理员调小总数后置为超卖
-function releaseBookingInventory(booking) {
+async function releaseBookingInventory(booking, tx = db) {
   const dates = enumerateStayDates(booking.check_in_date, booking.check_out_date);
-  const release = db.prepare(
-    `UPDATE boarding_inventory SET available_count = available_count + 1
-     WHERE room_type_id = ? AND stay_date = ? AND available_count < total_count`
+  for (const date of dates) {
+    await tx.run(
+      `UPDATE boarding_inventory SET available_count = available_count + 1
+       WHERE room_type_id = ? AND stay_date = ? AND available_count < total_count`,
+      [booking.room_type_id, date]
+    );
+  }
+}
+
+async function expirePendingWith(tx) {
+  const rows = await tx.all(
+    `SELECT * FROM boarding_bookings
+     WHERE status = 'pending_payment' AND pay_deadline_at <= UTC_TIMESTAMP()`
   );
-  for (const date of dates) release.run(booking.room_type_id, date);
+  const ids = [];
+  for (const row of rows) {
+    const info = await tx.run(
+      `UPDATE boarding_bookings
+       SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), cancel_reason = ?,
+           refund_rate = 0, refund_cents = 0, updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'pending_payment'`,
+      ['支付超时自动取消', row.id]
+    );
+    if (!info.affectedRows) continue;
+    await releaseBookingInventory(row, tx);
+    ids.push(row.id);
+  }
+  return ids;
 }
 
 /**
  * 支付超时取消（AC-B-07）：把所有过期的待支付预约置为 cancelled 并释放房态。
  * v1 无定时任务，由详情/列表/支付访问时惰性触发，管理端也可手动触发。
+ * 已处于事务中时传入 tx，避免嵌套事务。
  */
-function expirePendingBookings() {
-  const run = db.transaction(() => {
-    const rows = db
-      .prepare(
-        `SELECT * FROM boarding_bookings
-         WHERE status = 'pending_payment' AND pay_deadline_at <= datetime('now')`
-      )
-      .all();
-    const ids = [];
-    const update = db.prepare(
-      `UPDATE boarding_bookings
-       SET status = 'cancelled', cancelled_at = datetime('now'), cancel_reason = ?,
-           refund_rate = 0, refund_cents = 0, updated_at = datetime('now')
-       WHERE id = ? AND status = 'pending_payment'`
-    );
-    for (const row of rows) {
-      if (!update.run('支付超时自动取消', row.id).changes) continue;
-      releaseBookingInventory(row);
-      ids.push(row.id);
-    }
-    return ids;
-  });
-  return run();
+async function expirePendingBookings(tx) {
+  if (tx) return expirePendingWith(tx);
+  return db.withTransaction((innerTx) => expirePendingWith(innerTx));
 }
 
 module.exports = {

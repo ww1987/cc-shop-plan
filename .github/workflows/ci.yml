@@ -2,16 +2,35 @@ name: CI
 
 on:
   push:
-    branches: [main, 'test/**', 'trae/**']
+    branches: [main, 'test/**', 'trae/**', 'p1/**']
   pull_request:
 
 jobs:
   backend:
-    name: 后端测试 (node:test + supertest)
+    name: 后端测试 (node:test + supertest + MySQL 8.0)
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: server
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: cc_shop
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_NAME: cc_shop
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,7 +39,9 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
-      # 测试用 DB_PATH 指向临时库，不会写入仓库内的 shop.db
+      # 先验证迁移与种子可执行，再跑用例（用例使用独立 schema，不写仓库文件）
+      - run: npm run db:migrate
+      - run: npm run db:seed
       - run: npm test
 
   frontend:

@@ -1,29 +1,27 @@
-const express = require('express');
 const db = require('../db');
+const { createRouter } = require('../middleware/asyncRoute');
 const { HttpError } = require('../services/order');
 const {
   addDays,
   diffDays,
   shanghaiToday,
-  toYuan,
   isValidDateString,
 } = require('../services/boarding');
 const { serializeRoomType } = require('./stores');
 
-const router = express.Router();
+const router = createRouter();
 
 const MAX_CALENDAR_DAYS = 60;
 
 function findRoomType(id) {
-  return db
-    .prepare(
-      `SELECT rt.*, s.name AS store_name, s.address AS store_address, s.phone AS store_phone,
-              s.business_hours AS store_business_hours, s.status AS store_status
-       FROM boarding_room_types rt
-       JOIN stores s ON s.id = rt.store_id
-       WHERE rt.id = ?`
-    )
-    .get(id);
+  return db.get(
+    `SELECT rt.*, s.name AS store_name, s.address AS store_address, s.phone AS store_phone,
+            s.business_hours AS store_business_hours, s.status AS store_status
+     FROM boarding_room_types rt
+     JOIN stores s ON s.id = rt.store_id
+     WHERE rt.id = ?`,
+    [id]
+  );
 }
 
 function normalizeRange(query) {
@@ -38,8 +36,8 @@ function normalizeRange(query) {
   return { from, to, span };
 }
 
-router.get('/:id', (req, res) => {
-  const roomType = findRoomType(req.params.id);
+router.get('/:id', async (req, res) => {
+  const roomType = await findRoomType(req.params.id);
   if (!roomType || roomType.status !== 'active' || roomType.store_status !== 'active') {
     return res.status(404).json({ code: 404, message: '房型不存在' });
   }
@@ -69,21 +67,20 @@ router.get('/:id', (req, res) => {
   });
 });
 
-// 公开房态日历：房型 × 日期 -> 可售数与单晚价格
-router.get('/:id/calendar', (req, res) => {
-  const roomType = findRoomType(req.params.id);
+// 公开房态日历：房型 × 日期 -> 可售数与单晚价格（分）
+router.get('/:id/calendar', async (req, res) => {
+  const roomType = await findRoomType(req.params.id);
   if (!roomType || roomType.status !== 'active' || roomType.store_status !== 'active') {
     return res.status(404).json({ code: 404, message: '房型不存在' });
   }
 
   const { from, to, span } = normalizeRange(req.query);
-  const rows = db
-    .prepare(
-      `SELECT stay_date, total_count, available_count, price_cents
-       FROM boarding_inventory
-       WHERE room_type_id = ? AND stay_date >= ? AND stay_date <= ?`
-    )
-    .all(roomType.id, from, to);
+  const rows = await db.all(
+    `SELECT stay_date, total_count, available_count, price_cents
+     FROM boarding_inventory
+     WHERE room_type_id = ? AND stay_date >= ? AND stay_date <= ?`,
+    [roomType.id, from, to]
+  );
   const byDate = new Map(rows.map((row) => [row.stay_date, row]));
 
   const days = [];
@@ -100,7 +97,6 @@ router.get('/:id/calendar', (req, res) => {
       total_count: row.total_count,
       available_count: row.available_count,
       price_cents: row.price_cents,
-      price: toYuan(row.price_cents),
       bookable: row.available_count > 0,
     });
   }
@@ -116,7 +112,6 @@ router.get('/:id/calendar', (req, res) => {
         pet_species: roomType.pet_species,
         capacity: roomType.capacity,
         daily_price_cents: roomType.daily_price_cents,
-        daily_price: toYuan(roomType.daily_price_cents),
       },
       from,
       to,

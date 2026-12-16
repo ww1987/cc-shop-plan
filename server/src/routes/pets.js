@@ -1,10 +1,10 @@
-const express = require('express');
 const db = require('../db');
+const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
 const { UNFINISHED_STATUSES, shanghaiToday } = require('../services/boarding');
 
-const router = express.Router();
+const router = createRouter();
 router.use(authRequired);
 
 const SPECIES = ['dog', 'cat', 'other'];
@@ -95,17 +95,15 @@ function normalizeNotes(value) {
 }
 
 function getOwnPet(id, userId) {
-  return db.prepare('SELECT * FROM pets WHERE id = ? AND user_id = ?').get(id, userId);
+  return db.get('SELECT * FROM pets WHERE id = ? AND user_id = ?', [id, userId]);
 }
 
-router.get('/', (req, res) => {
-  const pets = db
-    .prepare('SELECT * FROM pets WHERE user_id = ? ORDER BY id DESC')
-    .all(req.user.id);
+router.get('/', async (req, res) => {
+  const pets = await db.all('SELECT * FROM pets WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
   res.json({ code: 0, data: pets.map(serializePet) });
 });
 
-router.post('/', (req, res) => {
+router.post('/', async (req, res) => {
   const body = req.body || {};
   if (!body.name || typeof body.name !== 'string' || !body.name.trim()) {
     throw new HttpError(400, '宠物昵称不能为空');
@@ -123,26 +121,25 @@ router.post('/', (req, res) => {
   const neutered = body.neutered === undefined ? 0 : normalizeNeutered(body.neutered);
   const notes = body.notes === undefined ? '' : normalizeNotes(body.notes);
 
-  const info = db
-    .prepare(
-      `INSERT INTO pets
-         (user_id, name, species, breed, gender, birthday, weight_kg, neutered, vaccinated_until, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(req.user.id, name, species, breed, gender, birthday, weight, neutered, vaccinatedUntil, notes);
+  const info = await db.run(
+    `INSERT INTO pets
+       (user_id, name, species, breed, gender, birthday, weight_kg, neutered, vaccinated_until, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [req.user.id, name, species, breed, gender, birthday, weight, neutered, vaccinatedUntil, notes]
+  );
 
-  const pet = db.prepare('SELECT * FROM pets WHERE id = ?').get(info.lastInsertRowid);
+  const pet = await db.get('SELECT * FROM pets WHERE id = ?', [info.insertId]);
   res.json({ code: 0, data: serializePet(pet) });
 });
 
-router.get('/:id', (req, res) => {
-  const pet = getOwnPet(req.params.id, req.user.id);
+router.get('/:id', async (req, res) => {
+  const pet = await getOwnPet(req.params.id, req.user.id);
   if (!pet) return res.status(404).json({ code: 404, message: '宠物不存在' });
   res.json({ code: 0, data: serializePet(pet) });
 });
 
-router.put('/:id', (req, res) => {
-  const pet = getOwnPet(req.params.id, req.user.id);
+router.put('/:id', async (req, res) => {
+  const pet = await getOwnPet(req.params.id, req.user.id);
   if (!pet) return res.status(404).json({ code: 404, message: '宠物不存在' });
 
   const body = req.body || {};
@@ -159,30 +156,32 @@ router.put('/:id', (req, res) => {
   const neutered = body.neutered === undefined ? pet.neutered : normalizeNeutered(body.neutered);
   const notes = body.notes === undefined ? pet.notes : normalizeNotes(body.notes);
 
-  db.prepare(
+  await db.run(
     `UPDATE pets
      SET name = ?, species = ?, breed = ?, gender = ?, birthday = ?, weight_kg = ?,
          neutered = ?, vaccinated_until = ?, notes = ?
-     WHERE id = ? AND user_id = ?`
-  ).run(name, species, breed, gender, birthday, weight, neutered, vaccinatedUntil, notes, pet.id, req.user.id);
+     WHERE id = ? AND user_id = ?`,
+    [name, species, breed, gender, birthday, weight, neutered, vaccinatedUntil, notes, pet.id, req.user.id]
+  );
 
-  res.json({ code: 0, data: serializePet(db.prepare('SELECT * FROM pets WHERE id = ?').get(pet.id)) });
+  res.json({ code: 0, data: serializePet(await db.get('SELECT * FROM pets WHERE id = ?', [pet.id])) });
 });
 
-router.delete('/:id', (req, res) => {
-  const pet = getOwnPet(req.params.id, req.user.id);
+router.delete('/:id', async (req, res) => {
+  const pet = await getOwnPet(req.params.id, req.user.id);
   if (!pet) return res.status(404).json({ code: 404, message: '宠物不存在' });
 
   // 存在未完成的寄养预约时不允许删除（AC-PET-03）
   const placeholders = UNFINISHED_STATUSES.map(() => '?').join(', ');
-  const unfinished = db
-    .prepare(`SELECT COUNT(*) AS n FROM boarding_bookings WHERE pet_id = ? AND status IN (${placeholders})`)
-    .get(pet.id, ...UNFINISHED_STATUSES).n;
-  if (unfinished > 0) {
+  const unfinished = await db.get(
+    `SELECT COUNT(*) AS n FROM boarding_bookings WHERE pet_id = ? AND status IN (${placeholders})`,
+    [pet.id, ...UNFINISHED_STATUSES]
+  );
+  if (unfinished.n > 0) {
     throw new HttpError(400, '该宠物存在未完成的寄养预约，请先处理后再删除');
   }
 
-  db.prepare('DELETE FROM pets WHERE id = ? AND user_id = ?').run(pet.id, req.user.id);
+  await db.run('DELETE FROM pets WHERE id = ? AND user_id = ?', [pet.id, req.user.id]);
   res.json({ code: 0, data: true });
 });
 

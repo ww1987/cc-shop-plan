@@ -1,10 +1,10 @@
-const express = require('express');
 const db = require('../db');
+const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
 const A = require('../services/afterSale');
 
-const router = express.Router();
+const router = createRouter();
 router.use(authRequired);
 
 const MAX_PAGE_SIZE = 50;
@@ -44,13 +44,13 @@ function normalizeEvidenceUrl(value) {
   return text;
 }
 
-function detailOf(row) {
-  const order = db.prepare('SELECT order_no FROM orders WHERE id = ?').get(row.order_id);
-  return { ...A.serializeAfterSale(row), order_no: order ? order.order_no : null };
+async function detailOf(row) {
+  const order = await db.get('SELECT order_no FROM orders WHERE id = ?', [row.order_id]);
+  return { ...(await A.serializeAfterSale(row)), order_no: order ? order.order_no : null };
 }
 
 // 申请售后（订单 + 商品行维度）
-router.post('/', (req, res) => {
+router.post('/', async (req, res) => {
   const body = req.body || {};
   const orderItemId = normalizeId(body.orderItemId, '订单商品行 ID');
   const type = body.type;
@@ -60,14 +60,13 @@ router.post('/', (req, res) => {
   const reason = normalizeText(body.reason, { field: '申请原因', max: 500, required: true });
   const evidenceUrl = normalizeEvidenceUrl(body.evidenceUrl);
 
-  const run = db.transaction(() => {
-    const item = db
-      .prepare(
-        `SELECT oi.*, o.user_id, o.status AS order_status, o.completed_at
-         FROM order_items oi JOIN orders o ON o.id = oi.order_id
-         WHERE oi.id = ?`
-      )
-      .get(orderItemId);
+  const afterSaleId = await db.withTransaction(async (tx) => {
+    const item = await tx.get(
+      `SELECT oi.*, o.user_id, o.status AS order_status, o.completed_at
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       WHERE oi.id = ?`,
+      [orderItemId]
+    );
     if (!item) throw new HttpError(400, '订单商品行不存在');
     // 非本人订单一律 404，不泄露存在性
     if (item.user_id !== req.user.id) throw new HttpError(404, '订单不存在');
@@ -84,40 +83,40 @@ router.post('/', (req, res) => {
         throw new HttpError(400, '已超过订单完成后的 7 天售后时限');
       }
     }
-    if (A.findActiveAfterSale(item.id)) {
+    if (await A.findActiveAfterSale(item.id, tx)) {
       throw new HttpError(409, '该商品售后处理中');
     }
 
-    const itemAmountCents = Math.round(item.price * 100) * item.quantity;
-    let afterSaleId;
+    const itemAmountCents = item.unit_price_cents * item.quantity;
     try {
-      afterSaleId = A.insertAfterSale([
-        item.order_id,
-        item.id,
-        req.user.id,
-        item.product_id,
-        item.product_name,
-        item.quantity,
-        itemAmountCents,
-        type,
-        reason,
-        evidenceUrl,
-      ]);
+      return await A.insertAfterSale(
+        [
+          item.order_id,
+          item.id,
+          req.user.id,
+          item.product_id,
+          item.product_name,
+          item.quantity,
+          itemAmountCents,
+          type,
+          reason,
+          evidenceUrl,
+        ],
+        tx
+      );
     } catch (e) {
-      if (e.code === 'SQLITE_CONSTRAINT_UNIQUE' && String(e.message).includes('order_item_id')) {
+      if (db.isDuplicate(e) && String(e.key || '').includes('active_item')) {
         throw new HttpError(409, '该商品售后处理中');
       }
       throw e;
     }
-    return afterSaleId;
   });
 
-  const afterSaleId = run();
-  res.json({ code: 0, data: detailOf(A.getAfterSale(afterSaleId)) });
+  res.json({ code: 0, data: await detailOf(await A.getAfterSale(afterSaleId)) });
 });
 
 // 我的售后列表（分页）
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 10));
 
@@ -131,44 +130,43 @@ router.get('/', (req, res) => {
   }
   const whereSql = `WHERE ${where.join(' AND ')}`;
 
-  const total = db
-    .prepare(`SELECT COUNT(*) AS n FROM after_sales ${whereSql}`)
-    .get(...params).n;
-  const list = db
-    .prepare(`SELECT * FROM after_sales ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
-    .all(...params, pageSize, (page - 1) * pageSize)
-    .map((row) => detailOf(row));
+  const totalRow = await db.get(`SELECT COUNT(*) AS n FROM after_sales ${whereSql}`, params);
+  const rows = await db.all(`SELECT * FROM after_sales ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`, [
+    ...params,
+    pageSize,
+    (page - 1) * pageSize,
+  ]);
+  const list = [];
+  for (const row of rows) list.push(await detailOf(row));
 
-  res.json({ code: 0, data: { list, total, page, pageSize } });
+  res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
 });
 
 // 售后详情（本人隔离）
-router.get('/:id', (req, res) => {
-  const afterSale = A.getAfterSale(req.params.id, req.user.id);
+router.get('/:id', async (req, res) => {
+  const afterSale = await A.getAfterSale(req.params.id, req.user.id);
   if (!afterSale) return res.status(404).json({ code: 404, message: '售后单不存在' });
-  res.json({ code: 0, data: detailOf(afterSale) });
+  res.json({ code: 0, data: await detailOf(afterSale) });
 });
 
 // 撤销申请（仅待处理）
-router.post('/:id/cancel', (req, res) => {
-  const run = db.transaction(() => {
-    const afterSale = A.getAfterSale(req.params.id, req.user.id);
+router.post('/:id/cancel', async (req, res) => {
+  const afterSaleId = await db.withTransaction(async (tx) => {
+    const afterSale = await A.getAfterSale(req.params.id, req.user.id, tx);
     if (!afterSale) throw new HttpError(404, '售后单不存在');
     if (afterSale.status !== 'applied') {
       throw new HttpError(400, '当前售后状态不可撤销');
     }
-    const info = db
-      .prepare(
-        `UPDATE after_sales SET status = 'cancelled', cancelled_at = datetime('now'),
-           updated_at = datetime('now') WHERE id = ? AND status = 'applied'`
-      )
-      .run(afterSale.id);
-    if (!info.changes) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    const info = await tx.run(
+      `UPDATE after_sales SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(),
+         updated_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'applied'`,
+      [afterSale.id]
+    );
+    if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
     return afterSale.id;
   });
 
-  const afterSaleId = run();
-  res.json({ code: 0, data: detailOf(A.getAfterSale(afterSaleId)) });
+  res.json({ code: 0, data: await detailOf(await A.getAfterSale(afterSaleId)) });
 });
 
 module.exports = router;

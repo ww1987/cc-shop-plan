@@ -1,9 +1,9 @@
-const express = require('express');
 const db = require('../db');
+const { createRouter } = require('../middleware/asyncRoute');
 
-const router = express.Router();
+const router = createRouter();
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const { search, category } = req.query;
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(100, Math.max(1, parseInt(req.query.pageSize, 10) || 12));
@@ -21,33 +21,30 @@ router.get('/', (req, res) => {
   }
   const whereSql = `WHERE ${where.join(' AND ')}`;
 
-  const total = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM products p LEFT JOIN categories c ON c.id = p.category_id ${whereSql}`
-    )
-    .get(...params).n;
+  const totalRow = await db.get(
+    `SELECT COUNT(*) AS n FROM products p LEFT JOIN categories c ON c.id = p.category_id ${whereSql}`,
+    params
+  );
 
-  const list = db
-    .prepare(
-      `SELECT p.*, c.name AS category_name, c.slug AS category_slug
-       FROM products p LEFT JOIN categories c ON c.id = p.category_id
-       ${whereSql}
-       ORDER BY p.id DESC
-       LIMIT ? OFFSET ?`
-    )
-    .all(...params, pageSize, (page - 1) * pageSize);
+  const list = await db.all(
+    `SELECT p.*, c.name AS category_name, c.slug AS category_slug
+     FROM products p LEFT JOIN categories c ON c.id = p.category_id
+     ${whereSql}
+     ORDER BY p.id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, pageSize, (page - 1) * pageSize]
+  );
 
-  res.json({ code: 0, data: { list, total, page, pageSize } });
+  res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
 });
 
-router.get('/:id', (req, res) => {
-  const product = db
-    .prepare(
-      `SELECT p.*, c.name AS category_name, c.slug AS category_slug
-       FROM products p LEFT JOIN categories c ON c.id = p.category_id
-       WHERE p.id = ?`
-    )
-    .get(req.params.id);
+router.get('/:id', async (req, res) => {
+  const product = await db.get(
+    `SELECT p.*, c.name AS category_name, c.slug AS category_slug
+     FROM products p LEFT JOIN categories c ON c.id = p.category_id
+     WHERE p.id = ?`,
+    [req.params.id]
+  );
   if (!product) return res.status(404).json({ code: 404, message: '商品不存在' });
   if (product.status !== 'on_sale') {
     return res.status(404).json({ code: 404, message: '商品已下架' });

@@ -1,10 +1,10 @@
-const express = require('express');
 const db = require('../db');
+const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
 const B = require('../services/boarding');
 
-const router = express.Router();
+const router = createRouter();
 router.use(authRequired);
 
 const MAX_CONTACT_NAME = 30;
@@ -46,20 +46,19 @@ function validateStayDates(checkInRaw, checkOutRaw) {
   return { checkIn, checkOut, nights };
 }
 
-function loadRoomType(id) {
-  const roomType = db
-    .prepare(
-      `SELECT rt.*, s.name AS store_name, s.status AS store_status
-       FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id
-       WHERE rt.id = ?`
-    )
-    .get(id);
+async function loadRoomType(id, tx = db) {
+  const roomType = await tx.get(
+    `SELECT rt.*, s.name AS store_name, s.status AS store_status
+     FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id
+     WHERE rt.id = ?`,
+    [id]
+  );
   if (!roomType) throw new HttpError(404, '房型不存在');
   return roomType;
 }
 
-function loadOwnPet(petId, userId) {
-  const pet = db.prepare('SELECT * FROM pets WHERE id = ? AND user_id = ?').get(petId, userId);
+async function loadOwnPet(petId, userId, tx = db) {
+  const pet = await tx.get('SELECT * FROM pets WHERE id = ? AND user_id = ?', [petId, userId]);
   if (!pet) throw new HttpError(404, '宠物不存在');
   return pet;
 }
@@ -68,7 +67,7 @@ function loadOwnPet(petId, userId) {
  * 房态与准入评估：预约创建与可订校验共用，保证「校验说可订 -> 创建不因规则失败」。
  * 返回逐晚价格（缺行时用房型默认价展示）与阻断原因列表。
  */
-function evaluateStay({ roomType, checkIn, checkOut, pet }) {
+async function evaluateStay({ roomType, checkIn, checkOut, pet }, tx = db) {
   const reasons = [];
   const nightly = [];
 
@@ -85,11 +84,11 @@ function evaluateStay({ roomType, checkIn, checkOut, pet }) {
     });
   }
 
-  const getInventory = db.prepare(
-    'SELECT total_count, available_count, price_cents FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?'
-  );
   for (const date of B.enumerateStayDates(checkIn, checkOut)) {
-    const row = getInventory.get(roomType.id, date);
+    const row = await tx.get(
+      'SELECT total_count, available_count, price_cents FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?',
+      [roomType.id, date]
+    );
     if (!row) {
       reasons.push({ code: 'DATE_NOT_OPENED', message: `所选日期未开放预约（${date}）` });
       nightly.push({ date, price_cents: roomType.daily_price_cents });
@@ -125,28 +124,30 @@ function genBookingNo() {
 }
 
 // 预约号唯一约束，极小概率冲突时重试
-function insertBooking(values) {
-  const insert = db.prepare(
-    `INSERT INTO boarding_bookings
-       (booking_no, user_id, pet_id, store_id, room_type_id, store_name, room_type_name,
-        pet_name, pet_species, check_in_date, check_out_date, nights, nightly_price_snapshot,
-        room_total_cents, deposit_rate, deposit_cents, contact_name, contact_phone, notes,
-        status, pay_deadline_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment',
-             datetime('now', ?))`
-  );
+async function insertBooking(tx, values) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
-      return insert.run(genBookingNo(), ...values, `+${B.PAYMENT_WINDOW_MINUTES} minutes`).lastInsertRowid;
+      const info = await tx.run(
+        `INSERT INTO boarding_bookings
+           (booking_no, user_id, pet_id, store_id, room_type_id, store_name, room_type_name,
+            pet_name, pet_species, check_in_date, check_out_date, nights, nightly_price_snapshot,
+            room_total_cents, deposit_rate, deposit_cents, contact_name, contact_phone, notes,
+            status, pay_deadline_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment',
+                 DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE))`,
+        [genBookingNo(), ...values, B.PAYMENT_WINDOW_MINUTES]
+      );
+      return info.insertId;
     } catch (e) {
-      if (e.code !== 'SQLITE_CONSTRAINT_UNIQUE') throw e;
+      if (!db.isDuplicate(e)) throw e;
+      if (!String(e.key || '').includes('booking_no')) throw e;
     }
   }
   throw new HttpError(500, '预约号生成失败，请稍后重试');
 }
 
 // ---------- 可订校验 ----------
-router.get('/availability', (req, res) => {
+router.get('/availability', async (req, res) => {
   const roomTypeId = normalizeId(req.query.roomTypeId, '房型 ID');
   const petId = normalizeId(req.query.petId, '宠物 ID');
   if (!req.query.checkIn || !req.query.checkOut) {
@@ -155,8 +156,8 @@ router.get('/availability', (req, res) => {
   const checkIn = B.normalizeDate(req.query.checkIn, '入住日期');
   const checkOut = B.normalizeDate(req.query.checkOut, '离店日期');
 
-  const roomType = loadRoomType(roomTypeId);
-  const pet = loadOwnPet(petId, req.user.id);
+  const roomType = await loadRoomType(roomTypeId);
+  const pet = await loadOwnPet(petId, req.user.id);
 
   const reasons = [];
   const today = B.shanghaiToday();
@@ -185,17 +186,15 @@ router.get('/availability', (req, res) => {
         nights: Math.max(0, nights),
         nightly: [],
         room_total_cents: 0,
-        room_total: 0,
         deposit_rate: B.DEPOSIT_RATE,
         deposit_cents: 0,
-        deposit: 0,
         pet: { id: pet.id, name: pet.name, species: pet.species, vaccinated_until: pet.vaccinated_until },
         reasons,
       },
     });
   }
 
-  const evaluation = evaluateStay({ roomType, checkIn, checkOut, pet });
+  const evaluation = await evaluateStay({ roomType, checkIn, checkOut, pet });
   reasons.push(...evaluation.reasons);
 
   res.json({
@@ -209,15 +208,10 @@ router.get('/availability', (req, res) => {
       check_in_date: checkIn,
       check_out_date: checkOut,
       nights,
-      nightly: evaluation.nightly.map((item) => ({
-        ...item,
-        price: B.toYuan(item.price_cents),
-      })),
+      nightly: evaluation.nightly,
       room_total_cents: evaluation.roomTotalCents,
-      room_total: B.toYuan(evaluation.roomTotalCents),
       deposit_rate: B.DEPOSIT_RATE,
       deposit_cents: evaluation.depositCents,
-      deposit: B.toYuan(evaluation.depositCents),
       pet: { id: pet.id, name: pet.name, species: pet.species, vaccinated_until: pet.vaccinated_until },
       reasons,
     },
@@ -225,7 +219,7 @@ router.get('/availability', (req, res) => {
 });
 
 // ---------- 创建预约 ----------
-router.post('/bookings', (req, res) => {
+router.post('/bookings', async (req, res) => {
   const body = req.body || {};
   const roomTypeId = normalizeId(body.roomTypeId, '房型 ID');
   const petId = normalizeId(body.petId, '宠物 ID');
@@ -234,14 +228,14 @@ router.post('/bookings', (req, res) => {
   const contactPhone = normalizePhone(body.contactPhone);
   const notes = normalizeOptionalText(body.notes, '备注', MAX_NOTES);
 
-  const create = db.transaction(() => {
-    B.expirePendingBookings();
+  const bookingId = await db.withTransaction(async (tx) => {
+    await B.expirePendingBookings(tx);
 
-    const roomType = loadRoomType(roomTypeId);
+    const roomType = await loadRoomType(roomTypeId, tx);
     if (roomType.status !== 'active' || roomType.store_status !== 'active') {
       throw new HttpError(400, '该房型当前不可预约');
     }
-    const pet = loadOwnPet(petId, req.user.id);
+    const pet = await loadOwnPet(petId, req.user.id, tx);
     if (roomType.pet_species !== 'all' && roomType.pet_species !== pet.species) {
       throw new HttpError(400, '该房型不适用于所选宠物的物种');
     }
@@ -249,20 +243,20 @@ router.post('/bookings', (req, res) => {
       throw new HttpError(400, `疫苗有效期需覆盖整个寄养期间（离店日 ${checkOut}）`);
     }
 
-    // 事务内逐晚条件扣减：禁止先查后扣，changes 为 0 即视为该晚已满（AC-B-01）
-    const decInventory = db.prepare(
-      `UPDATE boarding_inventory SET available_count = available_count - 1
-       WHERE room_type_id = ? AND stay_date = ? AND available_count >= 1`
-    );
-    const getInventory = db.prepare(
-      'SELECT price_cents FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?'
-    );
-
+    // 事务内逐晚条件扣减：禁止先查后扣，affectedRows 为 0 即视为该晚已满（AC-B-01）
     const nightly = [];
     for (const date of B.enumerateStayDates(checkIn, checkOut)) {
-      const row = getInventory.get(roomType.id, date);
+      const row = await tx.get(
+        'SELECT price_cents FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?',
+        [roomType.id, date]
+      );
       if (!row) throw new HttpError(400, `所选日期未开放预约（${date}）`);
-      if (!decInventory.run(roomType.id, date).changes) {
+      const info = await tx.run(
+        `UPDATE boarding_inventory SET available_count = available_count - 1
+         WHERE room_type_id = ? AND stay_date = ? AND available_count >= 1`,
+        [roomType.id, date]
+      );
+      if (!info.affectedRows) {
         throw new HttpError(400, `所选日期已满（${date}），请调整日期或房型`);
       }
       nightly.push({ date, price_cents: row.price_cents });
@@ -271,7 +265,7 @@ router.post('/bookings', (req, res) => {
     const roomTotalCents = nightly.reduce((sum, item) => sum + item.price_cents, 0);
     const depositCents = B.calcDepositCents(roomTotalCents);
 
-    return insertBooking([
+    return insertBooking(tx, [
       req.user.id,
       pet.id,
       roomType.store_id,
@@ -293,16 +287,15 @@ router.post('/bookings', (req, res) => {
     ]);
   });
 
-  const bookingId = create();
-  res.json({ code: 0, data: B.serializeBooking(B.getBooking(bookingId)) });
+  res.json({ code: 0, data: B.serializeBooking(await B.getBooking(bookingId)) });
 });
 
 // ---------- 我的预约列表 ----------
-router.get('/bookings', (req, res) => {
+router.get('/bookings', async (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(50, Math.max(1, parseInt(req.query.pageSize, 10) || 10));
 
-  B.expirePendingBookings();
+  await B.expirePendingBookings();
 
   const where = ['user_id = ?'];
   const params = [req.user.id];
@@ -314,35 +307,36 @@ router.get('/bookings', (req, res) => {
   }
   const whereSql = `WHERE ${where.join(' AND ')}`;
 
-  const total = db
-    .prepare(`SELECT COUNT(*) AS n FROM boarding_bookings ${whereSql}`)
-    .get(...params).n;
-  const list = db
-    .prepare(`SELECT * FROM boarding_bookings ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
-    .all(...params, pageSize, (page - 1) * pageSize)
-    .map((booking) => {
-      const data = B.serializeBooking(booking, { withNights: false });
-      delete data.notes;
-      return data;
-    });
+  const totalRow = await db.get(`SELECT COUNT(*) AS n FROM boarding_bookings ${whereSql}`, params);
+  const list = (
+    await db.all(`SELECT * FROM boarding_bookings ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`, [
+      ...params,
+      pageSize,
+      (page - 1) * pageSize,
+    ])
+  ).map((booking) => {
+    const data = B.serializeBooking(booking, { withNights: false });
+    delete data.notes;
+    return data;
+  });
 
-  res.json({ code: 0, data: { list, total, page, pageSize } });
+  res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
 });
 
 // ---------- 预约详情 ----------
-router.get('/bookings/:id', (req, res) => {
-  B.expirePendingBookings();
-  const booking = B.getBooking(req.params.id, req.user.id);
+router.get('/bookings/:id', async (req, res) => {
+  await B.expirePendingBookings();
+  const booking = await B.getBooking(req.params.id, req.user.id);
   if (!booking) return res.status(404).json({ code: 404, message: '预约不存在' });
   res.json({ code: 0, data: B.serializeBooking(booking) });
 });
 
 // ---------- 支付定金 ----------
-router.post('/bookings/:id/pay', (req, res) => {
-  B.expirePendingBookings();
+router.post('/bookings/:id/pay', async (req, res) => {
+  await B.expirePendingBookings();
 
-  const pay = db.transaction(() => {
-    const booking = B.getBooking(req.params.id, req.user.id);
+  const result = await db.withTransaction(async (tx) => {
+    const booking = await B.getBooking(req.params.id, req.user.id, tx);
     if (!booking) throw new HttpError(404, '预约不存在');
     if (booking.status === 'confirmed') throw new HttpError(400, '定金已支付，请勿重复支付');
     if (booking.status === 'cancelled') {
@@ -359,48 +353,47 @@ router.post('/bookings/:id/pay', (req, res) => {
     // 兜住「读取后瞬间到期」的竞态：事务内取消并释放房态，提交后再返回 400
     const nowUtc = new Date().toISOString().slice(0, 19).replace('T', ' ');
     if (booking.pay_deadline_at <= nowUtc) {
-      db.prepare(
+      await tx.run(
         `UPDATE boarding_bookings
-         SET status = 'cancelled', cancelled_at = datetime('now'), cancel_reason = ?,
-             refund_rate = 0, refund_cents = 0, updated_at = datetime('now')
-         WHERE id = ? AND status = 'pending_payment'`
-      ).run('支付超时自动取消', booking.id);
-      B.releaseBookingInventory(booking);
+         SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), cancel_reason = ?,
+             refund_rate = 0, refund_cents = 0, updated_at = UTC_TIMESTAMP()
+         WHERE id = ? AND status = 'pending_payment'`,
+        ['支付超时自动取消', booking.id]
+      );
+      await B.releaseBookingInventory(booking, tx);
       return { expired: true, id: booking.id };
     }
 
-    const info = db
-      .prepare(
-        `UPDATE boarding_bookings
-         SET status = 'confirmed', paid_cents = deposit_cents, paid_at = datetime('now'),
-             updated_at = datetime('now')
-         WHERE id = ? AND status = 'pending_payment'`
-      )
-      .run(booking.id);
-    if (!info.changes) throw new HttpError(409, '预约状态已被其他操作变更，请刷新后重试');
+    const info = await tx.run(
+      `UPDATE boarding_bookings
+       SET status = 'confirmed', paid_cents = deposit_cents, paid_at = UTC_TIMESTAMP(),
+           updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'pending_payment'`,
+      [booking.id]
+    );
+    if (!info.affectedRows) throw new HttpError(409, '预约状态已被其他操作变更，请刷新后重试');
     return { expired: false, id: booking.id };
   });
 
-  const result = pay();
   if (result.expired) throw new HttpError(400, '支付已超时，预约已取消');
-  res.json({ code: 0, data: B.serializeBooking(B.getBooking(result.id)) });
+  res.json({ code: 0, data: B.serializeBooking(await B.getBooking(result.id)) });
 });
 
 // ---------- 取消前退款预览 ----------
-router.get('/bookings/:id/cancel-quote', (req, res) => {
-  B.expirePendingBookings();
-  const booking = B.getBooking(req.params.id, req.user.id);
+router.get('/bookings/:id/cancel-quote', async (req, res) => {
+  await B.expirePendingBookings();
+  const booking = await B.getBooking(req.params.id, req.user.id);
   if (!booking) return res.status(404).json({ code: 404, message: '预约不存在' });
   res.json({ code: 0, data: B.computeCancelQuote(booking) });
 });
 
 // ---------- 取消预约 ----------
-router.post('/bookings/:id/cancel', (req, res) => {
-  B.expirePendingBookings();
+router.post('/bookings/:id/cancel', async (req, res) => {
+  await B.expirePendingBookings();
   const reason = normalizeOptionalText(req.body?.reason, '取消原因', MAX_NOTES);
 
-  const cancel = db.transaction(() => {
-    const booking = B.getBooking(req.params.id, req.user.id);
+  const bookingId = await db.withTransaction(async (tx) => {
+    const booking = await B.getBooking(req.params.id, req.user.id, tx);
     if (!booking) throw new HttpError(404, '预约不存在');
     if (booking.status === 'cancelled') throw new HttpError(400, '预约已取消，请勿重复操作');
     if (!['pending_payment', 'confirmed'].includes(booking.status)) {
@@ -408,22 +401,20 @@ router.post('/bookings/:id/cancel', (req, res) => {
     }
 
     const quote = B.computeCancelQuote(booking);
-    const info = db
-      .prepare(
-        `UPDATE boarding_bookings
-         SET status = 'cancelled', cancelled_at = datetime('now'), cancel_reason = ?,
-             refund_rate = ?, refund_cents = ?, updated_at = datetime('now')
-         WHERE id = ? AND status = ?`
-      )
-      .run(reason || quote.tier_label, quote.refund_rate, quote.refund_cents, booking.id, booking.status);
-    if (!info.changes) throw new HttpError(409, '预约状态已被其他操作变更，请刷新后重试');
+    const info = await tx.run(
+      `UPDATE boarding_bookings
+       SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), cancel_reason = ?,
+           refund_rate = ?, refund_cents = ?, updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = ?`,
+      [reason || quote.tier_label, quote.refund_rate, quote.refund_cents, booking.id, booking.status]
+    );
+    if (!info.affectedRows) throw new HttpError(409, '预约状态已被其他操作变更，请刷新后重试');
 
-    B.releaseBookingInventory(booking);
+    await B.releaseBookingInventory(booking, tx);
     return booking.id;
   });
 
-  const bookingId = cancel();
-  res.json({ code: 0, data: B.serializeBooking(B.getBooking(bookingId)) });
+  res.json({ code: 0, data: B.serializeBooking(await B.getBooking(bookingId)) });
 });
 
 module.exports = router;

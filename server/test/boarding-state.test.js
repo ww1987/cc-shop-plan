@@ -265,6 +265,6 @@ test('门店拒单全额退定金并释放房态，未到店不退款且不可�
   assert.equal(noShow.body.data.status, 'no_show');
   assert.equal(noShow.body.data.refund_cents, 0);
 
-  const row = db.prepare('SELECT refund_cents FROM boarding_bookings WHERE id = ?').get(sameDay.id);
+  const row = await db.get('SELECT refund_cents FROM boarding_bookings WHERE id = ?', [sameDay.id]);
   assert.equal(row.refund_cents, 0);
 });

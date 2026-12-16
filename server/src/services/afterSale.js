@@ -1,9 +1,9 @@
 const db = require('../db');
-const { shanghaiToday, addDays, toYuan } = require('./boarding');
+const { shanghaiToday, addDays } = require('./boarding');
 
 const AFTER_SALE_TYPES = ['refund_only', 'return_refund'];
 const AFTER_SALE_STATUSES = ['applied', 'approved', 'rejected', 'refunded', 'cancelled'];
-// 未关闭的售后：同一订单行不可重复申请（与部分唯一索引保持一致）
+// 未关闭的售后：同一订单行不可重复申请（与生成列唯一键保持一致）
 const ACTIVE_AFTER_SALE_STATUSES = ['applied', 'approved', 'refunded'];
 
 const TYPE_LABELS = {
@@ -21,10 +21,10 @@ const STATUS_LABELS = {
 
 const REFUND_WINDOW_DAYS = 7;
 
-// completed_at 为 SQLite UTC 时间，按 Asia/Shanghai 自然日计算截止日期
-function shanghaiDateOf(sqliteDatetime) {
-  if (!sqliteDatetime) return null;
-  const timestamp = Date.parse(`${String(sqliteDatetime).replace(' ', 'T')}Z`);
+// completed_at 为 UTC 时间，按 Asia/Shanghai 自然日计算截止日期
+function shanghaiDateOf(utcDatetime) {
+  if (!utcDatetime) return null;
+  const timestamp = Date.parse(`${String(utcDatetime).replace(' ', 'T')}Z`);
   if (Number.isNaN(timestamp)) return null;
   return new Date(timestamp + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
@@ -41,15 +41,13 @@ function isWithinRefundWindow(order, today = shanghaiToday()) {
   return today <= deadline;
 }
 
-function serializeAfterSale(row) {
-  const { item_amount_cents: itemAmountCents, refund_cents: refundCents } = row;
+async function serializeAfterSale(row, tx = db) {
+  const { active_item_flag: activeItemFlag, ...rest } = row;
   const approver = row.reviewed_by
-    ? db.prepare('SELECT username FROM users WHERE id = ?').get(row.reviewed_by)
+    ? await tx.get('SELECT username FROM users WHERE id = ?', [row.reviewed_by])
     : null;
   return {
-    ...row,
-    item_amount: toYuan(itemAmountCents),
-    refund: refundCents === null || refundCents === undefined ? null : toYuan(refundCents),
+    ...rest,
     approver_name: approver ? approver.username : null,
     type_label: TYPE_LABELS[row.type] || row.type,
     status_label: STATUS_LABELS[row.status] || row.status,
@@ -57,21 +55,20 @@ function serializeAfterSale(row) {
   };
 }
 
-function getAfterSale(id, userId) {
+async function getAfterSale(id, userId, tx = db) {
   const sql =
     userId === undefined
       ? 'SELECT * FROM after_sales WHERE id = ?'
       : 'SELECT * FROM after_sales WHERE id = ? AND user_id = ?';
-  return userId === undefined
-    ? db.prepare(sql).get(id)
-    : db.prepare(sql).get(id, userId);
+  const params = userId === undefined ? [id] : [id, userId];
+  return tx.get(sql, params);
 }
 
 // 订单行最新一条售后摘要（订单详情使用）
-function latestAfterSaleForItem(orderItemId) {
-  const row = db
-    .prepare('SELECT * FROM after_sales WHERE order_item_id = ? ORDER BY id DESC LIMIT 1')
-    .get(orderItemId);
+async function latestAfterSaleForItem(orderItemId, tx = db) {
+  const row = await tx.get('SELECT * FROM after_sales WHERE order_item_id = ? ORDER BY id DESC LIMIT 1', [
+    orderItemId,
+  ]);
   if (!row) return null;
   return {
     id: row.id,
@@ -81,17 +78,17 @@ function latestAfterSaleForItem(orderItemId) {
     type: row.type,
     type_label: TYPE_LABELS[row.type] || row.type,
     refund_cents: row.refund_cents,
-    refund: row.refund_cents === null ? null : toYuan(row.refund_cents),
     applied_at: row.applied_at,
     refunded_at: row.refunded_at,
   };
 }
 
-function findActiveAfterSale(orderItemId) {
+async function findActiveAfterSale(orderItemId, tx = db) {
   const placeholders = ACTIVE_AFTER_SALE_STATUSES.map(() => '?').join(', ');
-  return db
-    .prepare(`SELECT * FROM after_sales WHERE order_item_id = ? AND status IN (${placeholders})`)
-    .get(orderItemId, ...ACTIVE_AFTER_SALE_STATUSES);
+  return tx.get(`SELECT * FROM after_sales WHERE order_item_id = ? AND status IN (${placeholders})`, [
+    orderItemId,
+    ...ACTIVE_AFTER_SALE_STATUSES,
+  ]);
 }
 
 function genAfterSaleNo() {
@@ -108,21 +105,22 @@ function genAfterSaleNo() {
   return `AS${stamp}${pad(Math.floor(Math.random() * 1e6), 6)}`;
 }
 
-// 售后号唯一，极小概率冲突时重试
-function insertAfterSale(values) {
-  const insert = db.prepare(
-    `INSERT INTO after_sales
-       (after_sale_no, order_id, order_item_id, user_id, product_id, product_name, quantity,
-        item_amount_cents, type, reason, evidence_url, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'applied')`
-  );
+// 售后号唯一，极小概率冲突时重试；同一订单行活跃唯一冲突直接抛出
+async function insertAfterSale(values, tx = db) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
-      return insert.run(genAfterSaleNo(), ...values).lastInsertRowid;
+      const info = await tx.run(
+        `INSERT INTO after_sales
+           (after_sale_no, order_id, order_item_id, user_id, product_id, product_name, quantity,
+            item_amount_cents, type, reason, evidence_url, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'applied')`,
+        [genAfterSaleNo(), ...values]
+      );
+      return info.insertId;
     } catch (e) {
-      if (e.code !== 'SQLITE_CONSTRAINT_UNIQUE') throw e;
-      // 同一订单行的部分唯一索引冲突不能重试，交由调用方映射为「售后处理中」
-      if (String(e.message).includes('order_item_id')) throw e;
+      if (!db.isDuplicate(e)) throw e;
+      // 同一订单行的生成列唯一键冲突不能重试，交由调用方映射为「售后处理中」
+      if (String(e.key || '').includes('active_item')) throw e;
     }
   }
   const error = new Error('售后单号生成失败，请稍后重试');

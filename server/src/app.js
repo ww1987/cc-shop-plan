@@ -1,5 +1,7 @@
 const express = require('express');
 const cors = require('cors');
+const db = require('./db');
+const { asyncRoute } = require('./middleware/asyncRoute');
 
 const app = express();
 
@@ -19,6 +21,27 @@ app.use(
   })
 );
 app.use(express.json({ limit: '100kb' }));
+
+// 健康检查：不鉴权、不写日志，供容器与 CI 探针使用
+app.get(
+  '/api/health',
+  asyncRoute(async (req, res) => {
+    try {
+      const row = await db.get('SELECT UTC_TIMESTAMP() AS now');
+      res.json({
+        code: 0,
+        data: {
+          status: 'ok',
+          db: 'up',
+          version: require('../package.json').version,
+          time: row.now,
+        },
+      });
+    } catch (error) {
+      res.status(503).json({ code: 503, message: '数据库不可用' });
+    }
+  })
+);
 
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/products', require('./routes/products'));

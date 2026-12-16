@@ -1,10 +1,12 @@
-// 测试专用环境：每个测试文件运行在独立进程，各自建临时 SQLite 库，互不干扰，也不碰 server/shop.db
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+// 测试专用环境：每个测试文件运行在独立进程与独立 MySQL schema，互不干扰
+const { before, after } = require('node:test');
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-shop-test-'));
-process.env.DB_PATH = path.join(dir, 'test.db');
+const schema = `cc_shop_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+process.env.DB_NAME = schema;
+process.env.DB_HOST = process.env.DB_HOST || '127.0.0.1';
+process.env.DB_PORT = process.env.DB_PORT || '3306';
+process.env.DB_USER = process.env.DB_USER || 'root';
+process.env.DB_PASSWORD = process.env.DB_PASSWORD === undefined ? '' : process.env.DB_PASSWORD;
 process.env.JWT_SECRET = 'test-secret';
 process.env.NODE_ENV = 'test';
 
@@ -13,21 +15,25 @@ process.env.NODE_ENV = 'test';
 const FIXED_NOW = Date.now();
 Date.now = () => FIXED_NOW;
 
-// 注意：db/seed 必须在设置 DB_PATH 之后再 require
+// 注意：db/seed 必须在设置 DB_NAME 之后再 require
 const db = require('../../src/db');
-require('../../src/seed')();
+const { ensureDatabase, dropDatabase, databaseName } = require('../../src/db-config');
+const { runMigrations } = require('../../src/migrate');
+const seed = require('../../src/seed');
 
-process.on('exit', () => {
-  try {
-    db.close();
-  } catch (e) {
-    // 已关闭时忽略
-  }
-  try {
-    fs.rmSync(dir, { recursive: true, force: true });
-  } catch (e) {
-    // 临时目录清理失败不影响测试结论
-  }
+before(async () => {
+  await ensureDatabase();
+  await runMigrations({ database: databaseName, logger: { log: () => {} } });
+  await seed();
 });
 
-module.exports = { db, dir };
+after(async () => {
+  try {
+    await db.close();
+  } catch (e) {
+    // 连接池已关闭时忽略
+  }
+  await dropDatabase();
+});
+
+module.exports = { db, schema };
