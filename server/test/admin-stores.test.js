@@ -200,6 +200,7 @@ test('门店存在未来预约时不可停用，返回 conflict_dates（S2S3-D3�
   assert.match(blocked.body.message, /未来仍有 12 天预约/);
   assert.match(blocked.body.message, /等 12 天/);
   assert.equal(blocked.body.data.conflict_dates.length, 10, 'conflict_dates 最多 10 个');
+  assert.equal(blocked.body.data.conflict_total, 12, 'conflict_total 为未截断的总天数');
   assert.equal(blocked.body.data.conflict_dates[0], today(), '首项为最近占用日');
 
   // 拦截后门店仍为营业中

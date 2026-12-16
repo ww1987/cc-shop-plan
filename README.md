@@ -45,13 +45,13 @@
 ### 一键部署（Docker Compose）
 
 ```bash
-cp .env.example .env          # 修改 MYSQL_ROOT_PASSWORD / DB_PASSWORD，并用 openssl rand -hex 32 生成 JWT_SECRET
+cp .env.example .env          # 设置 MYSQL_ROOT_PASSWORD / DB_PASSWORD，并生成 JWT_SECRET（留空会被 compose 拒绝）
 docker compose up -d --build  # Nginx(前端 dist + /api 反代) + API + MySQL
 docker compose ps             # 三个容器均应为 healthy
 bash deploy/smoke.sh          # 5 项冒烟：healthz / API / 深链 / 静态资源 / gzip
 ```
 
-访问 `http://localhost:8080`（端口由 `WEB_PORT` 控制）。MySQL 与 API 不映射宿主端口，迁移与种子在 API 启动时自动完成。完整说明（变量清单、升级、备份恢复、回滚、故障排查、AC-DEP 对照）见 [docs/deployment.md](docs/deployment.md)。
+访问 `http://localhost:8080`（端口由 `WEB_PORT` 控制）。MySQL 与 API 不映射宿主端口，API 使用仅授权本库的 `DB_USER` 应用账号，迁移与种子在 API 启动时自动完成。完整说明（变量清单、升级、备份恢复、回滚、故障排查、AC-DEP 对照）见 [docs/deployment.md](docs/deployment.md)。
 
 ### 本地开发（不用容器跑前后端）
 
@@ -88,7 +88,7 @@ npm run dev
 | `npm run db:seed` | 迁移后写入幂等种子数据 |
 | `npm run db:reset -- --yes` | 删库重建 + 迁移 + 种子（破坏性操作，必须显式确认） |
 | `npm run db:migrate:sqlite` | 旧 SQLite 数据迁移 / `--verify` 只读对账（见下节） |
-| `npm test` | API、迁移对账与部署守卫用例（10 个文件、45 个用例），每个测试文件独立 schema |
+| `npm test` | API、迁移对账与部署守卫用例（10 个文件、48 个用例），每个测试文件独立 schema |
 
 #### 测试前置（M-07）
 
@@ -110,12 +110,13 @@ npm test
 | 变量 | 默认值 | 说明 |
 | ---- | ------ | ---- |
 | `PORT` | `3000` | 后端监听端口 |
-| `JWT_SECRET` | `dev-secret` | JWT 密钥。`NODE_ENV=production` 时必须显式配置非默认值，否则进程拒绝启动 |
+| `JWT_SECRET` | `dev-secret` | JWT 密钥。`NODE_ENV=production` 时缺失、为空、`dev-secret` 或示例占位值都拒绝启动（`openssl rand -hex 32` 生成） |
 | `CORS_ORIGIN` | `http://localhost:5173` | 允许的跨域来源，多个用英文逗号分隔 |
 | `DB_HOST` | `127.0.0.1` | MySQL 主机 |
 | `DB_PORT` | `3306` | MySQL 端口 |
 | `DB_USER` | `root` | MySQL 用户 |
 | `DB_PASSWORD` | 空 | MySQL 密码 |
+| `DB_ALLOW_PUBLIC_KEY_RETRIEVAL` | `true` | MySQL 8 `caching_sha2_password` 在无 TLS 内网需获取 RSA 公钥；连外部库建议启用 TLS 或设为 `false` |
 | `DB_NAME` | `cc_shop` | 数据库名；测试会按进程派生独立 schema |
 | `DB_POOL_SIZE` | `10` | 连接池上限；MySQL `max_connections` 建议 ≥ 进程数 × 10 + 5 |
 | `DB_TIMEZONE` | `+00:00` | 驱动与会话共用的时区来源；时间戳仍由 `UTC_TIMESTAMP()` 生成并按 UTC 存储，通常无需修改 |

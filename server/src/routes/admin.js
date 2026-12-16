@@ -369,58 +369,66 @@ router.post('/stores', async (req, res) => {
 });
 
 router.put('/stores/:id', async (req, res) => {
-  const store = await getStoreOr404(req.params.id);
-  const body = req.body || {};
+  const storeId = await db.withTransaction(async (tx) => {
+    // G-04：锁定门店行后再做停用守卫与更新，避免「检查后被并发新增预约」绕过
+    const store = await tx.get('SELECT * FROM stores WHERE id = ? FOR UPDATE', [req.params.id]);
+    if (!store) throw new HttpError(404, '门店不存在');
+    const body = req.body || {};
 
-  const name =
-    body.name === undefined
-      ? store.name
-      : normalizeText(body.name, { field: '门店名称', max: 60, required: true });
-  const address =
-    body.address === undefined ? store.address : normalizeAddress(body.address);
-  const phone =
-    body.phone === undefined ? store.phone : normalizeText(body.phone, { field: '联系电话', max: 30 });
-  const businessHours =
-    body.business_hours === undefined
-      ? store.business_hours
-      : normalizeText(body.business_hours, { field: '营业时间', max: 60 });
-  const description =
-    body.description === undefined
-      ? store.description
-      : normalizeText(body.description, { field: '门店介绍', max: 1000 });
-  const imageUrl =
-    body.image_url === undefined
-      ? store.image_url
-      : normalizeExternalUrl(body.image_url, '门店图片');
-  const status =
-    body.status === undefined
-      ? store.status
-      : normalizeEnum(body.status, STORE_STATUSES, '门店状态');
+    const name =
+      body.name === undefined
+        ? store.name
+        : normalizeText(body.name, { field: '门店名称', max: 60, required: true });
+    const address =
+      body.address === undefined ? store.address : normalizeAddress(body.address);
+    const phone =
+      body.phone === undefined
+        ? store.phone
+        : normalizeText(body.phone, { field: '联系电话', max: 30 });
+    const businessHours =
+      body.business_hours === undefined
+        ? store.business_hours
+        : normalizeText(body.business_hours, { field: '营业时间', max: 60 });
+    const description =
+      body.description === undefined
+        ? store.description
+        : normalizeText(body.description, { field: '门店介绍', max: 1000 });
+    const imageUrl =
+      body.image_url === undefined
+        ? store.image_url
+        : normalizeExternalUrl(body.image_url, '门店图片');
+    const status =
+      body.status === undefined
+        ? store.status
+        : normalizeEnum(body.status, STORE_STATUSES, '门店状态');
 
-  // S2S3-D3：停用门店前拦截未来未结束的预约，返回未来占用日期（≤10）供前端提示
-  if (store.status === 'active' && status !== 'active') {
-    const conflict = await B.listFutureStoreBookingDates(store.id);
-    if (conflict.total > 0) {
-      throw new HttpError(
-        409,
-        `该门店在未来仍有 ${conflict.total} 天预约（${B.formatConflictDates(conflict.dates, conflict.total)}），请先取消或完成相关预约后再停用`,
-        { conflict_dates: conflict.dates }
-      );
+    // S2S3-D3：停用门店前拦截未来未结束的预约，返回未来占用日期（≤10 + 总数）供前端提示
+    if (store.status === 'active' && status !== 'active') {
+      const conflict = await B.listFutureStoreBookingDates(store.id, tx);
+      if (conflict.total > 0) {
+        throw new HttpError(
+          409,
+          `该门店在未来仍有 ${conflict.total} 天预约（${B.formatConflictDates(conflict.dates, conflict.total)}），请先取消或完成相关预约后再停用`,
+          { conflict_dates: conflict.dates, conflict_total: conflict.total }
+        );
+      }
     }
-  }
 
-  try {
-    await db.run(
-      `UPDATE stores
-       SET name = ?, address = ?, phone = ?, business_hours = ?, description = ?, image_url = ?, status = ?
-       WHERE id = ?`,
-      [name, address, phone, businessHours, description, imageUrl, status, store.id]
-    );
-  } catch (e) {
-    if (isUniqueError(e)) throw new HttpError(409, '门店名称已存在');
-    throw e;
-  }
-  res.json({ code: 0, data: await getStoreOr404(store.id) });
+    try {
+      await tx.run(
+        `UPDATE stores
+         SET name = ?, address = ?, phone = ?, business_hours = ?, description = ?, image_url = ?, status = ?
+         WHERE id = ?`,
+        [name, address, phone, businessHours, description, imageUrl, status, store.id]
+      );
+    } catch (e) {
+      if (isUniqueError(e)) throw new HttpError(409, '门店名称已存在');
+      throw e;
+    }
+    return store.id;
+  });
+
+  res.json({ code: 0, data: await getStoreOr404(storeId) });
 });
 
 // 删除门店：存在房型（含笼位/房态）或预约时不允许，避免级联丢数据
@@ -979,7 +987,7 @@ router.put('/boarding/cages/:id', async (req, res) => {
           throw new HttpError(
             409,
             `该笼位在未来仍有 ${conflict.total} 天占用（${B.formatConflictDates(conflict.dates, conflict.total)}），请先换笼后再停用`,
-            { conflict_dates: conflict.dates }
+            { conflict_dates: conflict.dates, conflict_total: conflict.total }
           );
         }
         const sync = await B.syncInventoryForCageDelta(cage.room_type_id, oldCount, -1, tx);
@@ -1028,7 +1036,7 @@ router.delete('/boarding/cages/:id', async (req, res) => {
     throw new HttpError(
       409,
       `该笼位在未来仍有 ${conflict.total} 天占用（${B.formatConflictDates(conflict.dates, conflict.total)}），请先换笼后再删除`,
-      { conflict_dates: conflict.dates }
+      { conflict_dates: conflict.dates, conflict_total: conflict.total }
     );
   }
 

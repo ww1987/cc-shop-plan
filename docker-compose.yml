@@ -17,6 +17,9 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先在 .env 中配置 MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-cc_shop}
+      # 应用账号仅授权本库（mysql 官方镜像的 MYSQL_USER 不能是 root）
+      MYSQL_USER: ${DB_USER:-cc_shop}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?请先在 .env 中配置 DB_PASSWORD（应用账号密码）}
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -39,9 +42,9 @@ services:
       DB_HOST: mysql
       DB_PORT: "3306"
       DB_NAME: ${MYSQL_DATABASE:-cc_shop}
-      DB_USER: ${DB_USER:-root}
-      DB_PASSWORD: ${DB_PASSWORD:?请先在 .env 中配置 DB_PASSWORD（与 MYSQL_ROOT_PASSWORD 一致）}
-      JWT_SECRET: ${JWT_SECRET:-}
+      DB_USER: ${DB_USER:-cc_shop}
+      DB_PASSWORD: ${DB_PASSWORD:?请先在 .env 中配置 DB_PASSWORD（应用账号密码）}
+      JWT_SECRET: ${JWT_SECRET:?请先在 .env 中配置 JWT_SECRET（openssl rand -hex 32）}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
       TZ: Asia/Shanghai
       MIGRATE_RETRIES: "30"
@@ -69,12 +72,13 @@ services:
       dockerfile: client/Dockerfile
     restart: unless-stopped
     ports:
-      - "${WEB_PORT:-8080}:80"
+      # 容器内为非 root 的 nginx-unprivileged，监听 8080
+      - "${WEB_PORT:-8080}:8080"
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1/healthz || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:8080/healthz || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 6
