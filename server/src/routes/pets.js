@@ -2,7 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { authRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
-const { UNFINISHED_STATUSES } = require('../services/boarding');
+const { UNFINISHED_STATUSES, shanghaiToday } = require('../services/boarding');
 
 const router = express.Router();
 router.use(authRequired);
@@ -31,9 +31,8 @@ function normalizeDate(value, field) {
 }
 
 function todayString() {
-  const now = new Date();
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  // 与寄养业务统一按 Asia/Shanghai 自然日，避免服务器 UTC 部署时生日边界差一天
+  return shanghaiToday();
 }
 
 function normalizeName(value) {

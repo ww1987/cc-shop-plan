@@ -55,6 +55,8 @@ router.get('/:id', (req, res) => {
     code: 0,
     data: {
       ...serializeRoomType(rest),
+      // 顶层再给一份门店名，前端返回门店链接可直接展示（G-07）
+      store_name: storeName,
       store: {
         id: rest.store_id,
         name: storeName,

@@ -234,25 +234,80 @@ function cageHasOverlap(cageId, checkInDate, checkOutDate, excludeBookingId = nu
 
 // 注：入住必须显式指定笼位（AC-B-19），前端通过选笼接口获取空闲笼位
 
+// 写入逐晚占用：UNIQUE(cage_id, stay_date) 冲突即视为该笼位已被占用（BR-11 数据库兜底）
+function insertCageOccupancy(assignmentId, bookingId, cageId, fromDate, toDate) {
+  const insert = db.prepare(
+    `INSERT INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id)
+     VALUES (?, ?, ?, ?)`
+  );
+  for (const date of enumerateStayDates(fromDate, toDate)) {
+    try {
+      insert.run(cageId, date, bookingId, assignmentId);
+    } catch (e) {
+      if (e.code === 'SQLITE_CONSTRAINT_UNIQUE' || e.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
+        throw new HttpError(409, `该笼位在 ${date} 已被占用，请更换笼位或调整日期`);
+      }
+      throw e;
+    }
+  }
+}
+
 function insertCageAssignment(booking, cage) {
-  db.prepare(
-    `INSERT INTO boarding_cage_assignments
-       (booking_id, cage_id, room_type_id, check_in_date, check_out_date, status)
-     VALUES (?, ?, ?, ?, ?, 'active')`
-  ).run(booking.id, cage.id, booking.room_type_id, booking.check_in_date, booking.check_out_date);
+  const assignmentId = db
+    .prepare(
+      `INSERT INTO boarding_cage_assignments
+         (booking_id, cage_id, room_type_id, check_in_date, check_out_date, status)
+       VALUES (?, ?, ?, ?, ?, 'active')`
+    )
+    .run(booking.id, cage.id, booking.room_type_id, booking.check_in_date, booking.check_out_date)
+    .lastInsertRowid;
+  insertCageOccupancy(assignmentId, booking.id, cage.id, booking.check_in_date, booking.check_out_date);
   db.prepare(
     `UPDATE boarding_bookings SET cage_id = ?, cage_code = ?, updated_at = datetime('now') WHERE id = ?`
   ).run(cage.id, cage.code, booking.id);
 }
 
+/**
+ * 超期离店：把当前 active 占用的区间延长到实际离店日。
+ * 新增日期逐晚写入占用，若与其它预约冲突则由唯一约束抛 409（AC-B-23/24），
+ * 冲突时不改变预约状态，由调用方事务整体回滚。
+ */
+function extendCageAssignment(bookingId, newCheckOutDate) {
+  const assignment = db
+    .prepare(
+      `SELECT * FROM boarding_cage_assignments
+       WHERE booking_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`
+    )
+    .get(bookingId);
+  if (!assignment) {
+    throw new HttpError(409, '该预约没有在住笼位占用，无法登记超期离店，请先换笼');
+  }
+  if (newCheckOutDate <= assignment.check_out_date) return assignment;
+  insertCageOccupancy(
+    assignment.id,
+    bookingId,
+    assignment.cage_id,
+    assignment.check_out_date,
+    newCheckOutDate
+  );
+  db.prepare('UPDATE boarding_cage_assignments SET check_out_date = ? WHERE id = ?').run(
+    newCheckOutDate,
+    assignment.id
+  );
+  return { ...assignment, check_out_date: newCheckOutDate };
+}
+
 function releaseCageAssignments(bookingId, reason) {
-  return db
+  const changed = db
     .prepare(
       `UPDATE boarding_cage_assignments
        SET status = 'released', released_at = datetime('now'), released_reason = ?
        WHERE booking_id = ? AND status = 'active'`
     )
     .run(reason, bookingId).changes;
+  // 释放后删除逐晚占用，历史区间仍由 assignments 保留可追溯
+  db.prepare('DELETE FROM boarding_cage_occupancy WHERE booking_id = ?').run(bookingId);
+  return changed;
 }
 
 /**
@@ -385,6 +440,7 @@ module.exports = {
   activeCageCount,
   cageHasOverlap,
   insertCageAssignment,
+  extendCageAssignment,
   releaseCageAssignments,
   syncInventoryForCageDelta,
   overdueNightlyPriceCents,

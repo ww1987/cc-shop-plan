@@ -209,6 +209,16 @@ CREATE TABLE IF NOT EXISTS boarding_cage_assignments (
   released_reason TEXT
 );
 
+-- 笼位逐晚占用：UNIQUE(cage_id, stay_date) 作为「同一笼位同一晚只能一人」的数据库兜底（BR-11/AC-B-18）
+CREATE TABLE IF NOT EXISTS boarding_cage_occupancy (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  cage_id INTEGER NOT NULL REFERENCES boarding_cages(id) ON DELETE CASCADE,
+  stay_date TEXT NOT NULL,
+  booking_id INTEGER NOT NULL REFERENCES boarding_bookings(id) ON DELETE CASCADE,
+  assignment_id INTEGER NOT NULL REFERENCES boarding_cage_assignments(id) ON DELETE CASCADE,
+  UNIQUE(cage_id, stay_date)
+);
+
 CREATE TABLE IF NOT EXISTS after_sales (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   after_sale_no TEXT NOT NULL UNIQUE,
@@ -278,8 +288,9 @@ const orderColumns = new Set(
 );
 if (!orderColumns.has('completed_at')) {
   db.exec('ALTER TABLE orders ADD COLUMN completed_at TEXT');
-  db.exec("UPDATE orders SET completed_at = created_at WHERE status = 'completed'");
 }
+// 每次启动兜底回填：已完成但缺少完成时间的订单按创建时间计，避免售后 7 天时限失效（AC-AS-01）
+db.exec("UPDATE orders SET completed_at = created_at WHERE status = 'completed' AND completed_at IS NULL");
 
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_pets_user_id ON pets(user_id);
@@ -293,10 +304,38 @@ CREATE INDEX IF NOT EXISTS idx_boarding_bookings_store ON boarding_bookings(stor
 CREATE INDEX IF NOT EXISTS idx_boarding_cages_room_type ON boarding_cages(room_type_id, status);
 CREATE INDEX IF NOT EXISTS idx_cage_assignments_cage ON boarding_cage_assignments(cage_id, status, check_in_date);
 CREATE INDEX IF NOT EXISTS idx_cage_assignments_booking ON boarding_cage_assignments(booking_id, status);
+CREATE INDEX IF NOT EXISTS idx_cage_occupancy_booking ON boarding_cage_occupancy(booking_id);
+CREATE INDEX IF NOT EXISTS idx_cage_occupancy_date ON boarding_cage_occupancy(stay_date);
 CREATE INDEX IF NOT EXISTS idx_after_sales_user ON after_sales(user_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_after_sales_status ON after_sales(status, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_after_sales_active_item ON after_sales(order_item_id)
   WHERE status IN ('applied', 'approved', 'refunded');
 `);
+
+// 旧库一次性回填：为已存在的 active 笼位占用补齐逐晚行，保证唯一约束真正生效
+const occupancyCount = db.prepare('SELECT COUNT(*) AS n FROM boarding_cage_occupancy').get().n;
+if (occupancyCount === 0) {
+  const activeAssignments = db
+    .prepare(
+      `SELECT id, booking_id, cage_id, check_in_date, check_out_date
+       FROM boarding_cage_assignments WHERE status = 'active'`
+    )
+    .all();
+  const insertOccupancy = db.prepare(
+    `INSERT OR IGNORE INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id)
+     VALUES (?, ?, ?, ?)`
+  );
+  const backfill = db.transaction(() => {
+    for (const assignment of activeAssignments) {
+      let date = assignment.check_in_date;
+      while (date < assignment.check_out_date) {
+        insertOccupancy.run(assignment.cage_id, date, assignment.booking_id, assignment.id);
+        const [year, month, day] = date.split('-').map(Number);
+        date = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+      }
+    }
+  });
+  backfill();
+}
 
 module.exports = db;

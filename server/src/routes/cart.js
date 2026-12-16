@@ -52,11 +52,21 @@ router.post('/', (req, res) => {
     .get(req.user.id, productId);
 
   if (existing) {
-    const info = db
-      .prepare('UPDATE cart_items SET quantity = quantity + ? WHERE id = ? AND quantity + ? <= ?')
-      .run(quantity, existing.id, quantity, product.stock);
-    if (!info.changes) {
+    const target = existing.quantity + quantity;
+    // 合并后仍受单项数量上限约束（G-06）
+    if (target > MAX_QUANTITY) {
+      return res.status(400).json({ code: 400, message: `单个商品数量不能超过 ${MAX_QUANTITY} 件` });
+    }
+    if (target > product.stock) {
       return res.status(400).json({ code: 400, message: `库存不足，仅剩 ${product.stock} 件` });
+    }
+    const info = db
+      .prepare(
+        'UPDATE cart_items SET quantity = quantity + ? WHERE id = ? AND quantity + ? <= ? AND quantity + ? <= ?'
+      )
+      .run(quantity, existing.id, quantity, product.stock, quantity, MAX_QUANTITY);
+    if (!info.changes) {
+      return res.status(409).json({ code: 409, message: '购物车已变更，请刷新后重试' });
     }
   } else {
     if (quantity > product.stock) {

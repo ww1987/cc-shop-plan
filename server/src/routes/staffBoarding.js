@@ -91,13 +91,19 @@ router.get('/cages', (req, res) => {
     throw new HttpError(404, '房型不存在');
   }
 
+  // 换笼场景排除当前预约自身的占用，避免把「自己住的笼位」判为冲突
+  const excludeBookingId =
+    req.query.excludeBookingId === undefined || req.query.excludeBookingId === ''
+      ? null
+      : normalizeId(req.query.excludeBookingId, '排除预约 ID');
+
   const list = db
     .prepare(
       `SELECT id, code, name, status FROM boarding_cages
        WHERE room_type_id = ? AND status = 'active' ORDER BY code, id`
     )
     .all(roomType.id)
-    .filter((cage) => !B.cageHasOverlap(cage.id, checkIn, checkOut));
+    .filter((cage) => !B.cageHasOverlap(cage.id, checkIn, checkOut, excludeBookingId));
 
   res.json({
     code: 0,
@@ -233,6 +239,10 @@ router.post('/bookings/:id/check-in', (req, res) => {
     const booking = loadBooking(req);
     if (booking.status === 'pending_payment') throw new HttpError(400, '请先完成定金支付');
     if (booking.status !== 'confirmed') throw new HttpError(400, '当前预约状态不可入住');
+    // 日期守卫：允许同日提前入住，不允许提前数天占用笼位（Q-B-10）
+    if (B.shanghaiToday() < booking.check_in_date) {
+      throw new HttpError(400, `未到入住日（${booking.check_in_date}），不能办理入住`);
+    }
 
     // 入住前再次校验疫苗，避免预约后档案被改为过期
     const pet = booking.pet_id
@@ -317,6 +327,10 @@ router.post('/bookings/:id/check-out', (req, res) => {
     }
 
     const settlement = B.computeSettlement(booking, actualDate);
+    // AC-B-23/24：超期离店先延长笼位占用并校验后续日期冲突，冲突则 409 且不改变状态
+    if (settlement.overdue_nights > 0) {
+      B.extendCageAssignment(booking.id, actualDate);
+    }
     updateStatus(
       booking.id,
       'checked_in',
@@ -392,6 +406,10 @@ router.post('/bookings/:id/no-show', (req, res) => {
   const run = db.transaction(() => {
     const booking = loadBooking(req);
     if (booking.status !== 'confirmed') throw new HttpError(400, '当前预约状态不可标记未到店');
+    // 日期守卫：未到入住日不得提前标记未到店
+    if (B.shanghaiToday() < booking.check_in_date) {
+      throw new HttpError(400, `未到入住日（${booking.check_in_date}），不可标记未到店`);
+    }
     updateStatus(
       booking.id,
       'confirmed',

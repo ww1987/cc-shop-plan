@@ -40,7 +40,10 @@ function normalizePrice(value, { required = false } = {}) {
 }
 
 function normalizeStock(value, { required = false } = {}) {
-  if ((value === undefined || value === null || value === '') && !required) return undefined;
+  if (value === undefined || value === null || value === '') {
+    if (required) throw new HttpError(400, '库存不能为空');
+    return undefined;
+  }
   const stock = Number(value);
   if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) {
     throw new HttpError(400, '库存必须是 0 到 1000000 之间的整数');
@@ -123,7 +126,10 @@ router.post('/products', (req, res) => {
   const body = req.body || {};
   const name = normalizeText(body.name ?? '', { field: '商品名称', max: 120, required: true });
   const price = normalizePrice(body.price, { required: true });
-  const stock = body.stock === undefined ? 0 : normalizeStock(body.stock);
+  const stock =
+    body.stock === undefined || body.stock === null || body.stock === ''
+      ? 0
+      : normalizeStock(body.stock);
   const description = body.description === undefined ? '' : normalizeText(body.description, { field: '商品描述', max: 2000 });
   const imageUrl = body.image_url === undefined ? '' : normalizeText(body.image_url, { field: '图片地址', max: 500 });
   const categoryId = normalizeCategoryId(body.category_id);
@@ -155,7 +161,13 @@ router.put('/products/:id', (req, res) => {
       ? product.name
       : normalizeText(body.name, { field: '商品名称', max: 120, required: true });
   const price = normalizePrice(body.price) ?? product.price;
-  const stock = normalizeStock(body.stock) ?? product.stock;
+  // 库存只在显式提交时更新，并用乐观锁条件，避免把下单扣减掉的库存整体回写（AC-O-01）
+  const stock = body.stock === undefined ? undefined : normalizeStock(body.stock, { required: true });
+  // 可选 expectedStock：调用方带上自己看到的库存版本时，可精确识别「编辑期间已被下单」
+  const expectedStock =
+    stock === undefined || body.expectedStock === undefined || body.expectedStock === null
+      ? null
+      : normalizeStock(body.expectedStock, { required: true });
   const description =
     body.description === undefined
       ? product.description
@@ -179,25 +191,36 @@ router.put('/products/:id', (req, res) => {
   const status =
     body.status === undefined ? product.status : normalizeEnum(body.status, SELLABLE_STATUSES, '商品状态');
 
-  db.prepare(
-    `UPDATE products
-     SET name = ?, description = ?, price = ?, stock = ?, image_url = ?, category_id = ?,
-         species = ?, stage = ?, brand = ?, shelf_life_days = ?, status = ?
-     WHERE id = ?`
-  ).run(
-    name,
-    description,
-    price,
-    stock,
-    imageUrl,
-    categoryId,
-    species,
-    stage,
-    brand,
-    shelfLifeDays,
-    status,
-    product.id
-  );
+  const updateProduct = db.transaction(() => {
+    db.prepare(
+      `UPDATE products
+       SET name = ?, description = ?, price = ?, image_url = ?, category_id = ?,
+           species = ?, stage = ?, brand = ?, shelf_life_days = ?, status = ?
+       WHERE id = ?`
+    ).run(
+      name,
+      description,
+      price,
+      imageUrl,
+      categoryId,
+      species,
+      stage,
+      brand,
+      shelfLifeDays,
+      status,
+      product.id
+    );
+
+    // 库存乐观锁：仅当库存仍是提交方看到的版本（未传则用请求内读到的值）才写入
+    if (stock !== undefined) {
+      const baseline = expectedStock === null ? product.stock : expectedStock;
+      const info = db
+        .prepare('UPDATE products SET stock = ? WHERE id = ? AND stock = ?')
+        .run(stock, product.id, baseline);
+      if (!info.changes) throw new HttpError(409, '库存已被其他操作变更，请刷新后重试');
+    }
+  });
+  updateProduct();
   res.json({ code: 0, data: getProduct(product.id) });
 });
 
@@ -265,6 +288,133 @@ router.delete('/categories/:id', (req, res) => {
   res.json({ code: 0, data: true });
 });
 
+// ---------- 门店管理（A-02：基础信息与启停用） ----------
+const STORE_STATUSES = ['active', 'inactive'];
+
+function getStoreOr404(id) {
+  const store = db.prepare('SELECT * FROM stores WHERE id = ?').get(id);
+  if (!store) throw new HttpError(404, '门店不存在');
+  return store;
+}
+
+router.get('/stores', (req, res) => {
+  const list = db
+    .prepare(
+      `SELECT s.*,
+         (SELECT COUNT(*) FROM boarding_room_types rt WHERE rt.store_id = s.id) AS room_type_count,
+         (SELECT COUNT(*) FROM boarding_room_types rt
+           WHERE rt.store_id = s.id AND rt.status = 'active') AS active_room_type_count,
+         (SELECT COUNT(*) FROM users u WHERE u.role = 'staff' AND u.store_id = s.id) AS staff_count
+       FROM stores s ORDER BY s.id`
+    )
+    .all();
+  res.json({ code: 0, data: list });
+});
+
+router.post('/stores', (req, res) => {
+  const body = req.body || {};
+  const name = normalizeText(body.name ?? '', { field: '门店名称', max: 60, required: true });
+  const address =
+    body.address === undefined ? '' : normalizeText(body.address, { field: '门店地址', max: 200 });
+  const phone = body.phone === undefined ? '' : normalizeText(body.phone, { field: '联系电话', max: 30 });
+  const businessHours =
+    body.business_hours === undefined
+      ? ''
+      : normalizeText(body.business_hours, { field: '营业时间', max: 60 });
+  const description =
+    body.description === undefined
+      ? ''
+      : normalizeText(body.description, { field: '门店介绍', max: 1000 });
+  const imageUrl =
+    body.image_url === undefined ? '' : normalizeText(body.image_url, { field: '门店图片', max: 500 });
+  const status =
+    body.status === undefined ? 'active' : normalizeEnum(body.status, STORE_STATUSES, '门店状态');
+
+  try {
+    const info = db
+      .prepare(
+        `INSERT INTO stores (name, address, phone, business_hours, description, image_url, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(name, address, phone, businessHours, description, imageUrl, status);
+    res.json({ code: 0, data: getStoreOr404(info.lastInsertRowid) });
+  } catch (e) {
+    if (isUniqueError(e)) throw new HttpError(409, '门店名称已存在');
+    throw e;
+  }
+});
+
+router.put('/stores/:id', (req, res) => {
+  const store = getStoreOr404(req.params.id);
+  const body = req.body || {};
+
+  const name =
+    body.name === undefined
+      ? store.name
+      : normalizeText(body.name, { field: '门店名称', max: 60, required: true });
+  const address =
+    body.address === undefined
+      ? store.address
+      : normalizeText(body.address, { field: '门店地址', max: 200 });
+  const phone =
+    body.phone === undefined ? store.phone : normalizeText(body.phone, { field: '联系电话', max: 30 });
+  const businessHours =
+    body.business_hours === undefined
+      ? store.business_hours
+      : normalizeText(body.business_hours, { field: '营业时间', max: 60 });
+  const description =
+    body.description === undefined
+      ? store.description
+      : normalizeText(body.description, { field: '门店介绍', max: 1000 });
+  const imageUrl =
+    body.image_url === undefined
+      ? store.image_url
+      : normalizeText(body.image_url, { field: '门店图片', max: 500 });
+  const status =
+    body.status === undefined
+      ? store.status
+      : normalizeEnum(body.status, STORE_STATUSES, '门店状态');
+
+  try {
+    db.prepare(
+      `UPDATE stores
+       SET name = ?, address = ?, phone = ?, business_hours = ?, description = ?, image_url = ?, status = ?
+       WHERE id = ?`
+    ).run(name, address, phone, businessHours, description, imageUrl, status, store.id);
+  } catch (e) {
+    if (isUniqueError(e)) throw new HttpError(409, '门店名称已存在');
+    throw e;
+  }
+  res.json({ code: 0, data: getStoreOr404(store.id) });
+});
+
+// 删除门店：存在房型（含笼位/房态）或预约时不允许，避免级联丢数据
+router.delete('/stores/:id', (req, res) => {
+  const store = getStoreOr404(req.params.id);
+
+  const roomTypeCount = db
+    .prepare('SELECT COUNT(*) AS n FROM boarding_room_types WHERE store_id = ?')
+    .get(store.id).n;
+  if (roomTypeCount > 0) {
+    throw new HttpError(400, `该门店仍有 ${roomTypeCount} 个房型，请先停用或删除房型后再删除门店`);
+  }
+  const bookingCount = db
+    .prepare('SELECT COUNT(*) AS n FROM boarding_bookings WHERE store_id = ?')
+    .get(store.id).n;
+  if (bookingCount > 0) {
+    throw new HttpError(400, `该门店存在 ${bookingCount} 条寄养预约，无法删除，请改为停用`);
+  }
+  const staffCount = db
+    .prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'staff' AND store_id = ?")
+    .get(store.id).n;
+  if (staffCount > 0) {
+    throw new HttpError(400, '该门店仍有店员账号归属，无法删除，请先调整店员门店');
+  }
+
+  db.prepare('DELETE FROM stores WHERE id = ?').run(store.id);
+  res.json({ code: 0, data: { id: store.id, deleted: true } });
+});
+
 // ---------- 订单管理 ----------
 router.get('/orders', (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -313,6 +463,10 @@ function normalizeId(value, field) {
 }
 
 function normalizeTotalCount(value) {
+  // 区分「未传」与「0」：缺参不能把区间房态误关闭（G-11）
+  if (value === undefined || value === null || value === '') {
+    throw new HttpError(400, '可售总数不能为空');
+  }
   const count = Number(value);
   if (!Number.isInteger(count) || count < 0 || count > 999) {
     throw new HttpError(400, '可售总数必须是 0 到 999 之间的整数');
@@ -402,6 +556,9 @@ router.get('/boarding/inventory', (req, res) => {
         store_id: roomType.store_id,
         store_name: roomType.store_name,
         name: roomType.name,
+        // 后台价格日历需要知道可售总数上限（A-03/B-03）
+        cage_count: B.activeCageCount(roomType.id),
+        max_total_count: B.activeCageCount(roomType.id),
       },
       from,
       to,

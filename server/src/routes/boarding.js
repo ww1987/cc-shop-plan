@@ -345,7 +345,13 @@ router.post('/bookings/:id/pay', (req, res) => {
     const booking = B.getBooking(req.params.id, req.user.id);
     if (!booking) throw new HttpError(404, '预约不存在');
     if (booking.status === 'confirmed') throw new HttpError(400, '定金已支付，请勿重复支付');
-    if (booking.status === 'cancelled') throw new HttpError(400, '预约已取消，无法支付');
+    if (booking.status === 'cancelled') {
+      // AC-B-07：区分「支付超时被系统取消」与「用户主动取消」
+      if (booking.cancel_reason === '支付超时自动取消') {
+        throw new HttpError(400, '支付已超时，预约已取消');
+      }
+      throw new HttpError(400, '预约已取消，无法支付');
+    }
     if (booking.status !== 'pending_payment') {
       throw new HttpError(400, '当前预约状态不可支付');
     }
