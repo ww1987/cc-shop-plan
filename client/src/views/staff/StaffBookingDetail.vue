@@ -24,6 +24,7 @@ import {
   todayISO,
   weekdayLabel,
 } from '../../utils/boarding';
+import { formatDateTime } from '../../utils/datetime';
 import { petSpeciesLabel } from '../../utils/pet';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
@@ -130,11 +131,29 @@ async function openCheckIn() {
   checkInForm.belongings = '';
   checkInVisible.value = true;
   await loadCages();
+  // 后端要求显式 cageId：默认选中第一个空闲笼位，仍可手动改选
+  checkInForm.cageId = firstAvailableCage()?.id || '';
+}
+
+function firstAvailableCage() {
+  return cageOptions.value.find((cage) => cage.available);
 }
 
 async function submitCheckIn() {
   const payload = {};
-  if (checkInForm.cageId) payload.cageId = checkInForm.cageId;
+  // 自动分配 = 先查空闲笼位，取第一个再提交具体 cageId
+  let cageId = checkInForm.cageId;
+  if (!cageId) {
+    if (!cageOptions.value.length) await loadCages();
+    const free = firstAvailableCage();
+    if (!free) {
+      ElMessage.warning('当前房型没有空闲笼位，请先检查笼位状态');
+      return;
+    }
+    cageId = free.id;
+    checkInForm.cageId = cageId;
+  }
+  payload.cageId = cageId;
   if (checkInForm.weightKg !== null && checkInForm.weightKg !== '') {
     payload.weightKg = Number(checkInForm.weightKg);
   }
@@ -303,7 +322,7 @@ onMounted(fetchBooking);
           </div>
           <p class="page-sub">
             预约号 <span class="mono">{{ booking.booking_no }}</span> · 用户 {{ booking.username }} ·
-            创建于 {{ booking.created_at }}
+            创建于 {{ formatDateTime(booking.created_at) }}
           </p>
         </div>
         <div class="head-actions">
@@ -322,7 +341,7 @@ onMounted(fetchBooking);
           拒单原因：{{ booking.reject_reason || '—' }} · 退款 {{ formatMoney(booking.refund_cents || 0) }}
         </p>
         <p v-else-if="booking.status === 'no_show'">
-          标记时间 {{ booking.no_show_at || '—' }}
+          标记时间 {{ formatDateTime(booking.no_show_at) }}
           <template v-if="booking.no_show_reason"> · 原因：{{ booking.no_show_reason }}</template>
           · 定金不退、房态不返还
         </p>
@@ -377,7 +396,7 @@ onMounted(fetchBooking);
               </div>
               <div>
                 <dt>门店接单</dt>
-                <dd>{{ booking.store_confirmed_at || '未接单' }}</dd>
+                <dd>{{ formatDateTime(booking.store_confirmed_at, { fallback: '未接单' }) }}</dd>
               </div>
               <div class="span-3">
                 <dt>用户备注</dt>
@@ -391,7 +410,7 @@ onMounted(fetchBooking);
             <dl v-if="booking.checkin_at" class="info-grid">
               <div>
                 <dt>实际入住时间</dt>
-                <dd>{{ booking.checkin_at }}</dd>
+                <dd>{{ formatDateTime(booking.checkin_at) }}</dd>
               </div>
               <div>
                 <dt>入住房型 / 笼位</dt>
@@ -424,7 +443,7 @@ onMounted(fetchBooking);
               </div>
               <div>
                 <dt>离店登记时间</dt>
-                <dd>{{ booking.checkout_at || '—' }}</dd>
+                <dd>{{ formatDateTime(booking.checkout_at) }}</dd>
               </div>
               <div>
                 <dt>超期晚数</dt>
@@ -446,7 +465,7 @@ onMounted(fetchBooking);
               </div>
               <div>
                 <dt>结清时间</dt>
-                <dd>{{ booking.settled_at || '未结清' }}</dd>
+                <dd>{{ formatDateTime(booking.settled_at, { fallback: '未结清' }) }}</dd>
               </div>
               <div>
                 <dt>结算状态</dt>
@@ -467,7 +486,9 @@ onMounted(fetchBooking);
                 <span class="history-state" :class="{ 'is-active': row.status === 'active' }">
                   {{ row.status === 'active' ? '占用中' : releaseLabel[row.released_reason] || '已释放' }}
                 </span>
-                <span class="history-time">{{ row.released_at || row.assigned_at }}</span>
+                <span class="history-time">
+                  {{ formatDateTime(row.released_at || row.assigned_at) }}
+                </span>
                 <span v-if="row.note" class="history-note">换笼原因：{{ row.note }}</span>
               </li>
             </ul>
@@ -482,7 +503,7 @@ onMounted(fetchBooking);
             <p class="action-hint">
               支付窗口 30 分钟，超时后可在后台「寄养预约」一键取消。支付前不可办理入住。
             </p>
-            <p class="deadline">截止 {{ booking.pay_deadline_at || '—' }}</p>
+            <p class="deadline">截止 {{ formatDateTime(booking.pay_deadline_at) }}（本地时间）</p>
             <el-button class="block-btn" type="danger" plain @click="openReject">拒单并退款</el-button>
           </template>
 
@@ -563,11 +584,10 @@ onMounted(fetchBooking);
           <el-select
             v-model="checkInForm.cageId"
             :loading="cagesLoading"
-            placeholder="自动分配编号最小的空闲笼位"
+            placeholder="默认选择编号最小的空闲笼位"
             clearable
             style="width: 100%"
           >
-            <el-option label="自动分配（推荐）" value="" />
             <el-option
               v-for="cage in cageOptions"
               :key="cage.id"
@@ -577,7 +597,7 @@ onMounted(fetchBooking);
             />
           </el-select>
           <p class="field-hint">
-            仅列出本房型在 [{{ booking?.check_in_date }}, {{ booking?.check_out_date }}) 空闲的笼位；已占用不可选。
+            仅列出本房型在 [{{ booking?.check_in_date }}, {{ booking?.check_out_date }}) 空闲的笼位；提交时必须指定具体笼位，未选择时自动取第一个空闲笼位。
           </p>
         </el-form-item>
         <div class="form-grid">

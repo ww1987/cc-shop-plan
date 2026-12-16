@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { cancelAfterSale, listAfterSales } from '../api/afterSales';
 import { AFTER_SALE_FILTERS, afterSaleStatusMap, formatCents } from '../utils/afterSale';
+import { formatDateTime } from '../utils/datetime';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -140,7 +141,7 @@ onMounted(fetchRecords);
         <header class="card-head">
           <div class="head-left">
             <span class="as-no">{{ record.after_sale_no }}</span>
-            <span class="created">申请于 {{ record.applied_at }}</span>
+            <span class="created">申请于 {{ formatDateTime(record.applied_at) }}</span>
           </div>
           <StatusTag :status="record.status" :map="afterSaleStatusMap" />
         </header>

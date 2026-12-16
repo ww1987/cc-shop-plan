@@ -29,7 +29,11 @@ const query = reactive({
 });
 
 const showHero = computed(() => !query.search && !query.category);
-const totalAll = computed(() => categories.value.reduce((sum, c) => sum + (c.product_count || 0), 0));
+// 目录总数以商品列表接口为准，避免与分类 product_count 汇总口径不一致
+const catalogTotal = ref(0);
+const totalAll = computed(() =>
+  catalogTotal.value || categories.value.reduce((sum, c) => sum + (c.product_count || 0), 0)
+);
 const featured = computed(() => products.value.slice(0, 4));
 const activeCategoryName = computed(
   () => categories.value.find((c) => c.slug === query.category)?.name || '全部用品'
@@ -53,6 +57,16 @@ async function fetchProducts() {
 
 async function fetchCategories() {
   categories.value = await listCategories();
+}
+
+// 「全部」口径：与目录列表同一接口的总数（分类 product_count 可能漏算无分类商品）
+async function fetchCatalogTotal() {
+  try {
+    const data = await listProducts({ page: 1, pageSize: 1 });
+    catalogTotal.value = Number(data.total || 0);
+  } catch (e) {
+    catalogTotal.value = 0;
+  }
 }
 
 function productMeta(product) {
@@ -101,6 +115,7 @@ async function addToCart(product) {
 
 onMounted(() => {
   fetchCategories();
+  fetchCatalogTotal();
   fetchProducts();
 });
 </script>

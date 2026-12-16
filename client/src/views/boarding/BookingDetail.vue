@@ -12,6 +12,7 @@ import {
   weekdayLabel,
 } from '../../utils/boarding';
 import { petSpeciesLabel } from '../../utils/pet';
+import { formatDateTime, parseUtc } from '../../utils/datetime';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -34,12 +35,7 @@ const isTerminal = computed(() =>
 const canPay = computed(() => booking.value?.status === 'pending_payment');
 const canCancel = computed(() => ['pending_payment', 'confirmed'].includes(booking.value?.status));
 
-const deadline = computed(() => {
-  const raw = booking.value?.pay_deadline_at;
-  if (!raw) return null;
-  const date = new Date(String(raw).replace(' ', 'T'));
-  return Number.isNaN(date.getTime()) ? null : date;
-});
+const deadline = computed(() => parseUtc(booking.value?.pay_deadline_at));
 
 const payExpired = computed(() => Boolean(deadline.value) && deadline.value.getTime() <= now.value);
 
@@ -190,7 +186,8 @@ onBeforeUnmount(() => clearInterval(timer));
             <StatusTag :status="booking.status" :map="boardingStatusMap" />
           </div>
           <p class="page-sub">
-            预约号 <span class="mono">{{ booking.booking_no }}</span> · 创建于 {{ booking.created_at }}
+            预约号 <span class="mono">{{ booking.booking_no }}</span> · 创建于
+            {{ formatDateTime(booking.created_at) }}
           </p>
         </div>
         <div class="head-actions">
@@ -205,7 +202,7 @@ onBeforeUnmount(() => clearInterval(timer));
         <div>
           <strong>{{ boardingStatusMap[booking.status]?.label }}</strong>
           <p v-if="booking.status === 'cancelled'">
-            取消时间 {{ booking.cancelled_at || '—' }}
+            取消时间 {{ formatDateTime(booking.cancelled_at) }}
             <template v-if="booking.cancel_reason"> · 原因：{{ booking.cancel_reason }}</template>
             <template v-if="refundText"> · {{ refundText }}</template>
           </p>
@@ -247,7 +244,7 @@ onBeforeUnmount(() => clearInterval(timer));
               </div>
               <div>
                 <dt>门店接单</dt>
-                <dd>{{ booking.store_confirmed_at || '待门店接单' }}</dd>
+                <dd>{{ formatDateTime(booking.store_confirmed_at, { fallback: '待门店接单' }) }}</dd>
               </div>
             </dl>
           </section>
@@ -261,7 +258,7 @@ onBeforeUnmount(() => clearInterval(timer));
               </div>
               <div>
                 <dt>实际入住时间</dt>
-                <dd>{{ booking.checkin_at }}</dd>
+                <dd>{{ formatDateTime(booking.checkin_at) }}</dd>
               </div>
               <div>
                 <dt>入住体重</dt>
@@ -313,7 +310,7 @@ onBeforeUnmount(() => clearInterval(timer));
               </div>
               <div>
                 <dt>结清时间</dt>
-                <dd>{{ booking.settled_at || '未结清' }}</dd>
+                <dd>{{ formatDateTime(booking.settled_at, { fallback: '未结清' }) }}</dd>
               </div>
             </dl>
             <p class="report-hint" :class="{ 'is-due': balanceDue > 0 }">
@@ -391,6 +388,9 @@ onBeforeUnmount(() => clearInterval(timer));
           <template v-if="canPay">
             <p class="action-title">等待支付定金</p>
             <p class="countdown" :class="{ expired: remainingText.includes('结束') }">{{ remainingText }}</p>
+            <p v-if="deadline" class="action-hint">
+              支付截止 {{ formatDateTime(booking.pay_deadline_at) }}（本地时间）
+            </p>
             <p class="action-hint">
               定金 {{ formatMoney(booking.deposit_cents) }}，支付成功后预约转为已确认；超时未支付会自动取消并释放房态。
             </p>
