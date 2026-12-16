@@ -107,14 +107,17 @@ const checkInForm = reactive({ cageId: '', weightKg: null, healthNotes: '', belo
 const cageOptions = ref([]);
 const cagesLoading = ref(false);
 
-// 后端接口不接受 excludeBookingId：换笼时本单当前笼位由前端过滤
-async function loadCages() {
+// 笼位接口口径（后端已明确）：
+// - 入住选笼不传 excludeBookingId（本单尚未占用笼位）；
+// - 换笼显式传本单 bookingId，让后端排除/释放当前笼位，避免选到自己。
+async function loadCages(excludeBookingId = '') {
   cagesLoading.value = true;
   try {
     const data = await listStaffCages({
       roomTypeId: booking.value.room_type_id,
       checkIn: booking.value.check_in_date,
       checkOut: booking.value.check_out_date,
+      ...(excludeBookingId ? { excludeBookingId } : {}),
     });
     cageOptions.value = data.list || [];
   } catch (e) {
@@ -180,7 +183,8 @@ async function openChangeCage() {
   changeForm.cageId = '';
   changeForm.reason = '';
   changeVisible.value = true;
-  await loadCages();
+  // 换笼：显式传 excludeBookingId，排除本单当前笼位
+  await loadCages(booking.value.id);
 }
 
 async function submitChangeCage() {
