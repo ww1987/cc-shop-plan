@@ -60,3 +60,66 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  deploy:
+    name: 部署构建与容器冒烟 (Docker Compose)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      # AC-DEP-01：全新环境只需 .env 即可起站，CI 用样例文件生成
+      - name: 生成 .env
+        run: cp .env.example .env
+
+      - name: compose 配置校验 (AC-DEP-10)
+        run: docker compose config -q
+
+      - name: 构建镜像并记录体积
+        run: |
+          docker compose build api web
+          echo '---- 镜像体积 ----'
+          docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | head -5
+
+      - name: 启动容器
+        run: docker compose up -d
+
+      # AC-DEP-09/01：轮询三个容器健康，最多等 3 分钟
+      - name: 等待 healthy
+        run: |
+          for i in $(seq 1 90); do
+            unhealthy=$(docker compose ps --format '{{.Name}} {{.Health}}' | grep -v healthy || true)
+            if [ -z "$unhealthy" ] && [ "$(docker compose ps --format '{{.Name}}' | wc -l)" -eq 3 ]; then
+              echo "三个容器均为 healthy"; exit 0
+            fi
+            sleep 2
+          done
+          echo '等待 healthy 超时'; docker compose ps; exit 1
+
+      - name: 容器冒烟 (AC-DEP-03~06/13)
+        run: |
+          bash deploy/smoke.sh
+          # API 404 必须保持 JSON，不被回退成 index.html
+          body=$(curl -fsS http://localhost:8080/api/not-exist || true)
+          echo "$body" | grep -q '"code":404'
+          # 缺少 JWT_SECRET 时 api 必须退出并打印固定文案（AC-DEP-08）
+          if JWT_SECRET= docker compose run -T --rm --no-deps -e JWT_SECRET= api node src/index.js 2>&1 | grep -q '必须配置 JWT_SECRET'; then
+            echo 'JWT_SECRET 缺失时正确拒绝启动'
+          else
+            echo 'JWT_SECRET 缺失时未按预期退出'; exit 1
+          fi
+
+      - name: 收集容器日志
+        if: failure()
+        run: docker compose logs --no-color --tail 300 > compose.log 2>&1 || true
+      - name: 上传日志产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: compose.log
+          if-no-files-found: ignore
+
+      - name: 清理
+        if: always()
+        run: docker compose down -v

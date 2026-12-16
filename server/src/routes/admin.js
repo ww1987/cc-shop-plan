@@ -314,6 +314,17 @@ function normalizeExternalUrl(value, field) {
   return text;
 }
 
+// 门店地址必填（E-02）：新增与局部更新显式传空串都要拦截
+function normalizeAddress(value) {
+  if (value !== undefined && value !== null && typeof value !== 'string') {
+    throw new HttpError(400, '门店地址必须是字符串');
+  }
+  const address = value === undefined || value === null ? '' : value.trim();
+  if (!address) throw new HttpError(400, '请填写门店地址');
+  if (address.length > 200) throw new HttpError(400, '门店地址不能超过 200 个字符');
+  return address;
+}
+
 router.get('/stores', async (req, res) => {
   const list = await db.all(
     `SELECT s.*,
@@ -329,8 +340,7 @@ router.get('/stores', async (req, res) => {
 router.post('/stores', async (req, res) => {
   const body = req.body || {};
   const name = normalizeText(body.name ?? '', { field: '门店名称', max: 60, required: true });
-  const address =
-    body.address === undefined ? '' : normalizeText(body.address, { field: '门店地址', max: 200 });
+  const address = normalizeAddress(body.address);
   const phone = body.phone === undefined ? '' : normalizeText(body.phone, { field: '联系电话', max: 30 });
   const businessHours =
     body.business_hours === undefined
@@ -367,9 +377,7 @@ router.put('/stores/:id', async (req, res) => {
       ? store.name
       : normalizeText(body.name, { field: '门店名称', max: 60, required: true });
   const address =
-    body.address === undefined
-      ? store.address
-      : normalizeText(body.address, { field: '门店地址', max: 200 });
+    body.address === undefined ? store.address : normalizeAddress(body.address);
   const phone =
     body.phone === undefined ? store.phone : normalizeText(body.phone, { field: '联系电话', max: 30 });
   const businessHours =
@@ -953,11 +961,15 @@ router.put('/boarding/cages/:id', async (req, res) => {
     if (status !== cage.status) {
       const oldCount = await B.activeCageCount(cage.room_type_id, tx);
       if (cage.status === 'active' && status !== 'active') {
-        const inUse = await tx.get(
-          "SELECT COUNT(*) AS n FROM boarding_cage_assignments WHERE cage_id = ? AND status = 'active'",
-          [cage.id]
-        );
-        if (inUse.n > 0) throw new HttpError(409, '该笼位有在住预约，无法停用');
+        // E-04：停用前检查未来逐晚占用，返回具体日期供前端提示换笼
+        const conflict = await B.listFutureCageOccupiedDates(cage.id, tx);
+        if (conflict.total > 0) {
+          throw new HttpError(
+            409,
+            `该笼位在未来仍有 ${conflict.total} 天占用（${B.formatConflictDates(conflict.dates, conflict.total)}），请先换笼后再停用`,
+            { conflict_dates: conflict.dates }
+          );
+        }
         const sync = await B.syncInventoryForCageDelta(cage.room_type_id, oldCount, -1, tx);
         if (!sync.ok) {
           throw new HttpError(409, `${sync.date} 房态总数已超过可用笼位数，无法停用该笼位`);
@@ -997,6 +1009,16 @@ router.put('/boarding/cages/:id', async (req, res) => {
 router.delete('/boarding/cages/:id', async (req, res) => {
   const cage = await db.get('SELECT * FROM boarding_cages WHERE id = ?', [req.params.id]);
   if (!cage) return res.status(404).json({ code: 404, message: '笼位不存在' });
+
+  // E-04：未来仍被占用时返回 conflict_dates，便于前端引导换笼
+  const conflict = await B.listFutureCageOccupiedDates(cage.id);
+  if (conflict.total > 0) {
+    throw new HttpError(
+      409,
+      `该笼位在未来仍有 ${conflict.total} 天占用（${B.formatConflictDates(conflict.dates, conflict.total)}），请先换笼后再删除`,
+      { conflict_dates: conflict.dates }
+    );
+  }
 
   const used = await db.get(
     'SELECT COUNT(*) AS n FROM boarding_cage_assignments WHERE cage_id = ?',

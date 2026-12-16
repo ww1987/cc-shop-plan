@@ -1,0 +1,13 @@
+# 根构建上下文（前端镜像需要 client/ 与 deploy/nginx.conf）
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+server/shop.db
+server/shop.db-shm
+server/shop.db-wal
+.git
+.github
+test-report
+backups
+*.log

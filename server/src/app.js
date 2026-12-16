@@ -73,7 +73,7 @@ app.use((err, req, res, next) => {
     console.error(err);
     return res.status(500).json({ code: 500, message: '服务器内部错误' });
   }
-  res.status(status).json({ code: status, message: err.message });
+  res.status(status).json({ code: status, message: err.message, ...(err.data ? { data: err.data } : {}) });
 });
 
 module.exports = app;

@@ -16,7 +16,7 @@ test('门店图片仅允许 http/https，其他协议与相对路径 400', async
     const res = await request(app)
       .post('/api/admin/stores')
       .set(auth(admin))
-      .send({ name: storeName(), image_url: imageUrl });
+      .send({ name: storeName(), address: '上海市测试路 1 号', image_url: imageUrl });
     assert.equal(res.status, 400, `${imageUrl} 应被拒绝`);
     assert.match(res.body.message, /http\/https/);
   }
@@ -24,7 +24,7 @@ test('门店图片仅允许 http/https，其他协议与相对路径 400', async
   const valid = await request(app)
     .post('/api/admin/stores')
     .set(auth(admin))
-    .send({ name: storeName(), image_url: 'https://example.com/store.png' });
+    .send({ name: storeName(), address: '上海市测试路 1 号', image_url: 'https://example.com/store.png' });
   assert.equal(valid.status, 200);
   assert.equal(valid.body.data.image_url, 'https://example.com/store.png');
 
@@ -57,7 +57,7 @@ test('有房型或店员归属的门店不可删除，空门店可删除，缺�
   const empty = await request(app)
     .post('/api/admin/stores')
     .set(auth(admin))
-    .send({ name: storeName() });
+    .send({ name: storeName(), address: '上海市测试路 0 号' });
   assert.equal(empty.status, 200);
   assert.equal(
     (await request(app).delete(`/api/admin/stores/${empty.body.data.id}`).set(auth(admin))).status,
@@ -72,7 +72,7 @@ test('有房型或店员归属的门店不可删除，空门店可删除，缺�
   const withRoom = await request(app)
     .post('/api/admin/stores')
     .set(auth(admin))
-    .send({ name: storeName() });
+    .send({ name: storeName(), address: '上海市测试路 2 号' });
   const room = await api.createRoomType(admin, { storeId: withRoom.body.data.id, cageCount: 1 });
   const blockedByRoom = await request(app)
     .delete(`/api/admin/stores/${withRoom.body.data.id}`)
@@ -84,7 +84,7 @@ test('有房型或店员归属的门店不可删除，空门店可删除，缺�
   const withStaff = await request(app)
     .post('/api/admin/stores')
     .set(auth(admin))
-    .send({ name: storeName() });
+    .send({ name: storeName(), address: '上海市测试路 3 号' });
   const staffStoreId = withStaff.body.data.id;
   await db.run("UPDATE users SET store_id = ? WHERE username = 'staff'", [staffStoreId]);
   try {
@@ -105,4 +105,68 @@ test('有房型或店员归属的门店不可删除，空门店可删除，缺�
   assert.ok(seeded.room_type_count >= 1);
   assert.equal(seeded.staff_count, 1);
   assert.ok(room.id);
+});
+
+test('门店地址必填：新增/清空 400，200 字可保存，201 字拒绝（AC-E-06~08）', async () => {
+  const admin = await api.login('admin', 'admin123');
+
+  // 未传与全空格都拒绝，且不落库
+  for (const payload of [{}, { address: '   ' }]) {
+    const res = await request(app)
+      .post('/api/admin/stores')
+      .set(auth(admin))
+      .send({ name: storeName(), ...payload });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.message, '请填写门店地址');
+  }
+
+  const created = await request(app)
+    .post('/api/admin/stores')
+    .set(auth(admin))
+    .send({ name: storeName(), address: '上海市静安区测试路 1 号' });
+  assert.equal(created.status, 200);
+  const storeId = created.body.data.id;
+
+  // 编辑时显式清空：400 且原地址保持不变
+  const cleared = await request(app)
+    .put(`/api/admin/stores/${storeId}`)
+    .set(auth(admin))
+    .send({ address: '  ' });
+  assert.equal(cleared.status, 400);
+  assert.equal(cleared.body.message, '请填写门店地址');
+  assert.equal((await db.get('SELECT address FROM stores WHERE id = ?', [storeId])).address, '上海市静安区测试路 1 号');
+
+  // 边界：200 字可保存，201 字拒绝
+  const address200 = '地'.repeat(200);
+  const saved = await request(app)
+    .put(`/api/admin/stores/${storeId}`)
+    .set(auth(admin))
+    .send({ address: address200 });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.data.address.length, 200);
+
+  const tooLong = await request(app)
+    .put(`/api/admin/stores/${storeId}`)
+    .set(auth(admin))
+    .send({ address: '地'.repeat(201) });
+  assert.equal(tooLong.status, 400);
+  assert.match(tooLong.body.message, /不能超过 200/);
+});
+
+test('空地址门店不出现在公开列表且详情 404（AC-E-09 前台口径）', async () => {
+  // 绕过接口直接造历史空地址数据，模拟迁移前遗留
+  const info = await db.run(
+    "INSERT INTO stores (name, address, status) VALUES (?, '', 'active')",
+    [`空地址门店${Date.now()}`]
+  );
+
+  const list = await request(app).get('/api/stores');
+  assert.equal(list.status, 200);
+  assert.ok(!list.body.data.some((store) => store.id === info.insertId), '公开列表不应出现空地址门店');
+
+  const detail = await request(app).get(`/api/stores/${info.insertId}`);
+  assert.equal(detail.status, 404);
+
+  const roomTypes = await request(app).get(`/api/stores/${info.insertId}/room-types`);
+  assert.equal(roomTypes.status, 404);
 });

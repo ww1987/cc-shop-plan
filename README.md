@@ -42,6 +42,19 @@
 
 前置：本机有 Docker（推荐）或已运行的 MySQL 8.0.30+。
 
+### 一键部署（Docker Compose）
+
+```bash
+cp .env.example .env          # 修改 MYSQL_ROOT_PASSWORD / DB_PASSWORD，并用 openssl rand -hex 32 生成 JWT_SECRET
+docker compose up -d --build  # Nginx(前端 dist + /api 反代) + API + MySQL
+docker compose ps             # 三个容器均应为 healthy
+bash deploy/smoke.sh          # 5 项冒烟：healthz / API / 深链 / 静态资源 / gzip
+```
+
+访问 `http://localhost:8080`（端口由 `WEB_PORT` 控制）。MySQL 与 API 不映射宿主端口，迁移与种子在 API 启动时自动完成。完整说明（变量清单、升级、备份恢复、回滚、故障排查、AC-DEP 对照）见 [docs/deployment.md](docs/deployment.md)。
+
+### 本地开发（不用容器跑前后端）
+
 ```bash
 # 1. 启动 MySQL（首次会创建命名卷）
 cd server
@@ -75,7 +88,7 @@ npm run dev
 | `npm run db:seed` | 迁移后写入幂等种子数据 |
 | `npm run db:reset -- --yes` | 删库重建 + 迁移 + 种子（破坏性操作，必须显式确认） |
 | `npm run db:migrate:sqlite` | 旧 SQLite 数据迁移 / `--verify` 只读对账（见下节） |
-| `npm test` | API 与迁移对账用例，每个测试文件独立 schema |
+| `npm test` | API、迁移对账与部署守卫用例（10 个文件、43 个用例），每个测试文件独立 schema |
 
 #### 测试前置（M-07）
 
@@ -107,7 +120,7 @@ npm test
 | `DB_POOL_SIZE` | `10` | 连接池上限；MySQL `max_connections` 建议 ≥ 进程数 × 10 + 5 |
 | `DB_TIMEZONE` | `+00:00` | 驱动与会话共用的时区来源；时间戳仍由 `UTC_TIMESTAMP()` 生成并按 UTC 存储，通常无需修改 |
 
-样例见 `server/.env.example`；`.env` 不入库。SQLite 的 `DB_PATH` 已移除。
+样例见 `server/.env.example`；`.env` 不入库。SQLite 的 `DB_PATH` 已移除。容器部署另用仓库根目录 `.env.example`（`WEB_PORT`、`MYSQL_*`、`DB_*`、`JWT_SECRET`），见 [docs/deployment.md](docs/deployment.md)。
 
 ### 旧数据迁移（SQLite → MySQL）
 
@@ -142,9 +155,11 @@ MySQL 的 DDL 会自动提交，而 `migrations/*.sql` 不含 `IF NOT EXISTS`；
 
 不保留 SQLite 双驱动，回滚依赖「版本回退 + 数据备份」：
 
-- **R1 代码回滚**（尚未产生新业务数据）：部署回 `05fb0a6` 镜像/分支，恢复备份的 `shop.db*`，重启；目标 30 分钟内恢复。
+- **R1 代码回滚**（尚未产生新业务数据）：回退到上一个稳定提交/镜像并重建（`git checkout <commit> && docker compose up -d --build`），必要时用上线前备份恢复数据库；目标 30 分钟内恢复。
 - **R2 数据回滚**（已产生少量数据且必须退回 SQLite）：按备份差异人工导出（MySQL → SQLite，尽力而为），需业务签字确认丢失范围。
 - **R3 前滚修复**（超过 24 小时或数据量大）：不再回 SQLite，按缺陷修复 + 数据订正脚本前滚，订正留审计记录。
+
+容器环境的具体命令（备份、恢复、镜像回退、常见故障）见 [docs/deployment.md](docs/deployment.md)。
 
 
 ## 演示账号
@@ -170,6 +185,9 @@ server/            Express API
 client/            Vue 3 前端
   src/views/       页面（含 admin/ 管理后台）
   src/stores/      Pinia（auth / cart）
+deploy/            nginx.conf、smoke.sh、backup.sh、restore.sh
+docs/              deployment.md（部署与运维说明）
+docker-compose.yml 三服务编排（web / api / mysql）
 ```
 
 ## API 概览

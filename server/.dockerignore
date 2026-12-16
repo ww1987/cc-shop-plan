@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log*
+test
+.env
+.env.*
+shop.db
+shop.db-shm
+shop.db-wal
+*.log
+coverage
+.git

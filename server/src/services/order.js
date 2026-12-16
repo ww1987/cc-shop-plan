@@ -11,9 +11,10 @@ const TRANSITIONS = {
 };
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, data) {
     super(message);
     this.status = status;
+    if (data !== undefined) this.data = data;
   }
 }
 
