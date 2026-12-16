@@ -9,6 +9,7 @@ import {
 } from '../../api/afterSales';
 import { AFTER_SALE_FILTERS, afterSaleStatusMap, formatCents } from '../../utils/afterSale';
 import { formatDateTime, formatMonthDayTime } from '../../utils/datetime';
+import { safeExternalUrl } from '../../utils/url';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -361,14 +362,18 @@ onMounted(fetchRecords);
         </p>
         <p v-if="detailRecord.evidence_url" class="detail-label">凭证</p>
         <a
-          v-if="detailRecord.evidence_url"
-          :href="detailRecord.evidence_url"
+          v-if="detailRecord.evidence_url && safeExternalUrl(detailRecord.evidence_url)"
+          :href="safeExternalUrl(detailRecord.evidence_url)"
           target="_blank"
           rel="noopener noreferrer"
+          referrerpolicy="no-referrer"
           class="detail-evidence"
         >
           {{ detailRecord.evidence_url }}
         </a>
+        <span v-else-if="detailRecord.evidence_url" class="detail-evidence is-unsafe">
+          链接不可访问（仅支持 http/https）：{{ detailRecord.evidence_url }}
+        </span>
       </div>
       <template #footer>
         <el-button @click="detailVisible = false">关闭</el-button>
@@ -570,6 +575,11 @@ onMounted(fetchRecords);
   color: var(--brand-700);
   border-bottom: 1px solid var(--brand-100);
   overflow-wrap: anywhere;
+}
+
+.detail-evidence.is-unsafe {
+  color: var(--danger);
+  border-bottom: 0;
 }
 
 @media (max-width: 560px) {

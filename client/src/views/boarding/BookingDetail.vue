@@ -81,6 +81,11 @@ async function fetchBooking() {
 }
 
 async function pay() {
+  if (payExpired.value) {
+    ElMessage.warning('支付已超时，预约已取消');
+    await fetchBooking();
+    return;
+  }
   const confirmed = await ElMessageBox.confirm(
     `需支付定金 ${formatMoney(booking.value.deposit_cents)}，支付成功后房态锁定。`,
     '支付定金',
@@ -92,7 +97,12 @@ async function pay() {
     booking.value = await payBooking(booking.value.id);
     ElMessage.success('定金支付成功，预约已确认');
   } catch (e) {
+    // 支付窗口过期时后端会惰性取消，统一按契约文案提示
+    const timedOut = deadline.value && deadline.value.getTime() <= Date.now();
     await fetchBooking();
+    if (e.response?.status === 400 && timedOut) {
+      ElMessage.error('支付已超时，预约已取消');
+    }
   } finally {
     paying.value = false;
   }
@@ -107,7 +117,7 @@ const ackNoRefund = ref(false);
 const cancelling = ref(false);
 
 const tierHint = computed(() => refundTierHint(quote.value?.tier));
-const needAck = computed(() => quote.value?.cancelable && Number(quote.value?.refund_rate) === 0);
+const needAck = computed(() => quote.value?.cancelable && quote.value?.tier === 'none');
 
 async function openCancel() {
   cancelVisible.value = true;
@@ -404,7 +414,7 @@ onBeforeUnmount(() => clearInterval(timer));
             >
               {{ payExpired ? '支付窗口已结束' : '支付定金' }}
             </el-button>
-            <p v-if="payExpired" class="action-hint">支付窗口已结束，取消预约后会释放房态，可重新选择日期预约。</p>
+            <p v-if="payExpired" class="action-hint">支付已超时，无法继续支付；取消预约后会释放房态，可重新选择日期预约。</p>
           </template>
 
           <template v-else-if="booking.status === 'confirmed'">
@@ -488,7 +498,7 @@ onBeforeUnmount(() => clearInterval(timer));
           </div>
           <div>
             <dt>退款比例</dt>
-            <dd>{{ Math.round(Number(quote.refund_rate || 0) * 100) }}%</dd>
+            <dd>{{ quote.tier === 'unpaid' ? '—' : `${Math.round(Number(quote.refund_rate || 0) * 100)}%` }}</dd>
           </div>
           <div>
             <dt>距入住</dt>
@@ -496,7 +506,7 @@ onBeforeUnmount(() => clearInterval(timer));
           </div>
           <div>
             <dt>扣除</dt>
-            <dd>{{ formatMoney(quote.deduct_cents) }}</dd>
+            <dd>{{ quote.tier === 'unpaid' ? '—' : formatMoney(quote.deduct_cents) }}</dd>
           </div>
         </dl>
 

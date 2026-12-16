@@ -8,6 +8,7 @@ import {
   nightsBetween,
   speciesLabelOf,
   toISODate,
+  todayISO,
   weekdayLabel,
 } from '../../utils/boarding';
 import { useAuthStore } from '../../stores/auth';
@@ -28,8 +29,11 @@ const calendarLoading = ref(false);
 const notFound = ref(false);
 const loadError = ref(false);
 
-const today = toISODate(new Date());
-const maxDate = computed(() => windowTo.value || addDays(today, 29));
+const today = todayISO();
+const maxDate = computed(() => windowTo.value || addDays(today, 59));
+const storeLabel = computed(
+  () => room.value?.store_name || room.value?.store?.name || '返回门店'
+);
 
 const dayMap = computed(() => {
   const map = new Map();
@@ -116,7 +120,7 @@ function pickDate(day) {
 async function fetchCalendar() {
   calendarLoading.value = true;
   try {
-    const data = await getRoomCalendar(route.params.id, { from: today, to: addDays(today, 29) });
+    const data = await getRoomCalendar(route.params.id, { from: today, to: addDays(today, 59) });
     days.value = data.days || [];
     windowFrom.value = data.from;
     windowTo.value = data.to;
@@ -167,7 +171,7 @@ onMounted(fetchRoom);
       :to="`/boarding/stores/${room.store_id}`"
       class="back-link"
     >
-      ← {{ room.store_name || '返回门店' }}
+      ← {{ storeLabel }}
     </router-link>
     <router-link v-else to="/boarding" class="back-link">← 全部门店</router-link>
 
@@ -199,7 +203,7 @@ onMounted(fetchRoom);
               <p class="eyebrow">Room Detail</p>
               <h1 class="page-title">{{ room.name }}</h1>
               <p class="page-sub">
-                {{ room.store_name }} · {{ speciesLabelOf(room.pet_species) }}适用 · 单间可容纳
+                {{ storeLabel }} · {{ speciesLabelOf(room.pet_species) }}适用 · 单间可容纳
                 {{ room.capacity }} 只
               </p>
             </div>

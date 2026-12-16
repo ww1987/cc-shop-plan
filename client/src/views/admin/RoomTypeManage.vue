@@ -7,7 +7,7 @@ import {
   listAdminRoomTypes,
   updateAdminRoomType,
 } from '../../api/adminBoarding';
-import { listStores } from '../../api/boarding';
+import { listStoresForAdmin } from '../../api/adminStores';
 import { formatMoney, roomTypeStatusMap } from '../../utils/boarding';
 import { PRODUCT_SPECIES, speciesLabel } from '../../utils/pet';
 import StatusTag from '../../components/StatusTag.vue';
@@ -61,7 +61,7 @@ async function fetchRooms() {
 
 async function fetchStores() {
   try {
-    stores.value = await listStores();
+    stores.value = await listStoresForAdmin();
   } catch (e) {
     stores.value = [];
   }

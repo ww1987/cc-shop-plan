@@ -42,8 +42,19 @@ export function createProduct(form) {
   return api.post('/admin/products', toPayload(form)).then(normalizeProduct);
 }
 
+// 编辑只提交变更字段：避免把未修改的 stock 一并回写，覆盖他人并发库存调整
 export function updateProduct(id, form) {
-  return api.put(`/admin/products/${id}`, toPayload(form)).then(normalizeProduct);
+  const payload = {};
+  for (const key of PRODUCT_FIELDS) {
+    if (form[key] !== undefined) payload[key] = form[key];
+  }
+  if ('price' in payload) payload.price = Number(payload.price || 0);
+  if ('stock' in payload) payload.stock = Number(payload.stock || 0);
+  if ('category_id' in payload) payload.category_id = payload.category_id || null;
+  if ('shelf_life_days' in payload) {
+    payload.shelf_life_days = form.shelf_life_days ? Number(form.shelf_life_days) : null;
+  }
+  return api.put(`/admin/products/${id}`, payload).then(normalizeProduct);
 }
 
 export function setProductStatus(id, status) {

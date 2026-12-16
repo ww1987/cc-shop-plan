@@ -13,12 +13,22 @@ import { PRODUCT_SPECIES, PRODUCT_STAGES, speciesLabel, stageLabel } from '../..
 
 const products = ref([]);
 const total = ref(0);
+const page = ref(1);
+const pageSize = 10;
+const statusFilter = ref('');
 const categories = ref([]);
 const loading = ref(false);
 const saving = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref(null);
+const original = ref(null);
 const formRef = ref();
+
+const STATUS_FILTERS = [
+  { value: '', label: '全部' },
+  { value: 'on_sale', label: '在售' },
+  { value: 'off_shelf', label: '已下架' },
+];
 
 const emptyForm = () => ({
   name: '',
@@ -39,7 +49,7 @@ const rules = {
   price: [{ required: true, message: '请输入价格', trigger: 'blur' }],
 };
 
-const activeCount = computed(() => products.value.filter((p) => p.isActive).length);
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 
 function productMeta(product) {
   return [speciesLabel(product.species), stageLabel(product.stage), product.brand].filter(Boolean).join(' · ');
@@ -48,12 +58,28 @@ function productMeta(product) {
 async function fetchProducts() {
   loading.value = true;
   try {
-    const data = await listAdminProducts();
+    const data = await listAdminProducts({
+      page: page.value,
+      pageSize,
+      ...(statusFilter.value ? { status: statusFilter.value } : {}),
+    });
     products.value = data.list;
     total.value = data.total;
   } finally {
     loading.value = false;
   }
+}
+
+function selectStatus(value) {
+  if (statusFilter.value === value) return;
+  statusFilter.value = value;
+  page.value = 1;
+  fetchProducts();
+}
+
+function changePage(value) {
+  page.value = value;
+  fetchProducts();
 }
 
 async function fetchCategories() {
@@ -62,6 +88,7 @@ async function fetchCategories() {
 
 function openCreate() {
   editingId.value = null;
+  original.value = null;
   Object.assign(form, emptyForm());
   dialogVisible.value = true;
 }
@@ -81,22 +108,49 @@ function openEdit(row) {
     shelf_life_days: row.shelf_life_days ?? null,
     status: row.status === 'off_shelf' ? 'off_shelf' : 'on_sale',
   });
+  original.value = JSON.parse(JSON.stringify({ ...form }));
   dialogVisible.value = true;
+}
+
+// 编辑时只提交真正变化的字段（尤其 stock），避免覆盖并发库存变动
+function changedPayload() {
+  const payload = {};
+  for (const key of Object.keys(form)) {
+    if (String(form[key] ?? '') !== String(original.value?.[key] ?? '')) {
+      payload[key] = form[key];
+    }
+  }
+  return payload;
 }
 
 async function save() {
   const valid = await formRef.value.validate().catch(() => false);
   if (!valid) return;
+  if (editingId.value) {
+    const payload = changedPayload();
+    if (!Object.keys(payload).length) {
+      ElMessage.info('没有需要保存的修改');
+      return;
+    }
+    saving.value = true;
+    try {
+      await updateProduct(editingId.value, payload);
+      ElMessage.success('商品已更新');
+      dialogVisible.value = false;
+      await fetchProducts();
+    } catch (e) {
+      // 错误提示由请求拦截器统一处理
+    } finally {
+      saving.value = false;
+    }
+    return;
+  }
   saving.value = true;
   try {
-    if (editingId.value) {
-      await updateProduct(editingId.value, form);
-      ElMessage.success('商品已更新');
-    } else {
-      await createProduct(form);
-      ElMessage.success('商品已创建');
-    }
+    await createProduct(form);
+    ElMessage.success('商品已创建');
     dialogVisible.value = false;
+    page.value = 1;
     await fetchProducts();
   } catch (e) {
     // 错误提示由请求拦截器统一处理
@@ -126,6 +180,7 @@ async function remove(row) {
   try {
     await removeProduct(row.id);
     ElMessage.success('已删除');
+    if (products.value.length === 1 && page.value > 1) page.value -= 1;
     await fetchProducts();
   } catch (e) {
     // 错误提示由请求拦截器统一处理
@@ -145,11 +200,25 @@ onMounted(() => {
         <p class="eyebrow">Catalog</p>
         <h1 class="admin-title">商品管理</h1>
         <p class="page-sub">
-          共 {{ total }} 件商品 · 在售 {{ activeCount }} 件 · 修改保存后立即生效
+          共 {{ total }} 件商品 · 第 {{ page }} / {{ pageCount }} 页 · 修改保存后立即生效
         </p>
       </div>
       <el-button type="primary" @click="openCreate">新增商品</el-button>
     </header>
+
+    <div class="filter-bar" role="group" aria-label="按上架状态筛选商品">
+      <button
+        v-for="item in STATUS_FILTERS"
+        :key="item.value"
+        type="button"
+        class="chip"
+        :class="{ 'is-active': statusFilter === item.value }"
+        :aria-pressed="statusFilter === item.value"
+        @click="selectStatus(item.value)"
+      >
+        {{ item.label }}
+      </button>
+    </div>
 
     <el-table v-loading="loading" :data="products">
       <el-table-column prop="id" label="ID" width="56" fixed="left">
@@ -206,6 +275,17 @@ onMounted(() => {
         </template>
       </el-table-column>
     </el-table>
+
+    <el-pagination
+      v-if="total > pageSize"
+      class="pager"
+      layout="prev, pager, next"
+      :current-page="page"
+      :page-size="pageSize"
+      :total="total"
+      background
+      @current-change="changePage"
+    />
 
     <el-dialog
       v-model="dialogVisible"
@@ -284,6 +364,41 @@ onMounted(() => {
 .admin-title {
   margin: 6px 0 0;
   font-size: 26px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.chip {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.chip:hover {
+  border-color: var(--brand-600);
+  color: var(--brand-700);
+}
+
+.chip.is-active {
+  color: var(--surface);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.pager {
+  margin-top: 16px;
+  justify-content: flex-end;
 }
 
 .mono {

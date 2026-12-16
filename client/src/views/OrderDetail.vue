@@ -14,6 +14,7 @@ import {
   itemAmountCents,
 } from '../utils/afterSale';
 import { formatDateTime } from '../utils/datetime';
+import { safeExternalUrl } from '../utils/url';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -67,13 +68,18 @@ async function submitApply() {
     applyError.value = '请填写申请原因（最多 500 字）';
     return;
   }
+  const evidence = applyForm.evidenceUrl.trim();
+  if (evidence && !safeExternalUrl(evidence)) {
+    applyError.value = '凭证链接需以 http:// 或 https:// 开头';
+    return;
+  }
   submitting.value = true;
   try {
     await createAfterSale({
       orderItemId: applyItem.value.id,
       type: applyForm.type,
       reason,
-      ...(applyForm.evidenceUrl.trim() ? { evidenceUrl: applyForm.evidenceUrl.trim() } : {}),
+      ...(evidence ? { evidenceUrl: evidence } : {}),
     });
     applyDialog.value = false;
     ElMessage.success('售后申请已提交，可在「我的售后」查看进度');
