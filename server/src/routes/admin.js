@@ -388,6 +388,33 @@ router.put('/stores/:id', (req, res) => {
   res.json({ code: 0, data: getStoreOr404(store.id) });
 });
 
+// 删除门店：存在房型（含笼位/房态）或预约时不允许，避免级联丢数据
+router.delete('/stores/:id', (req, res) => {
+  const store = getStoreOr404(req.params.id);
+
+  const roomTypeCount = db
+    .prepare('SELECT COUNT(*) AS n FROM boarding_room_types WHERE store_id = ?')
+    .get(store.id).n;
+  if (roomTypeCount > 0) {
+    throw new HttpError(400, `该门店仍有 ${roomTypeCount} 个房型，请先停用或删除房型后再删除门店`);
+  }
+  const bookingCount = db
+    .prepare('SELECT COUNT(*) AS n FROM boarding_bookings WHERE store_id = ?')
+    .get(store.id).n;
+  if (bookingCount > 0) {
+    throw new HttpError(400, `该门店存在 ${bookingCount} 条寄养预约，无法删除，请改为停用`);
+  }
+  const staffCount = db
+    .prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'staff' AND store_id = ?")
+    .get(store.id).n;
+  if (staffCount > 0) {
+    throw new HttpError(400, '该门店仍有店员账号归属，无法删除，请先调整店员门店');
+  }
+
+  db.prepare('DELETE FROM stores WHERE id = ?').run(store.id);
+  res.json({ code: 0, data: { id: store.id, deleted: true } });
+});
+
 // ---------- 订单管理 ----------
 router.get('/orders', (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
