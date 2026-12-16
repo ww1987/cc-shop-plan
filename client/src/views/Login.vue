@@ -96,7 +96,7 @@ async function submit() {
   font-size: 10px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: rgba(255, 253, 248, 0.42);
+  color: var(--on-ink-faint);
 }
 
 .demo-row {
@@ -111,6 +111,6 @@ async function submit() {
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.03em;
-  color: rgba(255, 253, 248, 0.78);
+  color: var(--on-ink);
 }
 </style>

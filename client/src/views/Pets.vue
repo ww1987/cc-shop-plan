@@ -4,9 +4,11 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { createPet, deletePet, listPets, updatePet } from '../api/pets';
 import { PET_GENDERS, PET_SPECIES, formatAge, genderLabel, petSpeciesLabel, vaccineStatus } from '../utils/pet';
 import EmptyState from '../components/EmptyState.vue';
+import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const pets = ref([]);
 const loading = ref(false);
+const loadError = ref(false);
 const saving = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref(null);
@@ -56,8 +58,12 @@ function disableFutureDate(date) {
 
 async function fetchPets() {
   loading.value = true;
+  loadError.value = false;
   try {
     pets.value = await listPets();
+  } catch (e) {
+    pets.value = [];
+    loadError.value = true;
   } finally {
     loading.value = false;
   }
@@ -141,7 +147,9 @@ onMounted(fetchPets);
       <el-button type="primary" @click="openCreate">新增宠物</el-button>
     </header>
 
-    <div v-loading="loading" class="pet-grid">
+    <LoadingSkeleton v-if="loading && !pets.length" variant="grid" :count="3" />
+
+    <div v-else class="pet-grid">
       <article v-for="pet in pets" :key="pet.id" class="pet-card">
         <div class="pet-head">
           <span class="pet-avatar" aria-hidden="true">{{ pet.name.slice(0, 1) }}</span>
@@ -186,10 +194,19 @@ onMounted(fetchPets);
     </div>
 
     <EmptyState
-      v-if="!loading && !pets.length"
+      v-if="!loading && loadError"
+      mark="!"
+      title="宠物档案加载失败"
+      hint="网络开小差了，请检查网络后重试。"
+    >
+      <el-button type="primary" @click="fetchPets">重新加载</el-button>
+    </EmptyState>
+
+    <EmptyState
+      v-else-if="!loading && !pets.length"
       mark="宠"
       title="还没有宠物档案"
-      hint="建档后即可在寄养预约中选择；疫苗到期日需覆盖整个寄养期间。"
+      hint="先建一份，寄养预约时就不用重复填写；疫苗到期日会用于准入校验。"
     >
       <el-button type="primary" @click="openCreate">建立第一份档案</el-button>
     </EmptyState>
@@ -299,8 +316,8 @@ onMounted(fetchPets);
 
 .pet-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-4);
   min-height: 120px;
 }
 
@@ -318,7 +335,7 @@ onMounted(fetchPets);
 
 .pet-card:hover {
   border-color: var(--line-strong);
-  box-shadow: 0 18px 32px -26px rgba(22, 21, 15, 0.5);
+  box-shadow: var(--shadow-pop);
 }
 
 .pet-head {
@@ -412,7 +429,7 @@ onMounted(fetchPets);
   font-size: 10px;
   letter-spacing: 0.12em;
   border: 1px solid currentColor;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--muted);
 }
 
@@ -453,6 +470,18 @@ onMounted(fetchPets);
   font-size: 11px;
   line-height: 1.6;
   color: var(--muted-2);
+}
+
+@media (max-width: 1023px) {
+  .pet-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .pet-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 640px) {

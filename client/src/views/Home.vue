@@ -9,6 +9,7 @@ import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
 import { speciesLabel, stageLabel } from '../utils/pet';
 import EmptyState from '../components/EmptyState.vue';
+import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -16,6 +17,7 @@ const auth = useAuthStore();
 const cart = useCartStore();
 
 const loading = ref(false);
+const loadError = ref(false);
 const categories = ref([]);
 const products = ref([]);
 const total = ref(0);
@@ -35,10 +37,15 @@ const activeCategoryName = computed(
 
 async function fetchProducts() {
   loading.value = true;
+  loadError.value = false;
   try {
     const data = await listProducts(query);
     products.value = data.list;
     total.value = data.total;
+  } catch (e) {
+    products.value = [];
+    total.value = 0;
+    loadError.value = true;
   } finally {
     loading.value = false;
   }
@@ -102,10 +109,10 @@ onMounted(() => {
   <div class="home">
     <section v-if="showHero" class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">Issue 01 · 宠物用品</p>
-        <h1 class="hero-title">给毛孩子，<br />挑一份安心的日常。</h1>
+        <p class="eyebrow">Pet Supplies · 犬猫用品</p>
+        <h1 class="hero-title">今天，<br />想为它做点什么？</h1>
         <p class="hero-sub">
-          犬猫主粮、零食、玩具与清洁用品 —— 按物种与成长阶段筛好，只留下真正吃得放心、用得上的选择。
+          犬猫主粮、零食、玩具与清洁护理，按物种与成长阶段筛好，吃得放心、用得安心。
         </p>
         <div class="hero-actions">
           <button type="button" class="hero-cta" @click="scrollToCatalog">
@@ -140,7 +147,8 @@ onMounted(() => {
           <p class="eyebrow">{{ query.category ? 'Category' : 'Catalog' }}</p>
           <h2 class="catalog-title">{{ activeCategoryName }}</h2>
         </div>
-        <p class="result-count">
+        <p v-if="loading" class="result-count">加载中…</p>
+        <p v-else class="result-count">
           {{ total }} 件结果
           <template v-if="query.search">·「{{ query.search }}」</template>
         </p>
@@ -181,7 +189,9 @@ onMounted(() => {
         </form>
       </div>
 
-      <div v-loading="loading" class="product-grid">
+      <LoadingSkeleton v-if="loading && !products.length" variant="grid" :count="6" />
+
+      <div v-else class="product-grid">
         <article v-for="p in products" :key="p.id" class="product-card">
           <router-link
             :to="`/products/${p.id}`"
@@ -189,14 +199,13 @@ onMounted(() => {
             :data-initial="p.name.slice(0, 1)"
             :aria-label="`查看 ${p.name}`"
           >
-            <el-image :src="p.image_url" fit="cover" class="card-image">
+            <el-image :src="p.image_url" :alt="p.name" fit="cover" class="card-image">
               <template #error>
                 <div class="image-fallback">{{ p.name.slice(0, 2) }}</div>
               </template>
             </el-image>
             <span v-if="!p.isActive" class="flag flag-out">已下架</span>
             <span v-else-if="p.stock <= 0" class="flag flag-out">已售罄</span>
-            <span v-else-if="p.stock <= 10" class="flag flag-low">仅剩 {{ p.stock }} 件</span>
           </router-link>
 
           <div class="card-body">
@@ -221,7 +230,16 @@ onMounted(() => {
       </div>
 
       <EmptyState
-        v-if="!loading && !products.length"
+        v-if="!loading && loadError"
+        mark="!"
+        title="商品加载失败"
+        hint="网络开小差了，请检查网络后重试；已填写的筛选条件会保留。"
+      >
+        <el-button type="primary" @click="fetchProducts">重新加载</el-button>
+      </EmptyState>
+
+      <EmptyState
+        v-else-if="!loading && !products.length"
         mark="寻"
         title="没有找到相关商品"
         hint="换个关键词，或从其它分类里逛逛看。"
@@ -230,7 +248,7 @@ onMounted(() => {
       </EmptyState>
 
       <el-pagination
-        v-if="total > query.pageSize"
+        v-if="!loadError && total > query.pageSize"
         class="pagination"
         background
         layout="prev, pager, next"
@@ -281,19 +299,20 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   padding: 13px 26px;
-  background: var(--ink);
+  min-height: 44px;
+  background: var(--brand-600);
   color: var(--surface);
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  font-size: 13px;
-  letter-spacing: 0.1em;
+  border: 1px solid var(--brand-600);
+  border-radius: var(--radius-control);
+  font-size: 14px;
+  letter-spacing: 0.02em;
   cursor: pointer;
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .hero-cta:hover {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--brand-700);
+  border-color: var(--brand-700);
 }
 
 .hero-note {
@@ -303,6 +322,31 @@ onMounted(() => {
 }
 
 /* 首屏右侧：编辑式索引 */
+.index-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 8px 0;
+}
+
+.index-sk-line {
+  display: block;
+  height: 14px;
+  width: 78%;
+  border-radius: var(--radius-pill);
+  background: var(--el-fill-color);
+  animation: sk-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes sk-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .index-sk-line { animation: none; }
+}
+
 .hero-index {
   border-top: 1px solid var(--ink);
   border-bottom: 1px solid var(--line);
@@ -412,10 +456,11 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 14px;
+  padding: 10px 16px;
+  min-height: 44px;
   background: transparent;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--ink-soft);
   font-size: 13px;
   cursor: pointer;
@@ -441,7 +486,7 @@ onMounted(() => {
 }
 
 .chip.active .chip-count {
-  color: rgba(255, 253, 248, 0.6);
+  color: var(--on-ink-muted);
 }
 
 .search-form {
@@ -477,9 +522,10 @@ onMounted(() => {
 
 .search-btn {
   padding: 8px 16px;
+  min-height: 40px;
   background: transparent;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   color: var(--ink);
   font-size: 12px;
   letter-spacing: 0.12em;
@@ -495,8 +541,8 @@ onMounted(() => {
 
 .product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 26px 22px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-6);
   min-height: 220px;
 }
 
@@ -572,10 +618,6 @@ onMounted(() => {
   color: var(--ink-soft);
 }
 
-.flag-low {
-  color: var(--accent);
-  border-color: var(--accent);
-}
 
 .flag-out {
   background: var(--ink);
@@ -661,6 +703,18 @@ onMounted(() => {
   justify-content: center;
 }
 
+@media (max-width: 1023px) {
+  .product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .product-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 960px) {
   .hero {
     grid-template-columns: 1fr;
@@ -668,7 +722,32 @@ onMounted(() => {
     padding: 12px 0 40px;
   }
 
-  .hero-index {
+  .index-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 8px 0;
+}
+
+.index-sk-line {
+  display: block;
+  height: 14px;
+  width: 78%;
+  border-radius: var(--radius-pill);
+  background: var(--el-fill-color);
+  animation: sk-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes sk-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .index-sk-line { animation: none; }
+}
+
+.hero-index {
     max-width: 520px;
   }
 

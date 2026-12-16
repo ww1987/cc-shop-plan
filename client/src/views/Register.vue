@@ -128,6 +128,6 @@ async function submit() {
   top: 9px;
   width: 5px;
   height: 5px;
-  border: 1px solid rgba(255, 253, 248, 0.4);
+  border: 1px solid var(--on-ink-faint);
 }
 </style>

@@ -2,7 +2,8 @@
 import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import api from '../../api';
-import { formatPrice, statusLabel, statusType } from '../../utils';
+import { formatPrice, statusLabel } from '../../utils';
+import StatusTag from '../../components/StatusTag.vue';
 
 const orders = ref([]);
 const loading = ref(false);
@@ -57,7 +58,7 @@ onMounted(fetchOrders);
           </div>
         </template>
       </el-table-column>
-      <el-table-column prop="order_no" label="订单号" min-width="170">
+      <el-table-column prop="order_no" label="订单号" width="170" fixed="left">
         <template #default="{ row }">
           <span class="mono">{{ row.order_no }}</span>
         </template>
@@ -70,7 +71,7 @@ onMounted(fetchOrders);
       </el-table-column>
       <el-table-column label="状态" width="92">
         <template #default="{ row }">
-          <el-tag :type="statusType(row.status)" effect="plain">{{ statusLabel(row.status) }}</el-tag>
+          <StatusTag :status="row.status" />
         </template>
       </el-table-column>
       <el-table-column prop="created_at" label="下单时间" width="155">
@@ -78,7 +79,7 @@ onMounted(fetchOrders);
           <span class="cell-time">{{ row.created_at }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="120" align="right">
+      <el-table-column label="操作" width="168" align="right">
         <template #default="{ row }">
           <el-dropdown v-if="nextStatusMap[row.status].length" @command="(s) => changeStatus(row, s)">
             <el-button size="small">变更状态</el-button>

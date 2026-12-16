@@ -2,17 +2,24 @@
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../api';
-import { formatPrice, statusLabel, statusType } from '../utils';
+import { formatPrice } from '../utils';
+import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
+import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const router = useRouter();
 const orders = ref([]);
 const loading = ref(false);
+const loadError = ref(false);
 
 async function fetchOrders() {
   loading.value = true;
+  loadError.value = false;
   try {
     orders.value = await api.get('/orders');
+  } catch (e) {
+    orders.value = [];
+    loadError.value = true;
   } finally {
     loading.value = false;
   }
@@ -22,7 +29,7 @@ onMounted(fetchOrders);
 </script>
 
 <template>
-  <div v-loading="loading" class="orders-page">
+  <div class="orders-page">
     <header class="page-head">
       <div>
         <p class="eyebrow">My Orders</p>
@@ -34,8 +41,19 @@ onMounted(fetchOrders);
       <router-link to="/" class="back-link">继续挑选 <span aria-hidden="true">→</span></router-link>
     </header>
 
+    <LoadingSkeleton v-if="loading && !orders.length" variant="rows" :count="2" />
+
     <EmptyState
-      v-if="!loading && !orders.length"
+      v-else-if="!loading && loadError"
+      mark="!"
+      title="订单加载失败"
+      hint="网络开小差了，请检查网络后重试。"
+    >
+      <el-button type="primary" @click="fetchOrders">重新加载</el-button>
+    </EmptyState>
+
+    <EmptyState
+      v-else-if="!loading && !orders.length"
       mark="单"
       title="还没有订单"
       hint="下单后可以在这里查看支付、发货与完成状态。"
@@ -55,7 +73,7 @@ onMounted(fetchOrders);
             <span class="order-no">{{ order.order_no }}</span>
             <span class="order-time">{{ order.created_at }}</span>
           </div>
-          <el-tag :type="statusType(order.status)" effect="plain">{{ statusLabel(order.status) }}</el-tag>
+          <StatusTag :status="order.status" />
         </header>
 
         <div class="order-body">
@@ -109,23 +127,23 @@ onMounted(fetchOrders);
 }
 
 .order-card.st-pending::before {
-  background: var(--ochre);
+  background: var(--status-warn);
 }
 
 .order-card.st-paid::before {
-  background: var(--ink);
+  background: var(--status-info);
 }
 
 .order-card.st-shipped::before {
-  background: var(--moss);
+  background: var(--status-brand);
 }
 
 .order-card.st-completed::before {
-  background: var(--muted-2);
+  background: var(--status-green);
 }
 
 .order-card.st-cancelled::before {
-  background: var(--accent);
+  background: var(--status-neutral);
 }
 
 .order-card:hover {

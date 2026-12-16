@@ -6,13 +6,28 @@ import api from '../api';
 import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
 import EmptyState from '../components/EmptyState.vue';
+import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const router = useRouter();
 const cart = useCartStore();
 const address = ref('');
 const submitting = ref(false);
+const loading = ref(true);
+const loadError = ref(false);
 
-onMounted(() => cart.refresh());
+async function loadCart() {
+  loading.value = true;
+  loadError.value = false;
+  try {
+    await cart.refresh();
+  } catch (e) {
+    loadError.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(loadCart);
 
 async function submitOrder() {
   if (!address.value.trim()) return ElMessage.warning('请填写收货地址');
@@ -39,8 +54,19 @@ async function submitOrder() {
       <router-link to="/cart" class="back-link"><span aria-hidden="true">←</span> 返回购物车</router-link>
     </header>
 
+    <LoadingSkeleton v-if="loading && !cart.items.length" variant="rows" :count="2" />
+
     <EmptyState
-      v-if="!cart.items.length"
+      v-else-if="!loading && loadError"
+      mark="!"
+      title="结算信息加载失败"
+      hint="网络开小差了，请检查网络后重试。"
+    >
+      <el-button type="primary" @click="loadCart">重新加载</el-button>
+    </EmptyState>
+
+    <EmptyState
+      v-else-if="!loading && !cart.items.length"
       mark="单"
       title="购物车为空，无法结算"
       hint="先挑选商品加入购物车，再回来提交订单。"
@@ -48,7 +74,7 @@ async function submitOrder() {
       <el-button type="primary" @click="router.push('/')">去逛逛</el-button>
     </EmptyState>
 
-    <form v-else class="checkout-layout" @submit.prevent="submitOrder">
+    <form v-else-if="!loading" class="checkout-layout" @submit.prevent="submitOrder">
       <section class="checkout-main">
         <div class="block">
           <div class="block-head">

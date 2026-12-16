@@ -3,13 +3,17 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
-import { formatPrice, statusLabel, statusType } from '../utils';
+import { formatPrice } from '../utils';
+import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
+import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const route = useRoute();
 const router = useRouter();
 const order = ref(null);
 const loading = ref(false);
+const notFound = ref(false);
+const loadError = ref(false);
 
 const activeStep = computed(() => {
   const map = { pending: 0, paid: 1, shipped: 2, completed: 4 };
@@ -19,8 +23,14 @@ const isCancelled = computed(() => order.value?.status === 'cancelled');
 
 async function fetchOrder() {
   loading.value = true;
+  notFound.value = false;
+  loadError.value = false;
   try {
     order.value = await api.get(`/orders/${route.params.id}`);
+  } catch (e) {
+    order.value = null;
+    if (e.response?.status === 404) notFound.value = true;
+    else loadError.value = true;
   } finally {
     loading.value = false;
   }
@@ -46,22 +56,22 @@ onMounted(fetchOrder);
 </script>
 
 <template>
-  <div v-loading="loading" class="order-detail">
+  <div class="order-detail">
     <div class="detail-top">
       <router-link to="/orders" class="back-link"><span aria-hidden="true">←</span> 返回订单列表</router-link>
       <p class="eyebrow">Order Detail</p>
     </div>
 
-    <div v-if="order" class="detail-card">
+    <LoadingSkeleton v-if="loading && !order" variant="rows" :count="3" />
+
+    <div v-else-if="order" class="detail-card">
       <header class="detail-head">
         <div>
           <p class="eyebrow">订单号</p>
           <h1 class="order-no">{{ order.order_no }}</h1>
           <p class="order-time">下单时间：{{ order.created_at }}</p>
         </div>
-        <el-tag size="large" :type="statusType(order.status)" effect="plain">
-          {{ statusLabel(order.status) }}
-        </el-tag>
+        <StatusTag :status="order.status" />
       </header>
 
       <el-alert
@@ -113,7 +123,13 @@ onMounted(fetchOrder);
       </div>
     </div>
 
-    <div v-else-if="!loading" class="page-card">
+    <div v-else-if="loadError" class="page-card">
+      <EmptyState mark="!" title="订单加载失败" hint="网络开小差了，请检查网络后重试。">
+        <el-button type="primary" @click="fetchOrder">重新加载</el-button>
+      </EmptyState>
+    </div>
+
+    <div v-else-if="notFound" class="page-card">
       <EmptyState mark="无" title="订单不存在" hint="可能已被删除，回订单列表看看其它记录。">
         <el-button @click="router.push('/orders')">返回订单列表</el-button>
       </EmptyState>

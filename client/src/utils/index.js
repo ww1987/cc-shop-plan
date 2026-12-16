@@ -1,9 +1,18 @@
+// 状态文案与色板（前后台共用；寄养状态预置到同一处，避免两套颜色语义）
 export const orderStatusMap = {
-  pending: { label: '待支付', type: 'warning' },
-  paid: { label: '已支付', type: 'primary' },
-  shipped: { label: '已发货', type: 'success' },
-  completed: { label: '已完成', type: 'info' },
-  cancelled: { label: '已取消', type: 'danger' },
+  pending: { label: '待支付', tone: 'warn' },
+  paid: { label: '已支付', tone: 'info' },
+  shipped: { label: '已发货', tone: 'brand' },
+  completed: { label: '已完成', tone: 'green' },
+  cancelled: { label: '已取消', tone: 'neutral' },
+
+  // 寄养预约（P0 切片 2 / 3）
+  pending_payment: { label: '待支付', tone: 'warn' },
+  confirmed: { label: '已确认', tone: 'info' },
+  checked_in: { label: '已入住', tone: 'brand' },
+  checked_out: { label: '已离店', tone: 'green' },
+  rejected: { label: '已拒单', tone: 'danger' },
+  no_show: { label: '未到店', tone: 'neutral' },
 };
 
 export function formatPrice(value) {
@@ -14,6 +23,6 @@ export function statusLabel(status) {
   return orderStatusMap[status]?.label || status;
 }
 
-export function statusType(status) {
-  return orderStatusMap[status]?.type || 'info';
+export function statusTone(status) {
+  return orderStatusMap[status]?.tone || 'neutral';
 }

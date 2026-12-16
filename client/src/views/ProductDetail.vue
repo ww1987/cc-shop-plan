@@ -9,6 +9,7 @@ import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
 import { speciesLabel, stageLabel, shelfLifeLabel } from '../utils/pet';
 import EmptyState from '../components/EmptyState.vue';
+import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -18,6 +19,8 @@ const cart = useCartStore();
 const product = ref(null);
 const quantity = ref(1);
 const loading = ref(false);
+const notFound = ref(false);
+const loadError = ref(false);
 
 const available = computed(() => Boolean(product.value) && product.value.stock > 0);
 const attributes = computed(() => {
@@ -33,11 +36,15 @@ const attributes = computed(() => {
 
 async function fetchProduct() {
   loading.value = true;
+  notFound.value = false;
+  loadError.value = false;
   try {
     product.value = await getProduct(route.params.id);
   } catch (e) {
-    // 已下架/已删除统一返回 404，由空状态兜底
     product.value = null;
+    // 404 = 已下架/已删除；其余按网络或服务异常处理
+    if (e.response?.status === 404) notFound.value = true;
+    else loadError.value = true;
   } finally {
     loading.value = false;
   }
@@ -61,15 +68,17 @@ onMounted(fetchProduct);
 </script>
 
 <template>
-  <div v-loading="loading" class="detail-page">
+  <div class="detail-page">
     <div class="detail-top">
       <router-link to="/" class="back-link"><span aria-hidden="true">←</span> 返回商品列表</router-link>
       <p class="eyebrow">Product Detail</p>
     </div>
 
-    <div v-if="product" class="detail-grid">
+    <LoadingSkeleton v-if="loading && !product" variant="detail" />
+
+    <div v-else-if="product" class="detail-grid">
       <div class="detail-media" :data-initial="product.name.slice(0, 1)">
-        <el-image :src="product.image_url" fit="cover" class="detail-image">
+        <el-image :src="product.image_url" :alt="product.name" fit="cover" class="detail-image">
           <template #error>
             <div class="image-fallback">{{ product.name.slice(0, 2) }}</div>
           </template>
@@ -94,10 +103,7 @@ onMounted(fetchProduct);
           </div>
           <div class="spec-row">
             <dt>库存</dt>
-            <dd>
-              {{ product.stock }} 件
-              <span v-if="available && product.stock <= 10" class="spec-tag">少量现货</span>
-            </dd>
+            <dd>{{ product.stock }} 件</dd>
           </div>
           <div class="spec-row">
             <dt>状态</dt>
@@ -139,7 +145,13 @@ onMounted(fetchProduct);
       </div>
     </div>
 
-    <div v-else-if="!loading" class="page-card">
+    <div v-else-if="loadError" class="page-card">
+      <EmptyState mark="!" title="商品加载失败" hint="网络开小差了，请检查网络后重试；商品可能仍可正常购买。">
+        <el-button type="primary" @click="fetchProduct">重新加载</el-button>
+      </EmptyState>
+    </div>
+
+    <div v-else-if="notFound" class="page-card">
       <EmptyState mark="无" title="商品已下架或不存在" hint="它可能已下架或被移除，回到列表看看其它用品。">
         <el-button @click="router.push('/')">返回商品列表</el-button>
       </EmptyState>
@@ -271,15 +283,6 @@ onMounted(fetchProduct);
   color: var(--ink-soft);
 }
 
-.spec-tag {
-  margin-left: 10px;
-  padding: 1px 8px;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-}
 
 .buy-bar {
   display: flex;

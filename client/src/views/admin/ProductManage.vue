@@ -152,7 +152,7 @@ onMounted(() => {
     </header>
 
     <el-table v-loading="loading" :data="products">
-      <el-table-column prop="id" label="ID" width="56">
+      <el-table-column prop="id" label="ID" width="56" fixed="left">
         <template #default="{ row }">
           <span class="mono">{{ row.id }}</span>
         </template>
@@ -160,7 +160,7 @@ onMounted(() => {
       <el-table-column label="商品" min-width="230">
         <template #default="{ row }">
           <div class="product-cell">
-            <el-image :src="row.image_url" fit="cover" class="cell-thumb">
+            <el-image :src="row.image_url" :alt="row.name" fit="cover" class="cell-thumb">
               <template #error>
                 <div class="thumb-fallback">{{ row.name.slice(0, 1) }}</div>
               </template>
@@ -199,7 +199,7 @@ onMounted(() => {
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="116" align="right">
+      <el-table-column label="操作" width="140" align="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
           <el-button link type="danger" @click="remove(row)">删除</el-button>

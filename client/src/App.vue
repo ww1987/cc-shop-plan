@@ -143,7 +143,7 @@ function logout() {
 /* 顶部说明条 */
 .notice-bar {
   background: var(--ink);
-  color: rgba(255, 253, 248, 0.72);
+  color: var(--on-ink-muted);
   font-size: 11px;
   letter-spacing: 0.12em;
 }
@@ -172,7 +172,7 @@ function logout() {
 
 .notice-meta {
   margin-left: auto;
-  color: rgba(255, 253, 248, 0.4);
+  color: var(--on-ink-faint);
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.18em;
@@ -183,7 +183,7 @@ function logout() {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(243, 239, 230, 0.92);
+  background: var(--header-glass);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
@@ -207,13 +207,14 @@ function logout() {
   height: 38px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--ink);
+  border: 1.5px solid var(--brand-600);
+  border-radius: var(--radius-control);
   font-family: var(--font-display);
   font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--ink);
-  background: var(--surface);
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--brand-700);
+  background: var(--brand-100);
 }
 
 .brand-text {
@@ -231,7 +232,7 @@ function logout() {
 
 .brand-text small {
   font-size: 9px;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--muted-2);
 }
@@ -248,7 +249,7 @@ function logout() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 0;
+  padding: 12px 0;
   font-size: 14px;
   color: var(--ink-soft);
   transition: color 0.18s ease;
@@ -261,7 +262,7 @@ function logout() {
   right: 0;
   bottom: -2px;
   height: 1px;
-  background: var(--ink);
+  background: var(--brand-600);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 0.22s ease;
@@ -288,10 +289,10 @@ function logout() {
   display: inline-grid;
   place-items: center;
   background: var(--accent);
-  color: #fff;
+  color: var(--surface);
   font-size: 10px;
   font-weight: 600;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   line-height: 1;
   font-family: var(--font-sans);
 }
@@ -310,7 +311,7 @@ function logout() {
   padding: 5px 10px 5px 5px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   cursor: pointer;
   color: var(--ink-soft);
   font-size: 13px;
@@ -343,7 +344,7 @@ function logout() {
 .login-link {
   font-size: 13px;
   color: var(--ink-soft);
-  padding: 6px 2px;
+  padding: 12px 2px;
   border-bottom: 1px solid transparent;
   transition: border-color 0.18s ease;
 }
@@ -353,17 +354,20 @@ function logout() {
 }
 
 .register-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
   font-size: 13px;
   padding: 8px 18px;
-  background: var(--ink);
+  background: var(--brand-600);
   color: var(--surface);
-  border-radius: var(--radius);
-  letter-spacing: 0.06em;
+  border-radius: var(--radius-control);
+  letter-spacing: 0.02em;
   transition: background-color 0.18s ease;
 }
 
 .register-btn:hover {
-  background: var(--accent);
+  background: var(--brand-700);
 }
 
 /* 主区域 */
@@ -422,7 +426,7 @@ function logout() {
   font-family: var(--font-sans);
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--muted-2);
 }

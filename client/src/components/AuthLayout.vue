@@ -16,7 +16,7 @@ defineProps({
         </div>
 
         <div class="aside-copy">
-          <p class="aside-eyebrow">Curated Goods · Since 2026</p>
+          <p class="aside-eyebrow">Pet Supplies · Since 2026</p>
           <h2 class="aside-title"><slot name="aside-title" /></h2>
           <p class="aside-desc"><slot name="aside-desc" /></p>
         </div>
@@ -60,7 +60,7 @@ defineProps({
   gap: 40px;
   padding: 36px 36px 32px;
   background: var(--ink);
-  color: rgba(255, 253, 248, 0.72);
+  color: var(--on-ink-muted);
   min-height: 540px;
 }
 
@@ -68,7 +68,7 @@ defineProps({
   content: '';
   position: absolute;
   inset: 12px;
-  border: 1px solid rgba(255, 253, 248, 0.12);
+  border: 1px solid var(--on-ink-line);
   pointer-events: none;
 }
 
@@ -85,7 +85,7 @@ defineProps({
   height: 34px;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(255, 253, 248, 0.45);
+  border: 1px solid var(--on-ink-line);
   font-family: var(--font-display);
   font-size: 13px;
   color: var(--surface);
@@ -108,7 +108,7 @@ defineProps({
   font-size: 10px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: rgba(255, 253, 248, 0.42);
+  color: var(--on-ink-faint);
   margin-bottom: 18px;
 }
 
@@ -132,9 +132,9 @@ defineProps({
   z-index: 1;
   margin-top: auto;
   padding-top: 22px;
-  border-top: 1px solid rgba(255, 253, 248, 0.14);
+  border-top: 1px solid var(--on-ink-line);
   font-size: 12px;
-  color: rgba(255, 253, 248, 0.6);
+  color: var(--on-ink-muted);
 }
 
 .auth-form-wrap {

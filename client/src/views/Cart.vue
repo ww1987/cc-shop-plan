@@ -1,16 +1,31 @@
 <script setup>
-import { onMounted } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
 import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
 import EmptyState from '../components/EmptyState.vue';
+import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const router = useRouter();
 const cart = useCartStore();
+const loading = ref(true);
+const loadError = ref(false);
 
-onMounted(() => cart.refresh());
+async function loadCart() {
+  loading.value = true;
+  loadError.value = false;
+  try {
+    await cart.refresh();
+  } catch (e) {
+    loadError.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(loadCart);
 
 async function updateQuantity(item, quantity) {
   try {
@@ -45,8 +60,19 @@ function checkout() {
       <router-link to="/" class="back-link">继续挑选 <span aria-hidden="true">→</span></router-link>
     </header>
 
+    <LoadingSkeleton v-if="loading && !cart.items.length" variant="rows" :count="2" />
+
     <EmptyState
-      v-if="!cart.items.length"
+      v-else-if="!loading && loadError"
+      mark="!"
+      title="购物车加载失败"
+      hint="网络开小差了，请检查网络后重试，已加入的商品不会丢失。"
+    >
+      <el-button type="primary" @click="loadCart">重新加载</el-button>
+    </EmptyState>
+
+    <EmptyState
+      v-else-if="!loading && !cart.items.length"
       mark="袋"
       title="购物车还是空的"
       hint="挑几件喜欢的，结算流程已经准备好了。"
@@ -67,7 +93,7 @@ function checkout() {
         <article v-for="item in cart.items" :key="item.id" class="cart-row">
           <div class="line-product">
             <router-link :to="`/products/${item.product_id}`" class="line-thumb" tabindex="-1">
-              <el-image :src="item.image_url" fit="cover" class="thumb-image">
+              <el-image :src="item.image_url" :alt="item.name" fit="cover" class="thumb-image">
                 <template #error>
                   <div class="thumb-fallback">{{ item.name.slice(0, 1) }}</div>
                 </template>

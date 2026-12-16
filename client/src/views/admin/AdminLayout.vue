@@ -71,7 +71,7 @@ const route = useRoute();
   padding: 26px 0 22px;
   background: var(--ink);
   border-radius: var(--radius);
-  color: rgba(255, 253, 248, 0.6);
+  color: var(--on-ink-muted);
 }
 
 .side-top {
@@ -79,7 +79,7 @@ const route = useRoute();
   align-items: center;
   gap: 12px;
   padding: 0 22px 22px;
-  border-bottom: 1px solid rgba(255, 253, 248, 0.14);
+  border-bottom: 1px solid var(--on-ink-line);
 }
 
 .side-mark {
@@ -87,7 +87,7 @@ const route = useRoute();
   height: 36px;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(255, 253, 248, 0.4);
+  border: 1px solid var(--on-ink-faint);
   font-family: var(--font-display);
   font-size: 13px;
   color: var(--surface);
@@ -104,7 +104,7 @@ const route = useRoute();
   font-size: 9px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: rgba(255, 253, 248, 0.35);
+  color: var(--on-ink-faint);
 }
 
 .side-nav {
@@ -121,7 +121,7 @@ const route = useRoute();
   gap: 12px;
   padding: 12px 22px;
   font-size: 13px;
-  color: rgba(255, 253, 248, 0.62);
+  color: var(--on-ink-muted);
   transition: color 0.18s ease, background-color 0.18s ease;
 }
 
@@ -139,12 +139,12 @@ const route = useRoute();
 
 .side-link:hover {
   color: var(--surface);
-  background: rgba(255, 253, 248, 0.06);
+  background: var(--on-ink-fill);
 }
 
 .side-link.active {
   color: var(--surface);
-  background: rgba(255, 253, 248, 0.08);
+  background: var(--on-ink-fill);
 }
 
 .side-link.active::before {
@@ -155,7 +155,7 @@ const route = useRoute();
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.08em;
-  color: rgba(255, 253, 248, 0.3);
+  color: var(--on-ink-faint);
 }
 
 .side-link.active .side-no {
@@ -165,7 +165,7 @@ const route = useRoute();
 .side-foot {
   margin-top: auto;
   padding: 18px 22px 0;
-  border-top: 1px solid rgba(255, 253, 248, 0.14);
+  border-top: 1px solid var(--on-ink-line);
 }
 
 .back-store {
@@ -173,7 +173,7 @@ const route = useRoute();
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: rgba(255, 253, 248, 0.7);
+  color: var(--on-ink-muted);
   transition: color 0.18s ease;
 }
 
@@ -185,7 +185,7 @@ const route = useRoute();
   margin-top: 10px;
   font-size: 10px;
   letter-spacing: 0.06em;
-  color: rgba(255, 253, 248, 0.3);
+  color: var(--on-ink-faint);
 }
 
 .admin-main {
