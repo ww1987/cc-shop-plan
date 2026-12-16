@@ -256,6 +256,45 @@ test('提前离店回补未住夜晚房态，房源不永久少卖（S2S3-D1）'
   assert.equal(resold.status, 200);
 });
 
+test('离店日早于入住日返回 400，房态与笼位占用不变（S2S3-D1 守卫）', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const staff = await api.login('staff', 'staff123');
+  const room = await api.createRoomType(admin, { cageCount: 2, openDays: 10 });
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+
+  const booking = await api.createPaidBooking(user.token, {
+    roomTypeId: room.id,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+  const [cage] = await api.listCages(admin, room.id);
+  assert.equal((await staffCheckIn(staff, booking.id, cage.id)).status, 200);
+
+  const before = api.inventoryByDate(await api.inventory(admin, room.id, today(), addDays(today(), 2)));
+  const invalid = await staffCheckOut(staff, booking.id, addDays(today(), -1));
+  assert.equal(invalid.status, 400);
+  assert.match(invalid.body.message, /不能早于入住日期/);
+
+  const detail = await request(app)
+    .get(`/api/staff/boarding/bookings/${booking.id}`)
+    .set(auth(staff));
+  assert.equal(detail.body.data.status, 'checked_in', '失败不得改变预约状态');
+
+  const assignment = await db.get(
+    "SELECT status, check_out_date FROM boarding_cage_assignments WHERE booking_id = ?",
+    [booking.id]
+  );
+  assert.equal(assignment.status, 'active', '失败不得释放笼位');
+  assert.equal(assignment.check_out_date, addDays(today(), 2));
+
+  const after = api.inventoryByDate(await api.inventory(admin, room.id, today(), addDays(today(), 2)));
+  for (const date of [today(), addDays(today(), 1)]) {
+    assert.equal(after.get(date).available_count, before.get(date).available_count, `${date} 房态不变`);
+  }
+});
+
 test('超期离店：按超期晚数加收房费，历史超期夜不重复扣减房态', async () => {
   const admin = await api.login('admin', 'admin123');
   const staff = await api.login('staff', 'staff123');
@@ -621,6 +660,7 @@ test('笼位冲突提示第一晚；停用/删除返回未来占用日期（AC-E
     addDays(today(), 2),
     addDays(today(), 3),
   ]);
+  assert.equal(deactivate.body.data.conflict_total, 4, '截断时附带总天数');
   assert.match(deactivate.body.message, /等 4 天/);
 
   // 删除同样返回 conflict_dates
@@ -629,6 +669,7 @@ test('笼位冲突提示第一晚；停用/删除返回未来占用日期（AC-E
     .set(auth(admin));
   assert.equal(remove.status, 409);
   assert.equal(remove.body.data.conflict_dates.length, 4);
+  assert.equal(remove.body.data.conflict_total, 4);
 
   // 无未来占用的 C2 可正常停用，并从可选笼位列表消失
   const disableFree = await request(app)

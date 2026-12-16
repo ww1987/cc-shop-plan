@@ -2,16 +2,30 @@ const jwt = require('jsonwebtoken');
 const db = require('../db');
 
 const DEFAULT_SECRET = 'dev-secret';
+// SEC-01：仓库内公开过的示例/占位密钥，生产环境一律拒绝
+const PLACEHOLDER_SECRETS = new Set(['dev-secret', 'dev-only-change-me-please-replace']);
 const JWT_SECRET = process.env.JWT_SECRET || DEFAULT_SECRET;
 const isProduction = process.env.NODE_ENV === 'production';
 
-// 默认密钥等同于无鉴权：生产环境必须显式配置，否则拒绝启动
-if (isProduction && (!process.env.JWT_SECRET || JWT_SECRET === DEFAULT_SECRET)) {
-  // 文案固定，供 AC-DEP-08 在容器日志中断言
-  throw new Error('生产环境必须配置 JWT_SECRET 环境变量（独立随机密钥），拒绝以默认密钥对外提供服务');
+function isPlaceholderSecret(secret) {
+  const value = String(secret || '').trim().toLowerCase();
+  return (
+    !value ||
+    PLACEHOLDER_SECRETS.has(value) ||
+    value.includes('change-me') ||
+    value.includes('dev-only')
+  );
 }
-if (!isProduction && JWT_SECRET === DEFAULT_SECRET) {
-  console.warn('[auth] 正在使用默认 JWT_SECRET，仅限本地开发，请勿用于生产环境');
+
+// 默认/占位密钥等同于无鉴权：生产环境必须显式配置独立随机密钥，否则拒绝启动
+if (isProduction && isPlaceholderSecret(process.env.JWT_SECRET)) {
+  // 文案固定，供 AC-DEP-08 / SEC-01 在容器日志中断言
+  throw new Error(
+    '生产环境必须配置 JWT_SECRET 环境变量（独立随机密钥，禁止使用示例占位值），可用 openssl rand -hex 32 生成'
+  );
+}
+if (!isProduction && isPlaceholderSecret(process.env.JWT_SECRET)) {
+  console.warn('[auth] 正在使用默认/占位 JWT_SECRET，仅限本地开发，请勿用于生产环境');
 }
 
 function sign(payload) {

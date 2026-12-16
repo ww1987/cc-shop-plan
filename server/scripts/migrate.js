@@ -4,7 +4,18 @@
  */
 const { runMigrations } = require('../src/migrate');
 
-const attempts = Number(process.env.MIGRATE_RETRIES || 30);
+// G-05：重试次数必须是正整数，配错时直接失败，避免静默 0 次后“成功”退出
+function parseRetries(value, fallback) {
+  if (value === undefined || value === '') return fallback;
+  const retries = Number(value);
+  if (!Number.isInteger(retries) || retries <= 0) {
+    console.error(`[migrate] MIGRATE_RETRIES 必须是正整数，当前值：${value}`);
+    process.exit(1);
+  }
+  return retries;
+}
+
+const attempts = parseRetries(process.env.MIGRATE_RETRIES, 30);
 const delayMs = Number(process.env.MIGRATE_RETRY_DELAY_MS || 2000);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

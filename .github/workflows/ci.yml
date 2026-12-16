@@ -59,6 +59,8 @@ jobs:
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci
+      # 前端单测：Vitest 用例随前端分支合入后自动生效，本分支无 test 脚本时不阻塞
+      - run: npm run test --if-present
       - run: npm run build
 
   deploy:
@@ -68,9 +70,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # AC-DEP-01：全新环境只需 .env 即可起站，CI 用样例文件生成
+      # AC-DEP-01：全新环境只需 .env 即可起站；SEC-01 要求真实密钥（示例值为空/占位）
       - name: 生成 .env
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
+          sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=$(openssl rand -hex 16)|" .env
+          grep -q '^JWT_SECRET=[0-9a-f]\{64\}$' .env
 
       - name: compose 配置校验 (AC-DEP-10)
         run: docker compose config -q
@@ -102,12 +108,14 @@ jobs:
           # API 404 必须保持 JSON，不被回退成 index.html
           body=$(curl -fsS http://localhost:8080/api/not-exist || true)
           echo "$body" | grep -q '"code":404'
-          # 缺少 JWT_SECRET 时 api 必须退出并打印固定文案（AC-DEP-08）
-          if JWT_SECRET= docker compose run -T --rm --no-deps -e JWT_SECRET= api node src/index.js 2>&1 | grep -q '必须配置 JWT_SECRET'; then
-            echo 'JWT_SECRET 缺失时正确拒绝启动'
-          else
-            echo 'JWT_SECRET 缺失时未按预期退出'; exit 1
-          fi
+          # 缺失/占位 JWT_SECRET 都必须退出并打印固定文案（AC-DEP-08 / SEC-01）
+          for secret in '' 'dev-only-change-me-please-replace'; do
+            if docker compose run -T --rm --no-deps -e JWT_SECRET="$secret" api node src/index.js 2>&1 | grep -q '必须配置 JWT_SECRET'; then
+              echo "JWT_SECRET=${secret:-<空>} 时正确拒绝启动"
+            else
+              echo "JWT_SECRET=${secret:-<空>} 时未按预期退出"; exit 1
+            fi
+          done
 
       - name: 收集容器日志
         if: failure()

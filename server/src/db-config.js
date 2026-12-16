@@ -25,6 +25,9 @@ const baseConfig = {
   port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD === undefined ? '' : process.env.DB_PASSWORD,
+  // MySQL 8 默认 caching_sha2_password：无 TLS 的内网连接需允许获取 RSA 公钥才能完成首次认证。
+  // 对外部数据库建议启用 TLS 或设置 DB_ALLOW_PUBLIC_KEY_RETRIEVAL=false。
+  allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL !== 'false',
 };
 
 const poolSize = Number(process.env.DB_POOL_SIZE || 10);
@@ -61,6 +64,20 @@ async function createRootConnection({ multipleStatements = false } = {}) {
 
 async function ensureDatabase(name = databaseName) {
   assertDatabaseName(name);
+  // 已有库直接复用：应用账号通常只有本库权限，不应依赖 CREATE DATABASE 权限
+  try {
+    const probe = await mysql.createConnection({
+      ...baseConfig,
+      database: name,
+      charset: 'utf8mb4',
+      timezone,
+    });
+    await probe.end();
+    return;
+  } catch (error) {
+    if (error.code !== 'ER_BAD_DB_ERROR') throw error;
+  }
+
   const connection = await createRootConnection();
   try {
     await connection.query(
