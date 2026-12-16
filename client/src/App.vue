@@ -112,7 +112,7 @@ function logout() {
           <span class="brand-mark">CC</span>
           <div>
             <p class="footer-slogan">为毛孩子挑选安心的好东西</p>
-            <p class="footer-desc">Vue 3 · Express · SQLite 构建的宠物用品演示商店，覆盖宠物档案、寄养预约、商品、购物车与订单全流程。</p>
+            <p class="footer-desc">Vue 3 · Express · MySQL 构建的宠物用品演示商店，覆盖宠物档案、寄养预约、商品、购物车与订单全流程。</p>
           </div>
         </div>
         <div class="footer-cols">
