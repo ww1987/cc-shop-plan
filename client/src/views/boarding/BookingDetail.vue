@@ -59,6 +59,15 @@ const refundText = computed(() => {
   return `已退 ${formatMoney(value.refund_cents)}（${rate}%）`;
 });
 
+const balanceDue = computed(() =>
+  Math.max(
+    0,
+    Number(booking.value?.balance_cents || 0) - Number(booking.value?.balance_paid_cents || 0)
+  )
+);
+const hasCheckin = computed(() => Boolean(booking.value?.checkin_at));
+const hasCheckout = computed(() => Boolean(booking.value?.actual_check_out_date));
+
 async function fetchBooking() {
   loading.value = true;
   loadError.value = false;
@@ -236,7 +245,85 @@ onBeforeUnmount(() => clearInterval(timer));
                 <dt>入住宠物</dt>
                 <dd>{{ booking.pet_name }} · {{ petSpeciesLabel(booking.pet_species) }}</dd>
               </div>
+              <div>
+                <dt>门店接单</dt>
+                <dd>{{ booking.store_confirmed_at || '待门店接单' }}</dd>
+              </div>
             </dl>
+          </section>
+
+          <section v-if="hasCheckin" class="info-card">
+            <h2 class="card-title">入住登记</h2>
+            <dl class="info-grid">
+              <div>
+                <dt>笼位编号</dt>
+                <dd class="mono">{{ booking.cage_code || '—' }}</dd>
+              </div>
+              <div>
+                <dt>实际入住时间</dt>
+                <dd>{{ booking.checkin_at }}</dd>
+              </div>
+              <div>
+                <dt>入住体重</dt>
+                <dd>
+                  {{
+                    booking.checkin_weight_kg !== null && booking.checkin_weight_kg !== undefined
+                      ? `${booking.checkin_weight_kg} kg`
+                      : '未称重'
+                  }}
+                </dd>
+              </div>
+              <div class="span-3">
+                <dt>健康备注</dt>
+                <dd>{{ booking.checkin_health || '未填写' }}</dd>
+              </div>
+              <div class="span-3">
+                <dt>随身物品</dt>
+                <dd>{{ booking.checkin_belongings || '未填写' }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section v-if="hasCheckout" class="info-card">
+            <h2 class="card-title">离店报告</h2>
+            <dl class="info-grid">
+              <div>
+                <dt>实际离店日期</dt>
+                <dd>{{ booking.actual_check_out_date }} {{ weekdayLabel(booking.actual_check_out_date) }}</dd>
+              </div>
+              <div>
+                <dt>超期晚数</dt>
+                <dd>
+                  <span :class="{ 'is-overdue': booking.overdue_nights > 0 }">
+                    {{ booking.overdue_nights || 0 }} 晚
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>超期加收</dt>
+                <dd>{{ formatMoney(booking.surcharge_cents || 0) }}</dd>
+              </div>
+              <div>
+                <dt>尾款金额</dt>
+                <dd>{{ formatMoney(booking.balance_cents || 0) }}</dd>
+              </div>
+              <div>
+                <dt>尾款已结清</dt>
+                <dd>{{ formatMoney(booking.balance_paid_cents || 0) }}</dd>
+              </div>
+              <div>
+                <dt>结清时间</dt>
+                <dd>{{ booking.settled_at || '未结清' }}</dd>
+              </div>
+            </dl>
+            <p class="report-hint" :class="{ 'is-due': balanceDue > 0 }">
+              <template v-if="balanceDue > 0">
+                尾款 {{ formatMoney(balanceDue) }} 待门店结清，结清后预约会标记为已完成。
+              </template>
+              <template v-else>
+                尾款已结清，寄养服务已完成；笼位占用已在离店时释放。
+              </template>
+            </p>
           </section>
 
           <section class="info-card">
@@ -259,6 +346,18 @@ onBeforeUnmount(() => clearInterval(timer));
               <div>
                 <dt>已支付</dt>
                 <dd>{{ formatMoney(booking.paid_cents) }}</dd>
+              </div>
+              <div v-if="booking.surcharge_cents">
+                <dt>超期加收（{{ booking.overdue_nights }} 晚）</dt>
+                <dd>{{ formatMoney(booking.surcharge_cents) }}</dd>
+              </div>
+              <div v-if="booking.balance_cents">
+                <dt>尾款</dt>
+                <dd>{{ formatMoney(booking.balance_cents) }}</dd>
+              </div>
+              <div v-if="booking.balance_paid_cents" class="refund-row">
+                <dt>尾款已结清</dt>
+                <dd>{{ formatMoney(booking.balance_paid_cents) }}</dd>
               </div>
               <div v-if="booking.refund_cents !== null && booking.refund_cents !== undefined" class="refund-row">
                 <dt>已退定金</dt>
@@ -315,6 +414,32 @@ onBeforeUnmount(() => clearInterval(timer));
             </p>
           </template>
 
+          <template v-else-if="booking.status === 'checked_in'">
+            <p class="action-title">已入住</p>
+            <p class="action-hint">
+              笼位 <span class="mono">{{ booking.cage_code || '—' }}</span>。离店时门店会按实际离店日结算超期加收与尾款，
+              进度会同步到本页，入住期间不支持在线取消。
+            </p>
+          </template>
+
+          <template v-else-if="booking.status === 'checked_out'">
+            <p class="action-title">{{ balanceDue > 0 ? '已离店，待结算' : '尾款已结清' }}</p>
+            <p v-if="balanceDue > 0" class="action-charge">{{ formatMoney(balanceDue) }}</p>
+            <p class="action-hint">
+              <template v-if="balanceDue > 0">
+                尾款 = 房费 − 定金 + 超期加收（{{ booking.overdue_nights || 0 }} 晚），门店结清后预约完成。
+              </template>
+              <template v-else>尾款已结清，等待门店完成预约即可结束流程。</template>
+            </p>
+          </template>
+
+          <template v-else-if="booking.status === 'completed'">
+            <p class="action-title">已完成</p>
+            <p class="action-hint">
+              本次寄养已完成结算，离店报告与笼位记录可在左侧查看，欢迎下次再来。
+            </p>
+          </template>
+
           <template v-else>
             <p class="action-title">预约已结束</p>
             <p class="action-hint">
@@ -328,7 +453,7 @@ onBeforeUnmount(() => clearInterval(timer));
             <p class="cancel-hint">取消前会展示退款金额与扣除项，需再次确认。</p>
           </div>
 
-          <ul class="policy-list">
+          <ul v-if="canPay || canCancel" class="policy-list">
             <li>距入住超过 48 小时：全额退定金</li>
             <li>48 小时内且非入住当日：退 50%</li>
             <li>入住当日取消：定金不退</li>
@@ -611,6 +736,34 @@ onBeforeUnmount(() => clearInterval(timer));
   font-family: var(--font-display);
   font-size: 18px;
   color: var(--ink);
+}
+
+.action-charge {
+  font-family: var(--font-display);
+  font-size: 28px;
+  color: var(--brand-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.is-overdue {
+  color: var(--danger);
+}
+
+.report-hint {
+  margin-top: 14px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--moss);
+  background: var(--el-color-success-light-9);
+  border: 1px solid var(--el-color-success-light-7);
+  border-radius: var(--radius-control);
+}
+
+.report-hint.is-due {
+  color: var(--brand-700);
+  background: var(--brand-100);
+  border-color: var(--el-color-primary-light-7);
 }
 
 .countdown {

@@ -47,6 +47,10 @@ async function submit() {
         <span>管理员</span>
         <code>admin / admin123</code>
       </div>
+      <div class="demo-row">
+        <span>门店店员</span>
+        <code>staff / staff123</code>
+      </div>
     </template>
 
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit">

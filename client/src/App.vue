@@ -9,6 +9,7 @@ const cart = useCartStore();
 const router = useRouter();
 
 const isAdmin = computed(() => auth.user?.role === 'admin');
+const canWorkbench = computed(() => ['staff', 'admin'].includes(auth.user?.role));
 const initial = computed(() => (auth.user?.username || '?').slice(0, 1).toUpperCase());
 
 onMounted(() => {
@@ -62,6 +63,7 @@ function logout() {
             <span v-if="cart.count" class="nav-count">{{ cart.count }}</span>
           </router-link>
           <router-link to="/orders" class="nav-link">我的订单</router-link>
+          <router-link v-if="canWorkbench" to="/staff" class="nav-link">门店工作台</router-link>
           <router-link v-if="isAdmin" to="/admin" class="nav-link">管理后台</router-link>
         </nav>
 
@@ -78,6 +80,7 @@ function logout() {
                   <el-dropdown-item @click="router.push('/pets')">我的宠物</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/orders')">我的订单</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/boarding/bookings')">我的预约</el-dropdown-item>
+                  <el-dropdown-item v-if="canWorkbench" @click="router.push('/staff')">门店工作台</el-dropdown-item>
                   <el-dropdown-item v-if="isAdmin" @click="router.push('/admin')">管理后台</el-dropdown-item>
                   <el-dropdown-item divided @click="logout">退出登录</el-dropdown-item>
                 </el-dropdown-menu>

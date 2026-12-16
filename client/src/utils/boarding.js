@@ -102,3 +102,61 @@ export function refundTierHint(tier) {
     }[tier] || { label: '', tone: 'neutral' }
   );
 }
+
+// ---------- 切片 3：笼位、门店工作台与后台维护 ----------
+export const cageStatusMap = {
+  active: { label: '可用', tone: 'green' },
+  maintenance: { label: '维修', tone: 'warn' },
+  inactive: { label: '停用', tone: 'neutral' },
+};
+
+export const roomTypeStatusMap = {
+  active: { label: '开放', tone: 'green' },
+  inactive: { label: '已下架', tone: 'neutral' },
+};
+
+// 门店工作台筛选：按聚合口径而非单一状态
+export const WORKBENCH_TABS = [
+  { value: 'arrivals', label: '今日待入住' },
+  { value: 'departures', label: '今日待离店' },
+  { value: 'pending', label: '待处理' },
+];
+
+export const ADMIN_BOARDING_FILTERS = [
+  { value: '', label: '全部' },
+  { value: 'pending_payment', label: '待支付' },
+  { value: 'confirmed', label: '已确认' },
+  { value: 'checked_in', label: '已入住' },
+  { value: 'checked_out', label: '待结算' },
+  { value: 'completed', label: '已完成' },
+  { value: 'cancelled', label: '已取消' },
+  { value: 'rejected', label: '已拒单' },
+  { value: 'no_show', label: '未到店' },
+];
+
+export function todayISO() {
+  return toISODate(new Date());
+}
+
+// 超期单价：下单快照最后一晚价格，缺失时回退房型日价
+export function lastNightPriceCents(booking, fallbackCents = 0) {
+  const nightly = booking?.nightly || [];
+  return nightly.length ? nightly[nightly.length - 1].price_cents : fallbackCents;
+}
+
+// 与后端同一口径：尾款 = 房费 - 定金 + 超期加收
+export function settlePreview(booking, actualDate) {
+  const roomTotal = Number(booking?.room_total_cents || 0);
+  const deposit = Number(booking?.deposit_cents || 0);
+  const base = Math.max(0, roomTotal - deposit);
+  const overdue = Math.max(0, nightsBetween(booking?.check_out_date, actualDate));
+  const surcharge = overdue * lastNightPriceCents(booking, 0);
+  return { overdue, surcharge, base, balance: base + surcharge };
+}
+
+// 金额兜底：优先分，其次元
+export function centsOf(value, centsKey, yuanKey) {
+  if (value?.[centsKey] !== undefined && value?.[centsKey] !== null) return Number(value[centsKey]);
+  return Math.round(Number(value?.[yuanKey] || 0) * 100);
+}
+

@@ -1,7 +1,11 @@
 <script setup>
+import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 
 const route = useRoute();
+const roomActive = computed(() =>
+  ['admin-boarding-room-types', 'admin-boarding-cages', 'admin-boarding-inventory'].includes(route.name)
+);
 </script>
 
 <template>
@@ -40,9 +44,26 @@ const route = useRoute();
           <span class="side-no">03</span>
           订单管理
         </router-link>
+        <router-link
+          to="/admin/boarding/room-types"
+          class="side-link"
+          :class="{ active: roomActive }"
+        >
+          <span class="side-no">04</span>
+          寄养房型
+        </router-link>
+        <router-link
+          to="/admin/boarding/bookings"
+          class="side-link"
+          :class="{ active: route.name === 'admin-boarding-bookings' }"
+        >
+          <span class="side-no">05</span>
+          寄养预约
+        </router-link>
       </nav>
 
       <div class="side-foot">
+        <router-link to="/staff" class="back-store"><span aria-hidden="true">→</span> 门店工作台</router-link>
         <router-link to="/" class="back-store"><span aria-hidden="true">←</span> 返回商店</router-link>
         <p class="side-note">演示数据 · 修改立即生效</p>
       </div>
@@ -166,6 +187,9 @@ const route = useRoute();
   margin-top: auto;
   padding: 18px 22px 0;
   border-top: 1px solid var(--on-ink-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .back-store {
@@ -182,7 +206,7 @@ const route = useRoute();
 }
 
 .side-note {
-  margin-top: 10px;
+  margin-top: 2px;
   font-size: 10px;
   letter-spacing: 0.06em;
   color: var(--on-ink-faint);

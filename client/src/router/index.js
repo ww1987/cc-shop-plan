@@ -42,6 +42,18 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/staff',
+    name: 'staff-workbench',
+    component: () => import('../views/staff/Workbench.vue'),
+    meta: { requiresAuth: true, requiresStaff: true },
+  },
+  {
+    path: '/staff/bookings/:id',
+    name: 'staff-booking-detail',
+    component: () => import('../views/staff/StaffBookingDetail.vue'),
+    meta: { requiresAuth: true, requiresStaff: true },
+  },
+  {
     path: '/checkout',
     name: 'checkout',
     component: () => import('../views/Checkout.vue'),
@@ -63,6 +75,26 @@ const routes = [
       { path: 'products', name: 'admin-products', component: () => import('../views/admin/ProductManage.vue') },
       { path: 'categories', name: 'admin-categories', component: () => import('../views/admin/CategoryManage.vue') },
       { path: 'orders', name: 'admin-orders', component: () => import('../views/admin/OrderManage.vue') },
+      {
+        path: 'boarding/room-types',
+        name: 'admin-boarding-room-types',
+        component: () => import('../views/admin/RoomTypeManage.vue'),
+      },
+      {
+        path: 'boarding/room-types/:id/cages',
+        name: 'admin-boarding-cages',
+        component: () => import('../views/admin/CageManage.vue'),
+      },
+      {
+        path: 'boarding/room-types/:id/inventory',
+        name: 'admin-boarding-inventory',
+        component: () => import('../views/admin/InventoryCalendar.vue'),
+      },
+      {
+        path: 'boarding/bookings',
+        name: 'admin-boarding-bookings',
+        component: () => import('../views/admin/BoardingBookings.vue'),
+      },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -76,6 +108,9 @@ router.beforeEach((to) => {
     return { path: '/login', query: { redirect: to.fullPath } };
   }
   if (to.meta.requiresAdmin && !auth.isAdmin) {
+    return { path: '/' };
+  }
+  if (to.meta.requiresStaff && !auth.canWorkbench) {
     return { path: '/' };
   }
 });
