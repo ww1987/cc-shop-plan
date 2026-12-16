@@ -300,10 +300,17 @@ function extendCageAssignment(bookingId, newCheckOutDate) {
     `UPDATE boarding_inventory SET available_count = available_count - 1
      WHERE room_type_id = ? AND stay_date = ? AND available_count >= 1`
   );
+  const today = shanghaiToday();
   for (const date of extensionDates) {
     const row = getInventory.get(assignment.room_type_id, date);
-    // 该晚未开放房态（历史日期已不可再售）时无需扣减；已开放但已售满则拒绝超期
+    // 该晚未开放房态（历史日期已不可再售）时无需扣减
     if (!row) continue;
+    if (date < today) {
+      // 历史夜已不可售：尽力扣到 0 即可，绝不阻断合法离店（T-01）
+      if (row.available_count > 0) decInventory.run(assignment.room_type_id, date);
+      continue;
+    }
+    // 今天及未来：售满则拒绝超期，由调用方事务整体回滚（AC-B-24）
     if (row.available_count < 1) {
       throw new HttpError(409, `后续日期笼位不足（${date}），请先换笼或调整离店日期`);
     }
