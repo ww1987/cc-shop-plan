@@ -52,7 +52,7 @@
 
 <header class="topbar">
   <h1>宠物商城（寄养 + 用品）需求分析</h1>
-  <div class="sub">cc-shop-plan · 宠物品类（寄养 + 用品） · 需求分析文档 v0.2（7 项关键规则已确认） · 编制日期 2026-12-16</div>
+  <div class="sub">cc-shop-plan · 宠物品类（寄养 + 用品） · 需求分析文档 v0.3（含美术风格需求） · 编制日期 2026-12-16</div>
 </header>
 
 <div class="layout">
@@ -67,8 +67,9 @@
     <a href="#s7">7. 待确认问题</a>
     <a href="#s8">8. 复用与新增（基于 README 与现有代码）</a>
     <a href="#s9">9. P0 交付切片（不含排期）</a>
-    <a href="#s10">10. 已确认决策</a>
-    <a href="#s11">11. 变更记录</a>
+    <a href="#s10">10. 前端美术风格需求分析</a>
+    <a href="#s11">11. 已确认决策</a>
+    <a href="#s12">12. 变更记录</a>
   </nav>
 
   <main>
@@ -78,13 +79,13 @@
 <th>内容</th>
 </tr></thead>
 <tbody>
-<tr><td>文档版本</td><td>v0.2（需求分析草案；7 项关键业务规则已确认，决策记录见 §10）</td></tr>
+<tr><td>文档版本</td><td>v0.3（新增美术风格需求章节；7 项关键业务规则已确认，决策记录见 §11）</td></tr>
 <tr><td>编写日期</td><td>2026-12-16</td></tr>
 <tr><td>输入依据</td><td>仓库 <code>cc-shop-plan</code> 的 <code>README.md</code>、<code>server/</code>、<code>client/</code> 源码；《cc-shop-plan 需求知识库》</td></tr>
-<tr><td>覆盖范围</td><td>目标用户与场景、范围与边界、核心业务流程、功能清单与优先级、验收标准、待确认问题、复用与新增能力</td></tr>
+<tr><td>覆盖范围</td><td>目标用户与场景、范围与边界、核心业务流程、功能清单与优先级、验收标准、待确认问题、复用与新增能力、前端美术风格需求与 design tokens</td></tr>
 <tr><td>标注约定</td><td><span class="tag t-doc">复用</span>现有能力可直接沿用；<span class="tag t-sug">改造</span>需改字段/接口/页面；<span class="tag t-sug">新增</span>当前代码中不存在；<span class="tag t-todo">待确认</span>业务未定义，需澄清后才可作为验收依据；优先级 <strong>P0</strong> 必须（首个闭环）/ <strong>P1</strong> 应该 / <strong>P2</strong> 可选</td></tr>
 </tbody></table>
-    <div class="note info">本文只做需求层结论，不涉及实现方案。所有涉及金额、时限、比例、规则的数值均为<strong>建议值</strong>，标注 <code>Q-xx</code> 的条目确认后才能写入验收基线。v0.2 起 7 项关键规则已由业务方确认，并固化到 §3.3 业务规则、§4 流程说明与 §6 验收标准，决策记录见 §10。</div>
+    <div class="note info">本文只做需求层结论，不涉及实现方案。所有涉及金额、时限、比例、规则的数值均为<strong>建议值</strong>，标注 <code>Q-xx</code> 的条目确认后才能写入验收基线。v0.2 起 7 项关键规则已由业务方确认，并固化到 §3.3 业务规则、§4 流程说明与 §6 验收标准，决策记录见 §11。</div>
     <h2 id="s1">1. 结论摘要</h2>
     <ol><li><strong>定位变化</strong>：从"全品类演示商城"转为"宠物垂类商城"，业务由一条（用品零售）变为两条（<strong>寄养服务</strong> + <strong>用品零售</strong>），两条线共享账号、宠物档案与后台，但<strong>订单模型、状态机、履约方式不同，必须分开建模与结算</strong>。</li><li><strong>可复用面较大</strong>：账号与 JWT 鉴权、商品浏览/搜索/筛选/分页、购物车、用品下单与模拟支付、后台商品/分类/订单管理，现有代码均可直接或小改造复用（详见 §8）。</li><li><strong>真正的新增集中在三块</strong>：①宠物档案（寄养的前置条件）；②房型 × 日期的房态与预约单（含入住/离店/尾款）；③用品售后单。</li><li><strong>现有实现有一个必须修复的隐患</strong>：下单库存"先查后扣"且扣减无下限条件（<code>server/src/routes/orders.js</code>），并发下会超卖。寄养的"房态占用"是同类问题，且后果更直接（同一笼位被订两次），必须在需求层把"互斥"写成硬性验收标准。</li><li><strong>关键业务规则已于 v0.2 确认</strong>：按晚计费（离店日不计）、取消退款分档（48 小时外全退 / 48 小时内扣 50% / 入住当日不退款）、仅疫苗硬校验、售后完成后 7 天内、v1 不做 SKU、寄养独立表与独立状态机、房态与库存严格不超卖。相关规则已写入验收标准，P0 可按"算得对"验收；仍未关闭的阻塞项仅剩房态粒度（Q-B-01），见 §7。</li></ol>
     <h2 id="s2">2. 目标用户与场景</h2>
@@ -538,7 +539,7 @@
 <tr><td>AC-DATA-02</td><td>全新数据库</td><td>按演示脚本走完"建档 → 预约 → 支付 → 入住 → 离店 → 用品下单 → 支付 → 发货 → 售后"</td><td>全链路无阻塞，每步状态与 §4 状态机一致</td></tr>
 </tbody></table>
     <h2 id="s7">7. 待确认问题</h2>
-    <p>按阻塞程度排序：<strong>阻塞</strong> = 不确认无法定验收标准；<strong>高</strong> = 影响数据模型；<strong>中</strong> = 影响交互与文案；<strong>低</strong> = 可后置。标 <span class="tag t-doc">已关闭</span> 的条目已于 v0.2 确认，结论取「建议默认」列，汇总见 §10，无需再议。</p>
+    <p>按阻塞程度排序：<strong>阻塞</strong> = 不确认无法定验收标准；<strong>高</strong> = 影响数据模型；<strong>中</strong> = 影响交互与文案；<strong>低</strong> = 可后置。标 <span class="tag t-doc">已关闭</span> 的条目已于 v0.2 确认，结论取「建议默认」列，汇总见 §11，无需再议。</p>
     <h3>7.1 业务规则与计费</h3>
     <table>
 <thead><tr>
@@ -716,7 +717,254 @@
 <tr><td>切片 4：售后闭环</td><td>依赖切片 1 的用品订单：售后申请、7 天时限校验、审批、模拟退款、进度展示</td><td>完成一次完整售后，时限边界正确；AC-AS-01~05、AC-AS-07、AC-AS-08 通过</td></tr>
 </tbody></table>
     <div class="note info">切片顺序的理由：寄养的前置是宠物档案，用品售后依赖订单完成态；先把"能订且不超卖"做实，再补履约与售后，可保证每个切片都能独立演示。</div>
-    <h2 id="s10">10. 已确认决策</h2>
+    <h2 id="s10">10. 前端美术风格需求分析</h2>
+    <p class="lede">本章定义宠物主题商城的视觉与语气基线，目标是让使用者感到<strong>友好、安心</strong>，同时避免幼稚化。所有规范以"可验收"为前提：能落到 token、能截图比对、能用工具检测，而不是"感觉好看"。定位一句话：<strong>像一家干净明亮、有耐心的社区宠物店</strong>。</p>
+
+    <h3>10.1 风格定位与关键词</h3>
+    <table>
+<thead><tr>
+<th>关键词</th>
+<th>在本产品中的含义</th>
+<th>明确避免的反面</th>
+</tr></thead>
+<tbody>
+<tr><td>友好</td><td>主动招呼、语气自然、每个空状态都给出下一步建议</td><td>卖萌叠词、表情包轰炸、感叹号连用</td></tr>
+<tr><td>安心</td><td>价格、取消政策、疫苗要求在下单前前置；状态全程可追踪</td><td>隐藏条款、制造紧迫感、"仅剩 1 件"式恐吓</td></tr>
+<tr><td>干净</td><td>暖白底、留白充分、单一强调色、边界清晰</td><td>糖果色高饱和、满屏贴纸与气泡</td></tr>
+<tr><td>可信</td><td>真实宠物与真实门店照片；售后有明确出口与时限</td><td>AI 感塑料宠物图、夸张承诺、无水印素材图</td></tr>
+<tr><td>专业</td><td>成人向排版、信息密度可控、后台高效</td><td>儿童 App 式大圆角、手写体、Q 版大头插画</td></tr>
+<tr><td>有温度</td><td>克制的插画与微动效，用于情绪节点而非装饰</td><td>冷科技风（深色 + 霓虹蓝）、医用冷感</td></tr>
+</tbody></table>
+    <p><strong>四条设计原则</strong></p>
+    <ol>
+      <li><strong>信息优先于装饰</strong>：价格、日期、可售状态、取消政策的视觉权重必须高于插画与背景。</li>
+      <li><strong>情绪靠配色与留白</strong>：不靠贴纸与 emoji；单屏插画最多 1 处，仅出现在空状态、引导与成功页。</li>
+      <li><strong>拟人化克制</strong>：用轮廓插画与真实照片表达"宠物"，不用卡通形象承担功能语义，不用 emoji 当图标。</li>
+      <li><strong>成人向基线</strong>：正文 14–15px、行高 1.7、卡片圆角 12px，拒绝儿童化的超大圆角、手写字体与拟声词。</li>
+    </ol>
+
+    <h3>10.2 目标用户与情绪目标</h3>
+    <p>三类使用者：<strong>25–40 岁城市养宠人</strong>（主力，决策谨慎、价格敏感但不将就）、<strong>节假日寄养的出差/返乡人群</strong>（时间紧、最怕不靠谱）、<strong>门店店员</strong>（要快、要准、要能一眼看到待办）。</p>
+    <table>
+<thead><tr>
+<th>接触点</th>
+<th>期望情绪</th>
+<th>设计手段</th>
+<th>需要避免的情绪</th>
+</tr></thead>
+<tbody>
+<tr><td>首页</td><td>"这里是给宠物的地方，干净、可信"</td><td>真实宠物照片 + 暖白底 + 寄养/用品双入口 + 信任条</td><td>杂乱、促销轰炸</td></tr>
+<tr><td>商品列表</td><td>轻松、不被打扰</td><td>稳定网格、可预期的筛选与排序、无倒计时</td><td>焦虑</td></tr>
+<tr><td>商品详情</td><td>心里有数</td><td>规格、适用阶段、保质期、库存前置</td><td>疑虑</td></tr>
+<tr><td>宠物档案</td><td>被认真对待</td><td>分步表单、健康字段有解释文案、进度可见</td><td>麻烦、被审问</td></tr>
+<tr><td>寄养预约</td><td>安心</td><td>逐晚价格、"共 N 晚"、政策前置、可订状态实时</td><td>怕订不上、怕被坑</td></tr>
+<tr><td>订单与售后</td><td>有人负责</td><td>状态时间线 + 处理时限 + 可联系入口</td><td>无助</td></tr>
+<tr><td>后台与工作台</td><td>高效、专注</td><td>高密度表格、状态色统一、弱化品牌色</td><td>疲劳、误操作</td></tr>
+</tbody></table>
+    <div class="note info">情绪优先级：<strong>安心 &gt; 友好 &gt; 愉悦</strong>。当"可爱"与"清晰"冲突时，一律选择清晰。</div>
+
+    <h3>10.3 色彩</h3>
+    <p>整体为<strong>暖中性底 + 深暖橙强调</strong>，绿色只承担"健康/已确认"语义，避免出现大面积高饱和。主色使用面积建议 ≤ 页面可视面积的 10%，一屏不超过两个强调色。</p>
+    <table>
+<thead><tr>
+<th>Token</th>
+<th>建议值</th>
+<th>用途</th>
+</tr></thead>
+<tbody>
+<tr><td><code>--brand-700</code></td><td>#A3441A</td><td>按下态、深色文字强调</td></tr>
+<tr><td><code>--brand-600</code></td><td>#B94F1C</td><td>主按钮、主链接（白字对比度约 5:1）</td></tr>
+<tr><td><code>--brand-500</code></td><td>#D9662B</td><td>图标、描边、图形强调（不承载小号正文）</td></tr>
+<tr><td><code>--brand-100</code></td><td>#FBEDE4</td><td>选中底、标签底、浅色分区</td></tr>
+<tr><td><code>--accent-green</code></td><td>#2F7D5D</td><td>"已确认 / 健康 / 疫苗有效 / 成功"</td></tr>
+<tr><td><code>--ink-900</code></td><td>#1F2933</td><td>标题与正文主色</td></tr>
+<tr><td><code>--ink-700</code></td><td>#3E4C59</td><td>次级标题</td></tr>
+<tr><td><code>--ink-500</code></td><td>#5C6875</td><td>辅助说明文字（对暖白底 ≥ 4.5:1）</td></tr>
+<tr><td><code>--line</code></td><td>#E7E2DC</td><td>描边、分割线（暖灰，不用冷蓝灰）</td></tr>
+<tr><td><code>--canvas</code></td><td>#FAF8F6</td><td>页面背景（替代现有 <code>#f5f7fa</code>）</td></tr>
+<tr><td><code>--surface</code></td><td>#FFFFFF</td><td>卡片、弹层</td></tr>
+<tr><td><code>--warn</code> / <code>--danger</code> / <code>--info</code></td><td>#A9701B / #B3453F / #3D6FA6</td><td>警示 / 错误与退款 / 中性提示</td></tr>
+</tbody></table>
+    <ul>
+      <li><strong>状态色统一映射</strong>：待支付（warn）、已确认/已支付（info 或 green）、已入住/已发货（brand）、已完成（green）、已取消/已退款（ink-500 + danger 文字），前台、后台、预约三处必须同一套。</li>
+      <li><strong>对比度</strong>：正文与辅助文字 ≥ 4.5:1，≥ 18.7px 的粗体标题 ≥ 3:1；上表数值为按此标准挑选，落地仍需用工具复核。</li>
+      <li><strong>禁用</strong>：渐变大背景、饱和红配绿、纯黑 #000 正文、纯白大底 + 高饱和主色块铺满。</li>
+      <li><strong>Element Plus 接入</strong>：通过覆盖 <code>--el-color-primary</code> 及其 <code>light-3/5/7/8/9</code> 派生色实现，不在组件内写死十六进制色值。</li>
+    </ul>
+
+    <h3>10.4 字体与排版</h3>
+    <table>
+<thead><tr>
+<th>层级</th>
+<th>字号 / 行高</th>
+<th>字重</th>
+<th>使用场景</th>
+</tr></thead>
+<tbody>
+<tr><td>页面主标题</td><td>28 / 36</td><td>600</td><td>首页主视觉、结果页</td></tr>
+<tr><td>区块标题</td><td>20 / 30</td><td>600</td><td>页面内分区</td></tr>
+<tr><td>卡片标题</td><td>16 / 26</td><td>600</td><td>商品名、房型名、预约号</td></tr>
+<tr><td>正文</td><td>14.5 / 1.75</td><td>400</td><td>说明、条款、表单</td></tr>
+<tr><td>辅助文字</td><td>12.5 / 1.6</td><td>400</td><td>时间、库存、政策补充</td></tr>
+<tr><td>价格</td><td>20 / 28</td><td>700</td><td>需与正文明显区分，使用 <code>tabular-nums</code></td></tr>
+</tbody></table>
+    <ul>
+      <li><strong>字体栈</strong>：<code>-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif</code>；<strong>不引入外链字体</strong>（离线演示环境会失败）。</li>
+      <li><strong>中文排版</strong>：不使用斜体、不加大字间距（≤ 0.5px）、不整段加粗；标题层级不超过 3 级。</li>
+      <li><strong>字数控制</strong>：按钮 2–6 字；卡片标题 ≤ 16 字（超出省略并提供完整信息入口）；说明文案 ≤ 2 行。</li>
+      <li><strong>金额与日期</strong>：数字用等宽数字，金额统一 <code>¥</code> + 两位小数，日期统一 <code>YYYY-MM-DD</code>，跨天区间写"12-20 至 12-22（2 晚）"。</li>
+    </ul>
+
+    <h3>10.5 形状、间距、阴影、图标、插画与图片</h3>
+    <table>
+<thead><tr>
+<th>项</th>
+<th>规范</th>
+<th>说明</th>
+</tr></thead>
+<tbody>
+<tr><td>圆角</td><td>卡片 12px、按钮 8px、输入框 8px、图片 12px、标签胶囊 999px</td><td>卡片圆角禁止超过 16px，避免幼态；同一页面圆角不超过 3 种</td></tr>
+<tr><td>间距</td><td>4 的倍数；页面内边距 24/32；卡片内 16–24；列表行高 44–56</td><td>用间距建立分组，不靠分割线堆叠</td></tr>
+<tr><td>描边与阴影</td><td>普通卡片用 1px <code>--line</code>；浮层用 <code>0 8px 24px rgba(31,41,51,.08)</code></td><td>禁止大面积投影与发光效果</td></tr>
+<tr><td>图标</td><td>单一图标集（Element Plus Icons），线性 1.5px 描边，尺寸 16/20/24</td><td>语义必须"图标 + 文字"配对；不用 emoji 承担功能含义</td></tr>
+<tr><td>插画</td><td>扁平 + 少量手绘线条，仅主色与中性色</td><td>仅用于空状态、引导、成功页；不画 Q 版大头、不戴配饰、不出现拟声词</td></tr>
+<tr><td>商品图</td><td>1:1 或 4:3，白底或浅暖底，主体占画面 70% 以上</td><td>不使用强滤镜、拼贴、带水印素材；缺图用首字占位</td></tr>
+<tr><td>门店与房型图</td><td>必须为真实环境照片，4:3，横向构图</td><td>展示笼舍全貌与活动区，不用插画替代</td></tr>
+<tr><td>宠物照片</td><td>1:1 圆形或 12px 圆角方形</td><td>用户上传图不做美颜；加载失败回落到首字或轮廓占位</td></tr>
+</tbody></table>
+
+    <h3>10.6 关键页面的视觉与文案语气</h3>
+    <table>
+<thead><tr>
+<th>页面</th>
+<th>视觉要点</th>
+<th>文案语气与示例</th>
+<th>禁用</th>
+</tr></thead>
+<tbody>
+<tr><td>首页</td><td>顶部品牌区（Logo + 一句定位）；寄养与用品双入口卡片；信任条（门店数、疫苗要求、服务承诺）；精选商品 4–8 个</td><td>自然、给方向："今天想为它做点什么？"；副标题"寄养预约 · 宠物用品，一站照顾好它"；按钮"预约寄养""选购用品"</td><td>弹窗营销、自动轮播大图、"毛孩子の小窝"式卖萌</td></tr>
+<tr><td>商品列表</td><td>类目 tab 稳定不跳动；筛选与结果数量同屏可见；价格与库存显性；网格 4/3/2 列自适应</td><td>客观、可比较："共 12 件商品""库存 3 件"；空结果"没有找到相关商品，换个关键词或看看猫粮"</td><td>倒计时、虚假"仅剩"、闪烁的促销贴片</td></tr>
+<tr><td>商品详情</td><td>主图 + 缩略图；价格、规格、适用物种与阶段、保质期成组呈现；库存与下架状态明确；固定底部购买条</td><td>如实、无夸大："建议 3 月龄以上使用""保质期至 2027-05"；加入购物车失败时说清原因与剩余库存</td><td>绝对化用语（最/第一）、医疗功效暗示、无依据的"纯天然"</td></tr>
+<tr><td>宠物档案</td><td>分步表单（基础信息 → 健康信息 → 备注）；疫苗到期日高亮；保存后有完成度提示</td><td>尊重、解释原因："疫苗有效期覆盖寄养期间即可预约"；空状态"还没有宠物档案，先建一份，预约会更快"</td><td>审问式必填、用红字恐吓、"不填就不能用"</td></tr>
+<tr><td>寄养预约</td><td>日历区间选择；房型卡片展示容量与设施；实时可订状态；金额区拆分"房费 × N 晚 + 附加服务 = 总额"；取消政策在支付前展开可见</td><td>安心、透明："共 2 晚，离店日不计费""入住前 48 小时可全额退定金"；满房"该日期已订满，可换个日期或看看其他房型"</td><td>隐藏服务费、默认勾选附加项、用"手慢无"催促</td></tr>
+<tr><td>订单与售后</td><td>状态时间线（待支付 → 已支付 → 已发货 → 已完成）；金额与售后入口同屏；退款金额与时限单独成块</td><td>负责、可执行："已收到申请，我们会在 1 个工作日内处理"（若未定 SLA 则写"处理中，可在详情查看进度"，不承诺具体时效）；超期"已超过完成后 7 天的售后时限"</td><td>"亲""么么哒"式客服腔、模糊的"尽快处理"</td></tr>
+<tr><td>后台与工作台</td><td>顶栏弱品牌色（深灰）；左侧分组导航；表格紧凑（行高 44）；今日待办用数字卡片；状态标签与前台同色</td><td>中性、指令化："确认预约""办理入住""结清尾款"；错误提示给操作路径："该日期房态不足，请调整日期区间"</td><td>大面积主色块、动画装饰、与前台不一致的状态文案</td></tr>
+</tbody></table>
+
+    <h3>10.7 空状态、加载与错误</h3>
+    <table>
+<thead><tr>
+<th>场景</th>
+<th>表现</th>
+<th>文案示例</th>
+</tr></thead>
+<tbody>
+<tr><td>空购物车 / 无宠物 / 无预约 / 无订单</td><td>单色轮廓插画（≤ 120px）+ 一句原因 + 一个主行动按钮</td><td>"购物车还是空的，去看看猫粮和玩具"；"还没有预约，选个日期开始"</td></tr>
+<tr><td>搜索无结果</td><td>轻量插画 + 建议关键词或类目入口</td><td>"没有找到「xxx」，试试更短的关键词，或浏览主粮"</td></tr>
+<tr><td>房态已满</td><td>日历上置灰 + 就近可订日期提示</td><td>"12-20 至 12-22 已满，12-23 起有空位"</td></tr>
+<tr><td>加载中</td><td>骨架屏（与最终布局同尺寸），列表与详情均使用；不用全屏转圈</td><td>不写文案，保留标题占位</td></tr>
+<tr><td>图片加载失败</td><td>首字或轮廓占位 + 固定比例容器</td><td>不显示破图图标、不出现布局跳动</td></tr>
+<tr><td>网络 / 服务器错误</td><td>错误页或就地提示，保留已填内容</td><td>"网络开小差了，请重试"；"服务暂时不可用，稍后再试"</td></tr>
+<tr><td>未登录 / 登录过期</td><td>跳转登录并保留回跳地址</td><td>"登录后即可继续预约"</td></tr>
+<tr><td>表单校验失败</td><td>字段下方红字 + 图标，滚动定位到首个错误</td><td>"请填写疫苗到期日""结束日期需晚于开始日期"</td></tr>
+<tr><td>售后不可申请</td><td>按钮置灰 + 原因说明（不只置灰）</td><td>"已超过完成后 7 天的申请时限"</td></tr>
+</tbody></table>
+    <div class="note">统一规则：错误信息说明<strong>发生了什么 + 你能做什么</strong>，不暴露堆栈、SQL、文件路径；toast 停留 ≥ 3 秒且不遮挡主操作；同一屏不叠加两个以上浮层提示。</div>
+
+    <h3>10.8 可访问性与响应式</h3>
+    <table>
+<thead><tr>
+<th>项</th>
+<th>要求</th>
+</tr></thead>
+<tbody>
+<tr><td>对比度</td><td>正文 ≥ 4.5:1，大字 ≥ 3:1；不只靠颜色表达状态（状态标签同时有文字）</td></tr>
+<tr><td>键盘可达</td><td>登录 → 加购 → 下单 → 支付全链路可仅用键盘完成；焦点样式 2px 主色描边，不可移除</td></tr>
+<tr><td>点击区域</td><td>可点击元素最小 44×44px；移动端主操作固定在底部安全区</td></tr>
+<tr><td>图片替代</td><td>商品/宠物图必须有 <code>alt</code>，装饰性插画 <code>alt=""</code></td></tr>
+<tr><td>动效</td><td>仅用于状态过渡（≤ 200ms），尊重 <code>prefers-reduced-motion</code></td></tr>
+<tr><td>缩放</td><td>浏览器字号放大到 200% 不破版、不遮挡主操作</td></tr>
+<tr><td>响应式断点</td><td>&lt; 768px 单列；768–1023px 两列；≥ 1024px 三列；内容区最大 1200px 居中</td></tr>
+<tr><td>窄屏表格</td><td>前台表格转卡片式；后台保留横向滚动并冻结首列</td></tr>
+<tr><td>触控</td><td>不依赖 hover 展示关键信息；筛选在移动端用抽屉而非悬浮层</td></tr>
+</tbody></table>
+
+    <h3>10.9 可验收的风格标准</h3>
+    <table>
+<thead><tr>
+<th>编号</th>
+<th>验收点</th>
+<th>判定方法</th>
+</tr></thead>
+<tbody>
+<tr><td>AC-UI-01</td><td>色彩符合 10.3 token：主色仅用于主行动与强调，背景为暖白，状态色前后台一致</td><td>截图与 token 表比对；抽查 3 个页面，主色面积不超过可视区 10%</td></tr>
+<tr><td>AC-UI-02</td><td>文本对比度达标</td><td>用对比度工具抽检 5 处正文与辅助文字，均 ≥ 4.5:1</td></tr>
+<tr><td>AC-UI-03</td><td>圆角与间距符合 10.5</td><td>抽查卡片 12px、按钮 8px、胶囊 999px；间距均为 4 的倍数</td></tr>
+<tr><td>AC-UI-04</td><td>图标体系统一，无 emoji 承担功能</td><td>全站图标来自同一图标集；功能按钮中不出现 emoji</td></tr>
+<tr><td>AC-UI-05</td><td>图片规范与兜底</td><td>商品图比例一致；断网或坏链时不出现破图、不拉伸变形；房型图为真实环境照</td></tr>
+<tr><td>AC-UI-06</td><td>文案语气合规</td><td>扫描全站文案，无"仅剩/秒杀/手慢无"式伪紧迫，无"亲/么么哒"式客服腔，无儿童化叠词</td></tr>
+<tr><td>AC-UI-07</td><td>空状态三件套</td><td>购物车、宠物、预约、订单、搜索无结果 5 处均含"图形 + 原因 + 主行动"</td></tr>
+<tr><td>AC-UI-08</td><td>加载体验</td><td>列表与详情首屏显示骨架屏；加载前后无布局跳动（CLS &lt; 0.1）</td></tr>
+<tr><td>AC-UI-09</td><td>错误信息可读</td><td>错误文案含原因与下一步；页面与响应中不出现堆栈、SQL、路径</td></tr>
+<tr><td>AC-UI-10</td><td>响应式无横向滚动</td><td>375 / 768 / 1280 三档截图，主链路页面无横向滚动、无遮挡</td></tr>
+<tr><td>AC-UI-11</td><td>键盘与焦点</td><td>仅用键盘完成登录 → 加购 → 下单 → 支付；焦点始终可见</td></tr>
+<tr><td>AC-UI-12</td><td>后台视觉一致性</td><td>后台与前台使用同一 token；后台无大面积品牌色，状态色与前台一致</td></tr>
+<tr><td>AC-UI-13</td><td>情绪印象抽查（可选）</td><td>5 名目标用户看首页 5 秒，≥ 4 人选择"友好/可信"而非"幼稚/廉价"</td></tr>
+</tbody></table>
+
+    <h3>10.10 Design tokens 建议</h3>
+    <p>建议新建独立样式入口集中声明 token，并覆盖 Element Plus 变量；页面与组件内不再写死颜色与圆角。以下为起始值，落地时按 10.9 的 AC-UI-01/02 复核。</p>
+    <pre><code>:root {
+  /* 品牌与语义色 */
+  --brand-700: #A3441A;
+  --brand-600: #B94F1C;
+  --brand-500: #D9662B;
+  --brand-100: #FBEDE4;
+  --accent-green: #2F7D5D;
+  --warn: #A9701B;
+  --danger: #B3453F;
+  --info: #3D6FA6;
+
+  /* 中性色 */
+  --ink-900: #1F2933;
+  --ink-700: #3E4C59;
+  --ink-500: #5C6875;
+  --line: #E7E2DC;
+  --canvas: #FAF8F6;
+  --surface: #FFFFFF;
+
+  /* 圆角与阴影 */
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+  --shadow-pop: 0 8px 24px rgba(31, 41, 51, .08);
+
+  /* 间距（4 的倍数） */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px;
+  --space-4: 16px; --space-6: 24px; --space-8: 32px;
+
+  /* 字体 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC",
+               "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --text-body: 14.5px;
+  --text-caption: 12.5px;
+  --leading-body: 1.75;
+
+  /* 覆盖 Element Plus */
+  --el-color-primary: var(--brand-600);
+  --el-color-success: var(--accent-green);
+  --el-color-warning: var(--warn);
+  --el-color-danger: var(--danger);
+  --el-color-info: var(--info);
+  --el-border-radius-base: 8px;
+  --el-bg-color-page: var(--canvas);
+  --el-text-color-primary: var(--ink-900);
+  --el-text-color-regular: var(--ink-700);
+  --el-text-color-secondary: var(--ink-500);
+}</code></pre>
+    <div class="note info">现状差异提示：现有前端在 <code>App.vue</code> 中硬编码了背景 <code>#f5f7fa</code>、主色沿用 Element Plus 默认蓝 <code>#409eff</code>，且状态标签集中在 <code>client/src/utils/index.js</code> 的 <code>orderStatusMap</code>。改造时需统一替换为上述 token，并把寄养状态映射并入同一处，避免两套颜色语义。</div>
+
+    <h2 id="s11">11. 已确认决策</h2>
     <p class="lede">以下 7 项由业务方于 2026-12-16 一次性确认，已固化到 §3.3 业务规则、§4 流程说明与 §6 验收标准，不再作为待确认项；实现与测试以本表为准。</p>
     <table>
 <thead><tr>
@@ -735,7 +983,7 @@
 <tr><td>D-07</td><td>并发与超卖</td><td>房态与库存严格不超卖：禁止"先查后扣"，并发提交按可用量成功、其余失败</td><td>BR-09、§4.1、AC-B-01、AC-O-01</td></tr>
 </tbody></table>
     <div class="note">仍未关闭的阻塞项仅剩 <strong>Q-B-01（房态最小粒度：按房型 × 日计数，还是分配到具体笼位）</strong>；该问题不影响切片 2 的"按房型 × 日计数"实现路线，可在入住登记设计前确认。</div>
-    <h2 id="s11">11. 变更记录</h2>
+    <h2 id="s12">12. 变更记录</h2>
     <table>
 <thead><tr>
 <th>版本</th>
@@ -744,13 +992,14 @@
 </tr></thead>
 <tbody>
 <tr><td>v0.1</td><td>2026-12-16</td><td>首版：基于 README 与现有代码输出宠物垂类（寄养 + 用品）需求分析；待评审确认 §7 中阻塞级问题</td></tr>
-<tr><td>v0.2</td><td>2026-12-16</td><td>业务方确认 7 项关键规则（按晚计费、分档取消退款、仅疫苗硬校验、售后 7 天、不做 SKU、寄养独立表与状态机、严格不超卖）：更新 BR-01/03/05、新增 BR-08/09，重写 §4.1 规则、§4.2 售后时限，新增 AC-B-06a/06b/15/16/17、AC-O-07、AC-AS-08 并修订 AC-B-06、AC-O-01、AC-AS-01，关闭 Q-B-02/04/07、Q-M-01/02、Q-P-03、Q-AS-02、Q-N-02，新增 §10 已确认决策</td></tr>
+<tr><td>v0.2</td><td>2026-12-16</td><td>业务方确认 7 项关键规则（按晚计费、分档取消退款、仅疫苗硬校验、售后 7 天、不做 SKU、寄养独立表与状态机、严格不超卖）：更新 BR-01/03/05、新增 BR-08/09，重写 §4.1 规则、§4.2 售后时限，新增 AC-B-06a/06b/15/16/17、AC-O-07、AC-AS-08 并修订 AC-B-06、AC-O-01、AC-AS-01，关闭 Q-B-02/04/07、Q-M-01/02、Q-P-03、Q-AS-02、Q-N-02，新增 §10 已确认决策（v0.3 起为 §11）</td></tr>
+<tr><td>v0.3</td><td>2026-12-16</td><td>新增 §10「前端美术风格需求分析」：风格定位与关键词、用户情绪目标、色彩/字体/圆角/图标/插画/图片原则、7 类关键页面的视觉与文案语气、空/加载/错误状态、可访问性与响应式、13 条可验收风格标准（AC-UI-01~13）与 design tokens 建议；原 §10/§11 顺延为 §11/§12</td></tr>
 </tbody></table>
   </main>
 </div>
 
 <footer>
-  宠物商城（寄养 + 用品）需求分析 · v0.2 · 2026-12-16 · 依据 <code>cc-shop-plan</code> 的 README 与 server/、client/ 源码编写；7 项关键规则已确认。
+  宠物商城（寄养 + 用品）需求分析 · v0.3 · 2026-12-16 · 依据 <code>cc-shop-plan</code> 的 README 与 server/、client/ 源码编写；7 项关键规则已确认，含前端美术风格基线。
 </footer>
 
 </body>
