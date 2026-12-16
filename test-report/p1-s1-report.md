@@ -71,3 +71,34 @@ MySQL 连接池 + 行锁下，库存 1 时 4 个用户并发下单：**1 成功 
 - 本机无 Docker，MySQL 采用官方 8.0.43 minimal 等价方式（完整 tarball + 本地 libaio 解包）运行，未修改仓库配置。
 - 测试会为每个测试文件创建独立 schema 并在结束后删除，未污染 `cc_shop`。
 - 旧版 SQLite 服务仅用于生成迁移样本，运行于 3100 端口，已停止；临时 worktree 已清理。
+
+## 4. 审计修复回归（2026-12-16 第二轮）
+
+- 合并：后端 `p1/s1-mysql-cents@1972249`（merge `25918f6`）、前端 `p1/s1-cents-fe@56ab4bf`（merge `696b580`）
+- 环境：MySQL 8.0.43（重新初始化后 `cc_shop` 重新迁移 + 播种），Node v22.23.4
+
+| 项目 | 结果 |
+| --- | --- |
+| 后端 `npm test` | **36/36 通过**（新增迁移只读对账、5 路并发加购合并 1 行等 6 例） |
+| `--verify` 只读对账 | **exit 0**，连续执行 2 次仍 exit 0（可反复复核） |
+| `--verify --force` | **exit 1**（参数组合非法，符合预期） |
+| 旧库夹具迁移 | 成功：39.999 元 → 4000 分并输出 4 条转换告警，16 表行数一致 |
+| `db:reset` 无 `--yes` | **exit 1** 拒绝执行，`products/stores` 数据完好 |
+| 库名白名单 | `DB_NAME='cc_shop;DROP TABLE users'` → **exit 1** |
+| 尾款三位小数 | `settle-balance {amount:1.234}` → **400**「最多两位小数」；超付 400；正确金额 200 → 完成 |
+| 下单死锁重试 | `withTransaction`：可重试错误 1 次后成功（attempts=2）、持续死锁重试耗尽（attempts=3）、非重试错误不重试（attempts=1） |
+| 前端 build | 成功（7.43s） |
+| 页脚文案 | 浏览器实测含「MySQL」 |
+| 购物主链路（浏览器） | PASS：demo 登录 → 加购 → 结算 → 订单 #1「待支付」 |
+| 售后退款（API 实测） | 实付 5900 分 → 审批 `refundAmount:59.001` 400 → `59` 通过 `refund_cents=5900` → 退款 `refunded` |
+| 寄养入住离店（浏览器，staff） | PASS：预约 #2 入住（笼位 01）→ 离店（¥179.20）→ 结清 → 完成 |
+
+### 遗留缺陷
+
+| 编号 | 级别 | 说明 |
+| --- | --- | --- |
+| S1-D2 | P3 | `order_items.unit_price_cents` 仍为有符号 `BIGINT`（本轮未改） |
+| S1-D4 | P3 | 尾款/退款金额校验提示复用「价格最多两位小数且不能为负」，字段语义应为「金额」，提示文案易混淆（`server/src/services/*` 共用校验） |
+| S1-D5 | P3 | 死锁重试目前仅有实现与手工确定性验证，没有常驻自动化用例，建议补 `withTransaction` 重试单测 |
+
+S1-D1（`--verify` 无效）、S1-D3（页脚 SQLite 文案）已修复并复验通过。
