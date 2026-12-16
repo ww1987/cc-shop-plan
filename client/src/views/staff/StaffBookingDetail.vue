@@ -135,8 +135,14 @@ async function openCheckIn() {
   checkInForm.cageId = firstAvailableCage()?.id || '';
 }
 
+// 接口只返回该区间空闲笼位（{id, code, name, status}），列表本身即可用
 function firstAvailableCage() {
-  return cageOptions.value.find((cage) => cage.available);
+  return cageOptions.value[0] || null;
+}
+
+function cageOptionLabel(cage) {
+  const suffix = cage.name || cage.note;
+  return suffix && suffix !== cage.code ? `${cage.code} · ${suffix}` : cage.code;
 }
 
 async function submitCheckIn() {
@@ -591,13 +597,12 @@ onMounted(fetchBooking);
             <el-option
               v-for="cage in cageOptions"
               :key="cage.id"
-              :label="`${cage.code}${cage.note ? ` · ${cage.note}` : ''}`"
+              :label="cageOptionLabel(cage)"
               :value="cage.id"
-              :disabled="!cage.available"
             />
           </el-select>
           <p class="field-hint">
-            仅列出本房型在 [{{ booking?.check_in_date }}, {{ booking?.check_out_date }}) 空闲的笼位；提交时必须指定具体笼位，未选择时自动取第一个空闲笼位。
+            接口仅返回本房型在 [{{ booking?.check_in_date }}, {{ booking?.check_out_date }}) 空闲的笼位；默认选中第一个，可手动改选，提交时始终携带具体笼位。
           </p>
         </el-form-item>
         <div class="form-grid">
@@ -630,9 +635,9 @@ onMounted(fetchBooking);
             <el-option
               v-for="cage in cageOptions"
               :key="cage.id"
-              :label="`${cage.code}${cage.note ? ` · ${cage.note}` : ''}`"
+              :label="cageOptionLabel(cage)"
               :value="cage.id"
-              :disabled="!cage.available || cage.id === booking?.cage_id"
+              :disabled="cage.id === booking?.cage_id"
             />
           </el-select>
         </el-form-item>
