@@ -6,6 +6,7 @@ import api from '../api';
 import { useAuthStore } from '../stores/auth';
 import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
+import EmptyState from '../components/EmptyState.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -39,84 +40,288 @@ onMounted(fetchProduct);
 </script>
 
 <template>
-  <div v-loading="loading">
-    <el-page-header content="商品详情" @back="router.back()" class="detail-header" />
-    <div v-if="product" class="page-card detail">
-      <div class="detail-image">
-        <el-image :src="product.image_url" fit="cover" style="width: 100%; height: 100%">
+  <div v-loading="loading" class="detail-page">
+    <div class="detail-top">
+      <router-link to="/" class="back-link"><span aria-hidden="true">←</span> 返回商品列表</router-link>
+      <p class="eyebrow">Product Detail</p>
+    </div>
+
+    <div v-if="product" class="detail-grid">
+      <div class="detail-media" :data-initial="product.name.slice(0, 1)">
+        <el-image :src="product.image_url" fit="cover" class="detail-image">
           <template #error>
             <div class="image-fallback">{{ product.name.slice(0, 2) }}</div>
           </template>
         </el-image>
+        <span class="media-no">No. {{ String(product.id).padStart(2, '0') }}</span>
       </div>
+
       <div class="detail-info">
-        <h1>{{ product.name }}</h1>
-        <div class="detail-price">{{ formatPrice(product.price) }}</div>
+        <p class="eyebrow">{{ product.category_name || '未分类' }}</p>
+        <h1 class="detail-title">{{ product.name }}</h1>
+        <p class="detail-price price">{{ formatPrice(product.price) }}</p>
         <p class="detail-desc">{{ product.description || '暂无描述' }}</p>
-        <el-descriptions :column="2" border size="small" class="detail-table">
-          <el-descriptions-item label="分类">{{ product.category_name || '未分类' }}</el-descriptions-item>
-          <el-descriptions-item label="库存">{{ product.stock }}</el-descriptions-item>
-        </el-descriptions>
+
+        <dl class="specs">
+          <div class="spec-row">
+            <dt>分类</dt>
+            <dd>{{ product.category_name || '未分类' }}</dd>
+          </div>
+          <div class="spec-row">
+            <dt>库存</dt>
+            <dd>
+              {{ product.stock }} 件
+              <span v-if="product.stock > 0 && product.stock <= 10" class="spec-tag">少量现货</span>
+            </dd>
+          </div>
+          <div class="spec-row">
+            <dt>状态</dt>
+            <dd>{{ product.stock > 0 ? '可下单' : '暂时售罄' }}</dd>
+          </div>
+        </dl>
+
         <div class="buy-bar">
-          <span>数量</span>
-          <el-input-number v-model="quantity" :min="1" :max="Math.max(1, product.stock)" :disabled="product.stock <= 0" />
-          <el-button type="primary" :disabled="product.stock <= 0" @click="addToCart(false)">加入购物车</el-button>
-          <el-button type="danger" :disabled="product.stock <= 0" @click="addToCart(true)">立即购买</el-button>
+          <div class="qty">
+            <span class="qty-label">数量</span>
+            <el-input-number
+              v-model="quantity"
+              :min="1"
+              :max="Math.max(1, product.stock)"
+              :disabled="product.stock <= 0"
+            />
+          </div>
+          <div class="buy-actions">
+            <el-button
+              size="large"
+              class="buy-ghost"
+              :disabled="product.stock <= 0"
+              @click="addToCart(false)"
+            >
+              加入购物车
+            </el-button>
+            <el-button
+              size="large"
+              type="primary"
+              :disabled="product.stock <= 0"
+              @click="addToCart(true)"
+            >
+              立即购买
+            </el-button>
+          </div>
         </div>
+
+        <p class="buy-note">演示环境：下单后可模拟支付，不会产生真实扣款。</p>
       </div>
+    </div>
+
+    <div v-else-if="!loading" class="page-card">
+      <EmptyState mark="无" title="商品不存在或已下架" hint="它可能被管理员删除了，回到列表看看其它商品。">
+        <el-button @click="router.push('/')">返回商品列表</el-button>
+      </EmptyState>
     </div>
   </div>
 </template>
 
 <style scoped>
-.detail-header {
-  margin-bottom: 16px;
+.detail-page {
+  min-height: 320px;
 }
-.detail {
+
+.detail-top {
   display: flex;
-  gap: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 36px;
 }
-.detail-image {
-  width: 420px;
-  height: 320px;
-  flex-shrink: 0;
-  background: #f5f7fa;
-  border-radius: 8px;
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 56px;
+  align-items: start;
+}
+
+.detail-media {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
   overflow: hidden;
 }
+
+.detail-media::before {
+  content: attr(data-initial);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 72px;
+  color: var(--muted-2);
+  opacity: 0.4;
+}
+
+.detail-image {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
 .image-fallback {
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 48px;
-  color: #c0c4cc;
-  background: linear-gradient(135deg, #f0f2f5, #e4e7ed);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 56px;
+  letter-spacing: 0.1em;
+  color: var(--muted-2);
+  background: linear-gradient(140deg, var(--surface-2), var(--paper-2));
 }
+
+.media-no {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  padding: 3px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
 .detail-info {
-  flex: 1;
+  padding-top: 4px;
 }
-.detail-info h1 {
-  margin: 0 0 12px;
-  font-size: 24px;
+
+.detail-title {
+  margin: 10px 0 16px;
+  font-size: clamp(28px, 3vw, 38px);
+  line-height: 1.3;
 }
+
 .detail-price {
-  color: #f56c6c;
-  font-size: 28px;
-  font-weight: 700;
-  margin-bottom: 12px;
+  font-size: 32px;
+  margin-bottom: 20px;
 }
+
 .detail-desc {
-  color: #606266;
-  line-height: 1.7;
+  color: var(--muted);
+  line-height: 1.9;
+  font-size: 14px;
+  max-width: 34em;
 }
-.detail-table {
-  margin: 16px 0;
+
+.specs {
+  margin: 28px 0;
+  border-top: 1px solid var(--line);
 }
+
+.spec-row {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.spec-row dt {
+  width: 64px;
+  flex-shrink: 0;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.spec-row dd {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.spec-tag {
+  margin-left: 10px;
+  padding: 1px 8px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+}
+
 .buy-bar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding-top: 24px;
+  border-top: 1px solid var(--ink);
+}
+
+.qty {
+  display: flex;
+  align-items: center;
   gap: 12px;
+}
+
+.qty-label {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+}
+
+.buy-actions {
+  display: flex;
+  gap: 12px;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.buy-actions :deep(.el-button) {
+  min-width: 128px;
+  margin-left: 0;
+}
+
+.buy-ghost {
+  --el-button-bg-color: transparent;
+  --el-button-border-color: var(--ink);
+  --el-button-text-color: var(--ink);
+  --el-button-hover-bg-color: var(--ink);
+  --el-button-hover-border-color: var(--ink);
+  --el-button-hover-text-color: var(--surface);
+}
+
+.buy-note {
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--muted-2);
+  letter-spacing: 0.02em;
+}
+
+@media (max-width: 900px) {
+  .detail-grid {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+
+  .detail-media {
+    aspect-ratio: 4 / 3;
+  }
+
+  .buy-actions {
+    justify-content: stretch;
+  }
+
+  .buy-actions :deep(.el-button) {
+    flex: 1;
+  }
 }
 </style>

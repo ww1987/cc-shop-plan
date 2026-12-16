@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
 import { formatPrice, statusLabel, statusType } from '../utils';
+import EmptyState from '../components/EmptyState.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -11,7 +12,7 @@ const order = ref(null);
 const loading = ref(false);
 
 const activeStep = computed(() => {
-  const map = { pending: 0, paid: 1, shipped: 2, completed: 3 };
+  const map = { pending: 0, paid: 1, shipped: 2, completed: 4 };
   return map[order.value?.status] ?? 0;
 });
 const isCancelled = computed(() => order.value?.status === 'cancelled');
@@ -45,16 +46,23 @@ onMounted(fetchOrder);
 </script>
 
 <template>
-  <div v-loading="loading">
-    <el-page-header content="订单详情" @back="router.push('/orders')" class="header" />
-    <div v-if="order" class="page-card">
-      <div class="head">
+  <div v-loading="loading" class="order-detail">
+    <div class="detail-top">
+      <router-link to="/orders" class="back-link"><span aria-hidden="true">←</span> 返回订单列表</router-link>
+      <p class="eyebrow">Order Detail</p>
+    </div>
+
+    <div v-if="order" class="detail-card">
+      <header class="detail-head">
         <div>
-          <div class="order-no">订单号：{{ order.order_no }}</div>
-          <div class="muted">下单时间：{{ order.created_at }}</div>
+          <p class="eyebrow">订单号</p>
+          <h1 class="order-no">{{ order.order_no }}</h1>
+          <p class="order-time">下单时间：{{ order.created_at }}</p>
         </div>
-        <el-tag size="large" :type="statusType(order.status)">{{ statusLabel(order.status) }}</el-tag>
-      </div>
+        <el-tag size="large" :type="statusType(order.status)" effect="plain">
+          {{ statusLabel(order.status) }}
+        </el-tag>
+      </header>
 
       <el-alert
         v-if="isCancelled"
@@ -70,68 +78,233 @@ onMounted(fetchOrder);
         <el-step title="已完成" />
       </el-steps>
 
-      <h3>商品清单</h3>
-      <el-table :data="order.items" size="small">
-        <el-table-column prop="product_name" label="商品" min-width="200" />
-        <el-table-column label="单价" width="120">
-          <template #default="{ row }">{{ formatPrice(row.price) }}</template>
-        </el-table-column>
-        <el-table-column prop="quantity" label="数量" width="80" />
-        <el-table-column label="小计" width="120">
-          <template #default="{ row }">{{ formatPrice(row.price * row.quantity) }}</template>
-        </el-table-column>
-      </el-table>
+      <section class="block">
+        <div class="block-head">
+          <h2>商品清单</h2>
+          <span class="block-meta">{{ order.items.length }} 种商品</span>
+        </div>
+        <ul class="item-list">
+          <li v-for="item in order.items" :key="item.id" class="item-row">
+            <div class="item-info">
+              <span class="item-name">{{ item.product_name }}</span>
+              <span class="item-meta">{{ formatPrice(item.price) }} × {{ item.quantity }}</span>
+            </div>
+            <span class="item-sub">{{ formatPrice(item.price * item.quantity) }}</span>
+          </li>
+        </ul>
+      </section>
 
-      <h3>收货地址</h3>
-      <p class="muted">{{ order.address }}</p>
+      <section class="block">
+        <div class="block-head">
+          <h2>收货信息</h2>
+        </div>
+        <p class="address">{{ order.address }}</p>
+      </section>
 
       <div class="footer-bar">
-        <span>订单金额：<b class="price">{{ formatPrice(order.total_amount) }}</b></span>
+        <div class="amount">
+          <span class="amount-label">订单金额</span>
+          <span class="price">{{ formatPrice(order.total_amount) }}</span>
+        </div>
         <div class="actions">
           <el-button v-if="order.status === 'pending'" @click="cancel">取消订单</el-button>
           <el-button v-if="order.status === 'pending'" type="primary" @click="pay">模拟支付</el-button>
         </div>
       </div>
     </div>
+
+    <div v-else-if="!loading" class="page-card">
+      <EmptyState mark="无" title="订单不存在" hint="可能已被删除，回订单列表看看其它记录。">
+        <el-button @click="router.push('/orders')">返回订单列表</el-button>
+      </EmptyState>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.header {
-  margin-bottom: 16px;
+.order-detail {
+  min-height: 320px;
 }
-.head {
+
+.detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 28px;
+}
+
+.detail-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 32px;
+}
+
+.detail-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  padding-bottom: 16px;
-  border-bottom: 1px solid #ebeef5;
+  align-items: flex-start;
+  gap: 20px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--ink);
 }
+
 .order-no {
-  font-size: 16px;
-  font-weight: 600;
+  margin: 8px 0 6px;
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }
-.muted {
-  color: #909399;
-  font-size: 13px;
-  line-height: 1.7;
+
+.order-time {
+  font-size: 12px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
 }
+
 .alert,
 .steps {
-  margin: 20px 0;
+  margin: 28px 0;
 }
-h3 {
-  font-size: 15px;
-  margin: 24px 0 12px;
+
+.steps {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
 }
-.price {
-  color: #f56c6c;
+
+.block {
+  padding-top: 26px;
+}
+
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.block-head h2 {
+  margin: 0;
   font-size: 18px;
 }
+
+.block-meta {
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.item-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.item-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.item-meta {
+  font-size: 12px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.item-sub {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.address {
+  padding: 16px 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--ink-soft);
+}
+
 .footer-bar {
-  margin-top: 24px;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-top: 30px;
+  padding-top: 22px;
+  border-top: 1px solid var(--ink);
+}
+
+.amount {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.amount-label {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.amount .price {
+  font-size: 30px;
+}
+
+.actions {
+  display: flex;
+  gap: 12px;
+}
+
+@media (max-width: 760px) {
+  .detail-card {
+    padding: 22px 18px;
+  }
+
+  .order-no {
+    font-size: 18px;
+  }
+
+  .steps :deep(.el-step__title) {
+    font-size: 11px;
+  }
+
+  .footer-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .actions {
+    width: 100%;
+  }
+
+  .actions :deep(.el-button) {
+    flex: 1;
+  }
 }
 </style>

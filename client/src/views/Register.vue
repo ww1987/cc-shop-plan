@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useAuthStore } from '../stores/auth';
+import AuthLayout from '../components/AuthLayout.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -44,51 +45,89 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-wrap">
-    <el-card class="auth-card">
-      <h2>注册</h2>
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit">
-        <el-form-item label="用户名" prop="username">
-          <el-input v-model="form.username" placeholder="用户名" />
-        </el-form-item>
-        <el-form-item label="邮箱" prop="email">
-          <el-input v-model="form.email" placeholder="邮箱" />
-        </el-form-item>
-        <el-form-item label="密码" prop="password">
-          <el-input v-model="form.password" type="password" show-password placeholder="至少 6 位" />
-        </el-form-item>
-        <el-form-item label="确认密码" prop="confirm">
-          <el-input v-model="form.confirm" type="password" show-password placeholder="再次输入密码" />
-        </el-form-item>
-        <el-button type="primary" class="full-btn" :loading="loading" @click="submit">注册</el-button>
-      </el-form>
-      <div class="switch-link">已有账号？<router-link to="/login">去登录</router-link></div>
-    </el-card>
-  </div>
+  <AuthLayout eyebrow="Join Us" title="注册" description="创建账号，开始记录你的选品清单。">
+    <template #aside-title>从一件称手的<br />小物开始。</template>
+    <template #aside-desc>
+      注册后购物车会自动同步到账号，下单、支付与取消都能在订单里追溯。
+    </template>
+    <template #aside-foot>
+      <ul class="points">
+        <li>购物车跨会话保存</li>
+        <li>订单状态随时可查</li>
+        <li>演示数据，不产生真实交易</li>
+      </ul>
+    </template>
+
+    <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit">
+      <el-form-item label="用户名" prop="username">
+        <el-input v-model="form.username" placeholder="用户名" size="large" />
+      </el-form-item>
+      <el-form-item label="邮箱" prop="email">
+        <el-input v-model="form.email" placeholder="邮箱" size="large" />
+      </el-form-item>
+      <el-form-item label="密码" prop="password">
+        <el-input v-model="form.password" type="password" show-password placeholder="至少 6 位" size="large" />
+      </el-form-item>
+      <el-form-item label="确认密码" prop="confirm">
+        <el-input v-model="form.confirm" type="password" show-password placeholder="再次输入密码" size="large" />
+      </el-form-item>
+      <el-button type="primary" size="large" class="full-btn" :loading="loading" @click="submit">
+        注册
+      </el-button>
+    </el-form>
+
+    <div class="switch-link">已有账号？<router-link to="/login">去登录</router-link></div>
+  </AuthLayout>
 </template>
 
 <style scoped>
-.auth-wrap {
-  display: flex;
-  justify-content: center;
-  padding-top: 40px;
-}
-.auth-card {
-  width: 380px;
-}
-.auth-card h2 {
-  margin: 0 0 16px;
-}
 .full-btn {
   width: 100%;
+  margin-top: 6px;
 }
+
 .switch-link {
-  margin-top: 16px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
   font-size: 13px;
-  color: #606266;
-  text-align: center;
+  color: var(--muted);
 }
+
 .switch-link a {
-  color: #409eff;
+  color: var(--ink);
+  border-bottom: 1px solid var(--ink);
+  padding-bottom: 1px;
+  transition: color 0.18s ease, border-color 0.18s ease;
+}
+
+.switch-link a:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.points li {
+  padding-left: 16px;
+  position: relative;
+}
+
+.points li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  width: 5px;
+  height: 5px;
+  border: 1px solid rgba(255, 253, 248, 0.4);
 }
 </style>

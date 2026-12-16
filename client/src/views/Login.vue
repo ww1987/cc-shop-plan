@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useAuthStore } from '../stores/auth';
+import AuthLayout from '../components/AuthLayout.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -31,51 +32,85 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-wrap">
-    <el-card class="auth-card">
-      <h2>登录</h2>
-      <p class="hint">演示账号：demo / demo123（管理员：admin / admin123）</p>
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit">
-        <el-form-item label="用户名" prop="username">
-          <el-input v-model="form.username" placeholder="用户名或邮箱" />
-        </el-form-item>
-        <el-form-item label="密码" prop="password">
-          <el-input v-model="form.password" type="password" show-password placeholder="密码" />
-        </el-form-item>
-        <el-button type="primary" class="full-btn" :loading="loading" @click="submit">登录</el-button>
-      </el-form>
-      <div class="switch-link">还没有账号？<router-link to="/register">立即注册</router-link></div>
-    </el-card>
-  </div>
+  <AuthLayout eyebrow="Sign In" title="登录" description="登录后同步购物车与订单记录。">
+    <template #aside-title>好东西，<br />值得被认真挑选。</template>
+    <template #aside-desc>
+      登录后可以同步购物车、提交订单，并在「我的订单」中跟踪支付与发货状态。
+    </template>
+    <template #aside-foot>
+      <p class="demo-title">演示账号</p>
+      <div class="demo-row">
+        <span>普通用户</span>
+        <code>demo / demo123</code>
+      </div>
+      <div class="demo-row">
+        <span>管理员</span>
+        <code>admin / admin123</code>
+      </div>
+    </template>
+
+    <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @keyup.enter="submit">
+      <el-form-item label="用户名" prop="username">
+        <el-input v-model="form.username" placeholder="用户名或邮箱" size="large" />
+      </el-form-item>
+      <el-form-item label="密码" prop="password">
+        <el-input v-model="form.password" type="password" show-password placeholder="密码" size="large" />
+      </el-form-item>
+      <el-button type="primary" size="large" class="full-btn" :loading="loading" @click="submit">
+        登录
+      </el-button>
+    </el-form>
+
+    <div class="switch-link">还没有账号？<router-link to="/register">立即注册</router-link></div>
+  </AuthLayout>
 </template>
 
 <style scoped>
-.auth-wrap {
-  display: flex;
-  justify-content: center;
-  padding-top: 60px;
-}
-.auth-card {
-  width: 380px;
-}
-.auth-card h2 {
-  margin: 0 0 8px;
-}
-.hint {
-  color: #909399;
-  font-size: 12px;
-  margin: 0 0 16px;
-}
 .full-btn {
   width: 100%;
+  margin-top: 6px;
 }
+
 .switch-link {
-  margin-top: 16px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
   font-size: 13px;
-  color: #606266;
-  text-align: center;
+  color: var(--muted);
 }
+
 .switch-link a {
-  color: #409eff;
+  color: var(--ink);
+  border-bottom: 1px solid var(--ink);
+  padding-bottom: 1px;
+  transition: color 0.18s ease, border-color 0.18s ease;
+}
+
+.switch-link a:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.demo-title {
+  margin-bottom: 10px;
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(255, 253, 248, 0.42);
+}
+
+.demo-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 12px;
+}
+
+.demo-row code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: rgba(255, 253, 248, 0.78);
 }
 </style>

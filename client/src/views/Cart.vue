@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
 import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
+import EmptyState from '../components/EmptyState.vue';
 
 const router = useRouter();
 const cart = useCartStore();
@@ -32,94 +33,346 @@ function checkout() {
 </script>
 
 <template>
-  <div class="page-card">
-    <h2 class="title">购物车</h2>
-    <el-empty v-if="!cart.items.length" description="购物车还是空的">
+  <div class="cart-page">
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">Shopping Bag</p>
+        <h1 class="page-title">购物车</h1>
+        <p class="page-sub">
+          {{ cart.items.length ? `共 ${cart.items.length} 种商品 · ${cart.count} 件` : '还没挑选商品' }}
+        </p>
+      </div>
+      <router-link to="/" class="back-link">继续挑选 <span aria-hidden="true">→</span></router-link>
+    </header>
+
+    <EmptyState
+      v-if="!cart.items.length"
+      mark="袋"
+      title="购物车还是空的"
+      hint="挑几件喜欢的，结算流程已经准备好了。"
+    >
       <el-button type="primary" @click="router.push('/')">去逛逛</el-button>
-    </el-empty>
-    <template v-else>
-      <el-table :data="cart.items">
-        <el-table-column label="商品" min-width="260">
-          <template #default="{ row }">
-            <div class="cart-product" @click="router.push(`/products/${row.product_id}`)">
-              <el-image :src="row.image_url" fit="cover" class="cart-thumb">
+    </EmptyState>
+
+    <div v-else class="cart-layout">
+      <section class="cart-list">
+        <div class="list-head" aria-hidden="true">
+          <span>商品</span>
+          <span>单价</span>
+          <span>数量</span>
+          <span>小计</span>
+          <span></span>
+        </div>
+
+        <article v-for="item in cart.items" :key="item.id" class="cart-row">
+          <div class="line-product">
+            <router-link :to="`/products/${item.product_id}`" class="line-thumb" tabindex="-1">
+              <el-image :src="item.image_url" fit="cover" class="thumb-image">
                 <template #error>
-                  <div class="thumb-fallback">{{ row.name.slice(0, 1) }}</div>
+                  <div class="thumb-fallback">{{ item.name.slice(0, 1) }}</div>
                 </template>
               </el-image>
-              <span>{{ row.name }}</span>
+            </router-link>
+            <div class="line-meta">
+              <router-link :to="`/products/${item.product_id}`" class="line-name">{{ item.name }}</router-link>
+              <span class="line-stock">库存 {{ item.stock }}</span>
             </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="单价" width="120">
-          <template #default="{ row }">{{ formatPrice(row.price) }}</template>
-        </el-table-column>
-        <el-table-column label="数量" width="180">
-          <template #default="{ row }">
-            <el-input-number
-              :model-value="row.quantity"
-              :min="1"
-              :max="Math.max(1, row.stock)"
-              size="small"
-              @change="(val) => updateQuantity(row, val)"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column label="小计" width="120">
-          <template #default="{ row }">
-            <span class="price">{{ formatPrice(row.price * row.quantity) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="100">
-          <template #default="{ row }">
-            <el-button link type="danger" @click="removeItem(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+          </div>
 
-      <div class="summary">
-        <span>共 {{ cart.count }} 件商品，合计：<b class="price">{{ formatPrice(cart.total) }}</b></span>
-        <el-button type="primary" size="large" @click="checkout">去结算</el-button>
-      </div>
-    </template>
+          <div class="line-price" data-label="单价">{{ formatPrice(item.price) }}</div>
+
+          <div class="line-qty">
+            <el-input-number
+              :model-value="item.quantity"
+              :min="1"
+              :max="Math.max(1, item.stock)"
+              size="small"
+              @change="(val) => updateQuantity(item, val)"
+            />
+          </div>
+
+          <div class="line-sub price" data-label="小计">{{ formatPrice(item.price * item.quantity) }}</div>
+
+          <div class="line-remove">
+            <el-button link type="danger" @click="removeItem(item)">移除</el-button>
+          </div>
+        </article>
+      </section>
+
+      <aside class="summary-panel">
+        <p class="eyebrow">Order Summary</p>
+        <h2 class="summary-title">结算摘要</h2>
+
+        <dl class="summary-lines">
+          <div class="summary-row">
+            <dt>商品件数</dt>
+            <dd>{{ cart.count }}</dd>
+          </div>
+          <div class="summary-row">
+            <dt>商品金额</dt>
+            <dd>{{ formatPrice(cart.total) }}</dd>
+          </div>
+          <div class="summary-row">
+            <dt>运费</dt>
+            <dd class="muted">—</dd>
+          </div>
+        </dl>
+
+        <div class="summary-total">
+          <span>合计</span>
+          <span class="price">{{ formatPrice(cart.total) }}</span>
+        </div>
+
+        <el-button type="primary" size="large" class="checkout-btn" @click="checkout">去结算</el-button>
+        <p class="summary-note">下一步填写收货地址，提交后库存即时扣减。</p>
+      </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.title {
-  margin: 0 0 20px;
+.cart-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 32px;
+  align-items: start;
 }
-.cart-product {
+
+.cart-list {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.list-head,
+.cart-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 128px 104px 52px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 24px;
+}
+
+.list-head {
+  height: 46px;
+  border-bottom: 1px solid var(--ink);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.list-head span:nth-child(2),
+.list-head span:nth-child(3),
+.list-head span:nth-child(4) {
+  text-align: right;
+}
+
+.cart-row {
+  padding-top: 18px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  transition: background-color 0.18s ease;
+}
+
+.cart-row:last-child {
+  border-bottom: 0;
+}
+
+.cart-row:hover {
+  background: var(--surface-2);
+}
+
+.line-product {
   display: flex;
   align-items: center;
-  gap: 12px;
-  cursor: pointer;
+  gap: 14px;
+  min-width: 0;
 }
-.cart-thumb {
-  width: 56px;
-  height: 56px;
-  border-radius: 4px;
-  background: #f5f7fa;
+
+.line-thumb {
+  width: 64px;
+  height: 64px;
   flex-shrink: 0;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
 }
+
+.thumb-image {
+  width: 100%;
+  height: 100%;
+}
+
 .thumb-fallback {
   width: 100%;
   height: 100%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--muted-2);
+}
+
+.line-meta {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #c0c4cc;
-  font-size: 18px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
-.price {
-  color: #f56c6c;
-  font-weight: 700;
+
+.line-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.18s ease;
 }
-.summary {
-  margin-top: 20px;
+
+.line-name:hover {
+  color: var(--accent);
+}
+
+.line-stock {
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.line-price {
+  text-align: right;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.line-qty {
   display: flex;
   justify-content: flex-end;
-  align-items: center;
-  gap: 24px;
+}
+
+.line-sub {
+  text-align: right;
+  font-size: 16px;
+}
+
+.line-remove {
+  text-align: right;
+}
+
+/* 摘要 */
+.summary-panel {
+  position: sticky;
+  top: 108px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--ink);
+  border-radius: var(--radius);
+  padding: 24px;
+}
+
+.summary-title {
+  margin: 8px 0 20px;
+  font-size: 22px;
+}
+
+.summary-lines {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.summary-row dt {
+  color: var(--muted);
+}
+
+.summary-row dd {
+  margin: 0;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 18px 0 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.summary-total .price {
+  font-size: 26px;
+}
+
+.checkout-btn {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.summary-note {
+  margin-top: 12px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted-2);
+}
+
+@media (max-width: 1080px) {
+  .cart-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .summary-panel {
+    position: static;
+    max-width: 420px;
+    margin-left: auto;
+    width: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  .list-head {
+    display: none;
+  }
+
+  .cart-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'product remove'
+      'qty subtotal';
+    gap: 14px 12px;
+    padding: 18px 16px;
+  }
+
+  .line-product {
+    grid-area: product;
+  }
+
+  .line-price {
+    display: none;
+  }
+
+  .line-qty {
+    grid-area: qty;
+    justify-content: flex-start;
+  }
+
+  .line-sub {
+    grid-area: subtotal;
+    align-self: center;
+  }
+
+  .line-remove {
+    grid-area: remove;
+  }
 }
 </style>

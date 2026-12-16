@@ -85,23 +85,48 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
-    <div class="toolbar">
-      <h2>商品管理</h2>
+  <div class="admin-page">
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">Catalog</p>
+        <h1 class="admin-title">商品管理</h1>
+        <p class="page-sub">共 {{ products.length }} 件商品 · 修改保存后立即生效</p>
+      </div>
       <el-button type="primary" @click="openCreate">新增商品</el-button>
-    </div>
+    </header>
 
     <el-table v-loading="loading" :data="products">
-      <el-table-column prop="id" label="ID" width="60" />
-      <el-table-column prop="name" label="名称" min-width="160" />
-      <el-table-column prop="category_name" label="分类" width="110">
+      <el-table-column prop="id" label="ID" width="64">
+        <template #default="{ row }">
+          <span class="mono">{{ row.id }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="商品" min-width="240">
+        <template #default="{ row }">
+          <div class="product-cell">
+            <el-image :src="row.image_url" fit="cover" class="cell-thumb">
+              <template #error>
+                <div class="thumb-fallback">{{ row.name.slice(0, 1) }}</div>
+              </template>
+            </el-image>
+            <span class="cell-name">{{ row.name }}</span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="category_name" label="分类" width="120">
         <template #default="{ row }">{{ row.category_name || '未分类' }}</template>
       </el-table-column>
-      <el-table-column prop="price" label="价格" width="100">
-        <template #default="{ row }">¥{{ Number(row.price).toFixed(2) }}</template>
+      <el-table-column label="价格" width="110">
+        <template #default="{ row }">
+          <span class="cell-price">¥{{ Number(row.price).toFixed(2) }}</span>
+        </template>
       </el-table-column>
-      <el-table-column prop="stock" label="库存" width="80" />
-      <el-table-column label="操作" width="150">
+      <el-table-column label="库存" width="90">
+        <template #default="{ row }">
+          <span class="cell-stock" :class="{ 'is-out': row.stock <= 0 }">{{ row.stock }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="140" align="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
           <el-button link type="danger" @click="remove(row)">删除</el-button>
@@ -146,13 +171,69 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
+.admin-title {
+  margin: 6px 0 0;
+  font-size: 26px;
 }
-.toolbar h2 {
-  margin: 0;
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.product-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cell-thumb {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  background: var(--paper-2);
+}
+
+.thumb-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 16px;
+  color: var(--muted-2);
+}
+
+.cell-name {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-price {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.cell-stock {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.cell-stock.is-out {
+  color: var(--accent);
+}
+
+@media (max-width: 560px) {
+  .admin-title {
+    font-size: 22px;
+  }
 }
 </style>

@@ -1,11 +1,12 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import api from '../api';
 import { useAuthStore } from '../stores/auth';
 import { useCartStore } from '../stores/cart';
 import { formatPrice } from '../utils';
+import EmptyState from '../components/EmptyState.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -22,6 +23,13 @@ const query = reactive({
   page: 1,
   pageSize: 12,
 });
+
+const showHero = computed(() => !query.search && !query.category);
+const totalAll = computed(() => categories.value.reduce((sum, c) => sum + (c.product_count || 0), 0));
+const featured = computed(() => products.value.slice(0, 4));
+const activeCategoryName = computed(
+  () => categories.value.find((c) => c.slug === query.category)?.name || '全部商品'
+);
 
 async function fetchProducts() {
   loading.value = true;
@@ -44,10 +52,25 @@ function search() {
   fetchProducts();
 }
 
+function selectCategory(slug) {
+  query.category = slug;
+  search();
+}
+
+function resetFilters() {
+  query.search = '';
+  query.category = '';
+  search();
+}
+
 function changePage(page) {
   query.page = page;
   fetchProducts();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function scrollToCatalog() {
+  document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function addToCart(product) {
@@ -66,128 +89,597 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
-    <div class="page-card search-bar">
-      <el-input
-        v-model="query.search"
-        placeholder="搜索商品名称或描述"
-        clearable
-        style="max-width: 420px"
-        @keyup.enter="search"
-        @clear="search"
-      />
-      <el-button type="primary" @click="search">搜索</el-button>
-    </div>
-
-    <el-tabs v-model="query.category" class="category-tabs" @tab-change="search">
-      <el-tab-pane label="全部" name="" />
-      <el-tab-pane
-        v-for="c in categories"
-        :key="c.slug"
-        :label="`${c.name} (${c.product_count})`"
-        :name="c.slug"
-      />
-    </el-tabs>
-
-    <div v-loading="loading" class="product-grid">
-      <el-card v-for="p in products" :key="p.id" shadow="hover" class="product-card">
-        <div class="product-image" @click="router.push(`/products/${p.id}`)">
-          <el-image :src="p.image_url" fit="cover" style="width: 100%; height: 100%">
-            <template #error>
-              <div class="image-fallback">{{ p.name.slice(0, 2) }}</div>
-            </template>
-          </el-image>
+  <div class="home">
+    <section v-if="showHero" class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Issue 01 · 精选选品</p>
+        <h1 class="hero-title">把日常，<br />过成喜欢的样子。</h1>
+        <p class="hero-sub">
+          数码、衣着、家居与图书 —— 我们替你筛掉噪音，只留下经得起用的选择。
+        </p>
+        <div class="hero-actions">
+          <button type="button" class="hero-cta" @click="scrollToCatalog">
+            浏览全部商品
+            <span aria-hidden="true">↘</span>
+          </button>
+          <span class="hero-note">{{ totalAll }} 件在售 · {{ categories.length }} 个分类</span>
         </div>
-        <div class="product-name" @click="router.push(`/products/${p.id}`)">{{ p.name }}</div>
-        <div class="product-meta">
-          <span class="price">{{ formatPrice(p.price) }}</span>
-          <span class="stock">库存 {{ p.stock }}</span>
+      </div>
+
+      <aside class="hero-index" aria-label="本期精选">
+        <p class="index-head">
+          <span>本期精选</span>
+          <span class="index-en">Selected</span>
+        </p>
+        <router-link
+          v-for="(p, i) in featured"
+          :key="p.id"
+          :to="`/products/${p.id}`"
+          class="index-item"
+        >
+          <span class="index-no">{{ String(i + 1).padStart(2, '0') }}</span>
+          <span class="index-name">{{ p.name }}</span>
+          <span class="index-price">{{ formatPrice(p.price) }}</span>
+        </router-link>
+      </aside>
+    </section>
+
+    <section id="catalog" class="catalog">
+      <header class="catalog-head">
+        <div>
+          <p class="eyebrow">{{ query.category ? 'Category' : 'Catalog' }}</p>
+          <h2 class="catalog-title">{{ activeCategoryName }}</h2>
         </div>
-        <el-button type="primary" size="small" :disabled="p.stock <= 0" @click="addToCart(p)">
-          {{ p.stock > 0 ? '加入购物车' : '已售罄' }}
-        </el-button>
-      </el-card>
-    </div>
+        <p class="result-count">
+          {{ total }} 件结果
+          <template v-if="query.search">·「{{ query.search }}」</template>
+        </p>
+      </header>
 
-    <el-empty v-if="!loading && !products.length" description="没有找到相关商品" />
+      <div class="filter-bar">
+        <div class="chips" aria-label="商品分类">
+          <button
+            type="button"
+            class="chip"
+            :class="{ active: !query.category }"
+            @click="selectCategory('')"
+          >
+            全部<span class="chip-count">{{ totalAll }}</span>
+          </button>
+          <button
+            v-for="c in categories"
+            :key="c.slug"
+            type="button"
+            class="chip"
+            :class="{ active: query.category === c.slug }"
+            @click="selectCategory(c.slug)"
+          >
+            {{ c.name }}<span class="chip-count">{{ c.product_count }}</span>
+          </button>
+        </div>
 
-    <el-pagination
-      v-if="total > query.pageSize"
-      class="pagination"
-      layout="prev, pager, next"
-      :total="total"
-      :page-size="query.pageSize"
-      :current-page="query.page"
-      @current-change="changePage"
-    />
+        <form class="search-form" role="search" @submit.prevent="search">
+          <input
+            v-model="query.search"
+            type="search"
+            class="search-input"
+            placeholder="搜索商品名称或描述"
+            aria-label="搜索商品"
+            @search="search"
+          />
+          <button type="submit" class="search-btn">搜索</button>
+        </form>
+      </div>
+
+      <div v-loading="loading" class="product-grid">
+        <article v-for="p in products" :key="p.id" class="product-card">
+          <router-link
+            :to="`/products/${p.id}`"
+            class="card-media"
+            :data-initial="p.name.slice(0, 1)"
+            :aria-label="`查看 ${p.name}`"
+          >
+            <el-image :src="p.image_url" fit="cover" class="card-image">
+              <template #error>
+                <div class="image-fallback">{{ p.name.slice(0, 2) }}</div>
+              </template>
+            </el-image>
+            <span v-if="p.stock <= 0" class="flag flag-out">已售罄</span>
+            <span v-else-if="p.stock <= 10" class="flag flag-low">仅剩 {{ p.stock }} 件</span>
+          </router-link>
+
+          <div class="card-body">
+            <p class="card-cat">{{ p.category_name || '未分类' }}</p>
+            <h3 class="card-name">
+              <router-link :to="`/products/${p.id}`">{{ p.name }}</router-link>
+            </h3>
+            <div class="card-foot">
+              <span class="price">{{ formatPrice(p.price) }}</span>
+              <span class="card-stock">库存 {{ p.stock }}</span>
+            </div>
+            <el-button class="add-btn" :disabled="p.stock <= 0" @click="addToCart(p)">
+              {{ p.stock > 0 ? '加入购物车' : '已售罄' }}
+            </el-button>
+          </div>
+        </article>
+      </div>
+
+      <EmptyState
+        v-if="!loading && !products.length"
+        mark="寻"
+        title="没有找到相关商品"
+        hint="换个关键词，或从其它分类里逛逛看。"
+      >
+        <el-button @click="resetFilters">清空筛选</el-button>
+      </EmptyState>
+
+      <el-pagination
+        v-if="total > query.pageSize"
+        class="pagination"
+        background
+        layout="prev, pager, next"
+        :total="total"
+        :page-size="query.pageSize"
+        :current-page="query.page"
+        @current-change="changePage"
+      />
+    </section>
   </div>
 </template>
 
 <style scoped>
-.search-bar {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 16px 24px;
-}
-.category-tabs {
-  background: #fff;
-  border-radius: 8px;
-  padding: 0 16px;
-  margin-bottom: 16px;
-}
-.product-grid {
+/* 首屏 */
+.hero {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
-  min-height: 200px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 64px;
+  align-items: center;
+  padding: 28px 0 64px;
+  border-bottom: 1px solid var(--line);
 }
-.product-card {
-  display: flex;
-  flex-direction: column;
+
+.hero-title {
+  margin: 18px 0 20px;
+  font-size: clamp(36px, 4.8vw, 56px);
+  line-height: 1.32;
+  letter-spacing: 0.01em;
 }
-.product-image {
-  height: 160px;
-  background: #f5f7fa;
-  border-radius: 4px;
-  overflow: hidden;
-  cursor: pointer;
+
+.hero-sub {
+  max-width: 30em;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.9;
 }
-.image-fallback {
-  width: 100%;
-  height: 100%;
+
+.hero-actions {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 28px;
-  color: #c0c4cc;
-  background: linear-gradient(135deg, #f0f2f5, #e4e7ed);
+  gap: 20px;
+  margin-top: 32px;
+  flex-wrap: wrap;
 }
-.product-name {
-  font-weight: 600;
-  margin: 12px 0 8px;
+
+.hero-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 26px;
+  background: var(--ink);
+  color: var(--surface);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  font-size: 13px;
+  letter-spacing: 0.1em;
   cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.hero-cta:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.hero-note {
+  font-size: 12px;
+  color: var(--muted-2);
+  letter-spacing: 0.08em;
+}
+
+/* 首屏右侧：编辑式索引 */
+.hero-index {
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding: 18px 0 8px;
+}
+
+.index-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.index-en {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.index-item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 2px;
+  border-bottom: 1px solid var(--line);
+  transition: padding-left 0.2s ease, color 0.2s ease;
+}
+
+.index-item:last-child {
+  border-bottom: 0;
+}
+
+.index-item:hover {
+  padding-left: 8px;
+  color: var(--accent);
+}
+
+.index-no {
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.index-name {
+  font-size: 14px;
+  color: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.product-meta {
+
+.index-price {
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* 商品区 */
+.catalog {
+  padding-top: 44px;
+}
+
+.catalog-head {
   display: flex;
+  align-items: flex-end;
   justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
+  gap: 16px;
+  flex-wrap: wrap;
 }
-.price {
-  color: #f56c6c;
-  font-size: 18px;
-  font-weight: 700;
+
+.catalog-title {
+  margin: 6px 0 0;
+  font-size: 30px;
 }
-.stock {
-  color: #909399;
+
+.result-count {
   font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--muted-2);
 }
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 24px 0 28px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.chip:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.chip.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+.chip-count {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+}
+
+.chip.active .chip-count {
+  color: rgba(255, 253, 248, 0.6);
+}
+
+.search-form {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 240px;
+  max-width: 360px;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 2px 9px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.18s ease;
+}
+
+.search-input::placeholder {
+  color: var(--muted-2);
+}
+
+.search-input:focus {
+  border-bottom-color: var(--ink);
+}
+
+.search-btn {
+  padding: 8px 16px;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.search-btn:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 26px 22px;
+  min-height: 220px;
+}
+
+.product-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.product-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--ink-soft);
+  box-shadow: var(--shadow-hover);
+}
+
+.card-media {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  background: var(--paper-2);
+  overflow: hidden;
+}
+
+.card-media::before {
+  content: attr(data-initial);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 40px;
+  color: var(--muted-2);
+  opacity: 0.45;
+}
+
+.card-image {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.5s ease;
+}
+
+.product-card:hover .card-image {
+  transform: scale(1.04);
+}
+
+.image-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 30px;
+  letter-spacing: 0.08em;
+  color: var(--muted-2);
+  background: linear-gradient(140deg, var(--surface-2), var(--paper-2));
+}
+
+.flag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 3px 9px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.flag-low {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.flag-out {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 16px 18px;
+  flex: 1;
+}
+
+.card-cat {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+  margin-bottom: 6px;
+}
+
+.card-name {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.card-name a {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  transition: color 0.18s ease;
+}
+
+.card-name a:hover {
+  color: var(--accent);
+}
+
+.card-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.card-foot .price {
+  font-size: 19px;
+}
+
+.card-stock {
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.add-btn {
+  width: 100%;
+  margin-top: 14px;
+  --el-button-bg-color: transparent;
+  --el-button-border-color: var(--line-strong);
+  --el-button-text-color: var(--ink);
+  --el-button-hover-bg-color: var(--ink);
+  --el-button-hover-border-color: var(--ink);
+  --el-button-hover-text-color: var(--surface);
+  --el-button-disabled-bg-color: transparent;
+  --el-button-disabled-border-color: var(--line);
+  --el-button-disabled-text-color: var(--muted-2);
+}
+
 .pagination {
-  margin-top: 24px;
+  margin-top: 40px;
   justify-content: center;
+}
+
+@media (max-width: 960px) {
+  .hero {
+    grid-template-columns: 1fr;
+    gap: 32px;
+    padding: 12px 0 40px;
+  }
+
+  .hero-index {
+    max-width: 520px;
+  }
+
+  .catalog {
+    padding-top: 32px;
+  }
+
+  .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+
+  .search-form {
+    max-width: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .hero-title {
+    font-size: 34px;
+  }
+
+  .product-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 16px;
+  }
+
+  .card-body {
+    padding: 12px 12px 14px;
+  }
+
+  .card-name {
+    font-size: 14px;
+  }
 }
 </style>

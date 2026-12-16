@@ -34,35 +34,51 @@ onMounted(fetchOrders);
 </script>
 
 <template>
-  <div>
-    <div class="toolbar">
-      <h2>订单管理</h2>
-      <el-button @click="fetchOrders">刷新</el-button>
-    </div>
+  <div class="admin-page">
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">Orders</p>
+        <h1 class="admin-title">订单管理</h1>
+        <p class="page-sub">共 {{ orders.length }} 笔订单 · 按流程变更状态</p>
+      </div>
+      <el-button @click="fetchOrders">刷新列表</el-button>
+    </header>
 
     <el-table v-loading="loading" :data="orders" row-key="id">
       <el-table-column type="expand">
         <template #default="{ row }">
           <div class="expand">
             <div v-for="item in row.items" :key="item.id" class="expand-item">
-              {{ item.product_name }} × {{ item.quantity }} — {{ formatPrice(item.price * item.quantity) }}
+              <span>{{ item.product_name }}</span>
+              <span class="expand-qty">× {{ item.quantity }}</span>
+              <span class="expand-price">{{ formatPrice(item.price * item.quantity) }}</span>
             </div>
             <div class="expand-address">收货地址：{{ row.address }}</div>
           </div>
         </template>
       </el-table-column>
-      <el-table-column prop="order_no" label="订单号" min-width="190" />
-      <el-table-column prop="username" label="用户" width="110" />
-      <el-table-column label="金额" width="110">
-        <template #default="{ row }">{{ formatPrice(row.total_amount) }}</template>
-      </el-table-column>
-      <el-table-column label="状态" width="100">
+      <el-table-column prop="order_no" label="订单号" min-width="170">
         <template #default="{ row }">
-          <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+          <span class="mono">{{ row.order_no }}</span>
         </template>
       </el-table-column>
-      <el-table-column prop="created_at" label="下单时间" width="170" />
-      <el-table-column label="操作" width="180">
+      <el-table-column prop="username" label="用户" width="90" />
+      <el-table-column label="金额" width="100">
+        <template #default="{ row }">
+          <span class="cell-price">{{ formatPrice(row.total_amount) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="92">
+        <template #default="{ row }">
+          <el-tag :type="statusType(row.status)" effect="plain">{{ statusLabel(row.status) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column prop="created_at" label="下单时间" width="155">
+        <template #default="{ row }">
+          <span class="cell-time">{{ row.created_at }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="120" align="right">
         <template #default="{ row }">
           <el-dropdown v-if="nextStatusMap[row.status].length" @command="(s) => changeStatus(row, s)">
             <el-button size="small">变更状态</el-button>
@@ -74,7 +90,7 @@ onMounted(fetchOrders);
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <span v-else class="muted">—</span>
+          <span v-else class="muted-dash">—</span>
         </template>
       </el-table-column>
     </el-table>
@@ -82,28 +98,67 @@ onMounted(fetchOrders);
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
+.admin-title {
+  margin: 6px 0 0;
+  font-size: 26px;
 }
-.toolbar h2 {
-  margin: 0;
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ink);
 }
+
+.cell-price {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.cell-time {
+  font-size: 12px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted-dash {
+  color: var(--muted-2);
+}
+
 .expand {
-  padding: 8px 24px;
-  color: #606266;
   font-size: 13px;
+  color: var(--ink-soft);
 }
+
 .expand-item {
-  line-height: 1.9;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 60px 110px;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--line);
 }
+
+.expand-qty {
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.expand-price {
+  text-align: right;
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
 .expand-address {
-  margin-top: 6px;
-  color: #909399;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
 }
-.muted {
-  color: #c0c4cc;
+
+@media (max-width: 560px) {
+  .admin-title {
+    font-size: 22px;
+  }
 }
 </style>
