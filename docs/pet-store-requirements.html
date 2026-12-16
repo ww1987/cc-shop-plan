@@ -52,7 +52,7 @@
 
 <header class="topbar">
   <h1>宠物商城（寄养 + 用品）需求分析</h1>
-  <div class="sub">cc-shop-plan · 宠物品类（寄养 + 用品） · 需求分析文档 v0.1（草案，待评审） · 编制日期 2026-12-16</div>
+  <div class="sub">cc-shop-plan · 宠物品类（寄养 + 用品） · 需求分析文档 v0.2（7 项关键规则已确认） · 编制日期 2026-12-16</div>
 </header>
 
 <div class="layout">
@@ -67,7 +67,8 @@
     <a href="#s7">7. 待确认问题</a>
     <a href="#s8">8. 复用与新增（基于 README 与现有代码）</a>
     <a href="#s9">9. P0 交付切片（不含排期）</a>
-    <a href="#s10">10. 变更记录</a>
+    <a href="#s10">10. 已确认决策</a>
+    <a href="#s11">11. 变更记录</a>
   </nav>
 
   <main>
@@ -77,15 +78,15 @@
 <th>内容</th>
 </tr></thead>
 <tbody>
-<tr><td>文档版本</td><td>v0.1（需求分析草案，待评审）</td></tr>
+<tr><td>文档版本</td><td>v0.2（需求分析草案；7 项关键业务规则已确认，决策记录见 §10）</td></tr>
 <tr><td>编写日期</td><td>2026-12-16</td></tr>
 <tr><td>输入依据</td><td>仓库 <code>cc-shop-plan</code> 的 <code>README.md</code>、<code>server/</code>、<code>client/</code> 源码；《cc-shop-plan 需求知识库》</td></tr>
 <tr><td>覆盖范围</td><td>目标用户与场景、范围与边界、核心业务流程、功能清单与优先级、验收标准、待确认问题、复用与新增能力</td></tr>
 <tr><td>标注约定</td><td><span class="tag t-doc">复用</span>现有能力可直接沿用；<span class="tag t-sug">改造</span>需改字段/接口/页面；<span class="tag t-sug">新增</span>当前代码中不存在；<span class="tag t-todo">待确认</span>业务未定义，需澄清后才可作为验收依据；优先级 <strong>P0</strong> 必须（首个闭环）/ <strong>P1</strong> 应该 / <strong>P2</strong> 可选</td></tr>
 </tbody></table>
-    <div class="note info">本文只做需求层结论，不涉及实现方案。所有涉及金额、时限、比例、规则的数值均为<strong>建议值</strong>，标注 <code>Q-xx</code> 的条目确认后才能写入验收基线。</div>
+    <div class="note info">本文只做需求层结论，不涉及实现方案。所有涉及金额、时限、比例、规则的数值均为<strong>建议值</strong>，标注 <code>Q-xx</code> 的条目确认后才能写入验收基线。v0.2 起 7 项关键规则已由业务方确认，并固化到 §3.3 业务规则、§4 流程说明与 §6 验收标准，决策记录见 §10。</div>
     <h2 id="s1">1. 结论摘要</h2>
-    <ol><li><strong>定位变化</strong>：从"全品类演示商城"转为"宠物垂类商城"，业务由一条（用品零售）变为两条（<strong>寄养服务</strong> + <strong>用品零售</strong>），两条线共享账号、宠物档案与后台，但<strong>订单模型、状态机、履约方式不同，必须分开建模与结算</strong>。</li><li><strong>可复用面较大</strong>：账号与 JWT 鉴权、商品浏览/搜索/筛选/分页、购物车、用品下单与模拟支付、后台商品/分类/订单管理，现有代码均可直接或小改造复用（详见 §8）。</li><li><strong>真正的新增集中在三块</strong>：①宠物档案（寄养的前置条件）；②房型 × 日期的房态与预约单（含入住/离店/尾款）；③用品售后单。</li><li><strong>现有实现有一个必须修复的隐患</strong>：下单库存"先查后扣"且扣减无下限条件（<code>server/src/routes/orders.js</code>），并发下会超卖。寄养的"房态占用"是同类问题，且后果更直接（同一笼位被订两次），必须在需求层把"互斥"写成硬性验收标准。</li><li><strong>最大不确定性在业务规则而非技术</strong>：计费口径（按晚/按天）、定金比例、取消政策、疫苗与健康准入、超期加收、售后时限——这些未确认前，P0 只能完成"能走通"，不能验收"算得对"。§7 已按阻塞程度排序。</li></ol>
+    <ol><li><strong>定位变化</strong>：从"全品类演示商城"转为"宠物垂类商城"，业务由一条（用品零售）变为两条（<strong>寄养服务</strong> + <strong>用品零售</strong>），两条线共享账号、宠物档案与后台，但<strong>订单模型、状态机、履约方式不同，必须分开建模与结算</strong>。</li><li><strong>可复用面较大</strong>：账号与 JWT 鉴权、商品浏览/搜索/筛选/分页、购物车、用品下单与模拟支付、后台商品/分类/订单管理，现有代码均可直接或小改造复用（详见 §8）。</li><li><strong>真正的新增集中在三块</strong>：①宠物档案（寄养的前置条件）；②房型 × 日期的房态与预约单（含入住/离店/尾款）；③用品售后单。</li><li><strong>现有实现有一个必须修复的隐患</strong>：下单库存"先查后扣"且扣减无下限条件（<code>server/src/routes/orders.js</code>），并发下会超卖。寄养的"房态占用"是同类问题，且后果更直接（同一笼位被订两次），必须在需求层把"互斥"写成硬性验收标准。</li><li><strong>关键业务规则已于 v0.2 确认</strong>：按晚计费（离店日不计）、取消退款分档（48 小时外全退 / 48 小时内扣 50% / 入住当日不退款）、仅疫苗硬校验、售后完成后 7 天内、v1 不做 SKU、寄养独立表与独立状态机、房态与库存严格不超卖。相关规则已写入验收标准，P0 可按"算得对"验收；仍未关闭的阻塞项仅剩房态粒度（Q-B-01），见 §7。</li></ol>
     <h2 id="s2">2. 目标用户与场景</h2>
     <h3>2.1 产品定位</h3>
     <p>面向养宠人群的<strong>单品类"服务 + 商品"商城</strong>：用户在同一账号下既可为宠物预约门店寄养，也可购买宠物用品；门店侧通过工作台完成预约确认、入住登记、离店结算；平台侧维护商品、房型与售后。</p>
@@ -165,13 +166,15 @@
 <th>状态</th>
 </tr></thead>
 <tbody>
-<tr><td>BR-01</td><td>寄养与用品是否同单结算</td><td><strong>不支持混合下单</strong>：寄养走预约单，用品走购物车订单，两套单据与状态机</td><td>建议，待确认 Q-M-01</td></tr>
+<tr><td>BR-01</td><td>寄养与用品是否同单结算</td><td><strong>不支持混合下单</strong>：寄养走预约单（独立表、独立状态机），用品走购物车订单，两套单据分开结算</td><td><span class="tag t-doc">已确认</span> 随 Q-M-02（v0.2）</td></tr>
 <tr><td>BR-02</td><td>寄养"库存"的定义</td><td>房型 × 日期的<strong>可售笼位数</strong>，按天占用；与商品 <code>stock</code> 不是同一概念，不复用 <code>products.stock</code></td><td>建议，待确认 Q-B-01</td></tr>
-<tr><td>BR-03</td><td>计费口径</td><td>按"晚"计费（入住日到离店日，离店日不计费），页面展示"共 N 晚"</td><td>建议，待确认 Q-B-02</td></tr>
+<tr><td>BR-03</td><td>计费口径</td><td>按"晚"计费（入住日至离店日的夜数，<strong>离店日不计费</strong>），页面展示"N 晚"与总额；12-20 入住、12-22 离店 = 2 晚；另含取消退款分档（见 §4.1）</td><td><span class="tag t-doc">已确认</span> Q-B-02、Q-B-07（v0.2）</td></tr>
 <tr><td>BR-04</td><td>一个预约的宠物数</td><td>一个预约对应 1 只宠物、1 个房型；多宠需多次预约或按"多宠同房"加价（P2）</td><td>建议，待确认 Q-B-03</td></tr>
-<tr><td>BR-05</td><td>宠物准入</td><td>预约与入住时校验：疫苗到期日 ≥ 离店日；未绝育/发情期/患传染病的拒收规则由门店线下判定，系统只做疫苗硬校验 + 备注</td><td>建议，待确认 Q-B-04</td></tr>
+<tr><td>BR-05</td><td>宠物准入</td><td>预约与入住时<strong>只做疫苗硬校验</strong>：疫苗到期日 ≥ 离店日；未绝育、未驱虫、年龄下限等不做系统拦截，由门店线下判定并在档案/预约备注中记录</td><td><span class="tag t-doc">已确认</span> Q-B-04（v0.2）</td></tr>
 <tr><td>BR-06</td><td>用品售后对象</td><td>售后按"订单 + 商品行"维度，支持部分退款；同一行在未关闭售后前不可重复申请</td><td>建议，待确认 Q-AS-01</td></tr>
 <tr><td>BR-07</td><td>价格快照</td><td>预约与用品订单均需保存下单时的价格/名称快照，后续改价不影响历史单（现有 <code>order_items</code> 已用 <code>product_name</code>/<code>price</code> 快照，可沿用）</td><td><span class="tag t-doc">复用</span>模式</td></tr>
+<tr><td>BR-08</td><td>商品规格（SKU）</td><td><strong>v1 不做 SKU</strong>：一个商品只有一个规格、一个价格、一个库存；后台不提供规格/SKU 维护入口</td><td><span class="tag t-doc">已确认</span> Q-P-03（v0.2）</td></tr>
+<tr><td>BR-09</td><td>库存与房态的并发要求</td><td><strong>严格不超卖</strong>：用品库存与寄养房态均不得为负值或重复占用；并发提交只允许按可用量成功，其余明确失败</td><td><span class="tag t-doc">已确认</span> Q-N-02（v0.2）</td></tr>
 </tbody></table>
     <h2 id="s4">4. 核心业务流程</h2>
     <h3>4.1 寄养：预约 → 支付 → 入住 → 离店 → 完成</h3>
@@ -201,7 +204,16 @@
 <tr><td><code>no_show</code></td><td>未到店</td><td>门店标记</td><td>终态</td><td>房态不返还、定金按政策处理（Q-B-06）</td></tr>
 </tbody></table>
     <p><strong>关键规则与校验点</strong></p>
-    <ol><li><strong>可订校验（提交前必须完成，不能只在前端）</strong>：日期合法（≥ 今天、结束 &gt; 开始、不超过最大天数）、房型该区间每日可售数 ≥ 1、宠物属于本人且疫苗覆盖入住区间、宠物数与房型容量匹配。</li><li><strong>房态互斥</strong>：同一房型同一日期不得超卖；并发提交只能成功一单（验收 AC-B-01）。</li><li><strong>取消政策</strong>：建议"入住前 48 小时外全额退定金，48 小时内扣 50%，入住当日不可退"（Q-B-07）；取消必须释放房态。</li><li><strong>超期加收</strong>：实际离店日 &gt; 预约离店日，按超期晚数 × 房型日价加收，需在离店页展示明细（Q-B-08）。</li><li><strong>附加服务</strong>：加餐、遛狗、洗澡、接送等按次/按天计价，作为预约子项保存价格快照（P1，Q-B-09）。</li><li><strong>入住前置</strong>：仅 <code>confirmed</code> 可入住；未支付不可入住；入住登记需记录随身物品清单以界定责任。</li></ol>
+    <ol>
+      <li><strong>计费口径（已确认）</strong>：按"晚"计费，入住日至离店日之间的夜数为计费单位，<strong>离店日不计费</strong>；页面展示"N 晚"与总额（建议同时给出逐晚明细）。例：12-20 入住、12-22 离店 = 2 晚，房态占用 12-20、12-21 两晚。</li>
+      <li><strong>可订校验（提交前必须完成，前后端双校验）</strong>：日期合法（≥ 今天、结束 &gt; 开始、不超过最大预约天数）、房型该区间每日可售数 ≥ 1、宠物属于本人且疫苗有效期覆盖入住日至离店日、宠物数与房型容量匹配。</li>
+      <li><strong>宠物准入（已确认）</strong>：系统<strong>只做疫苗硬校验</strong>（疫苗到期日 ≥ 离店日）；未绝育、未驱虫、年龄下限、发情期等不做系统拦截，由门店线下判定并在宠物档案或预约备注中记录。</li>
+      <li><strong>房态互斥（已确认：严格不超卖）</strong>：同一房型同一日期不得超卖；并发提交只允许按剩余可售量成功，其余明确失败（验收 AC-B-01）；占用与释放必须在同一事务内完成。</li>
+      <li><strong>取消政策（已确认）</strong>：距入住 &gt; 48 小时取消，<strong>全额退还定金</strong>；≤ 48 小时且非入住当日取消，<strong>退还 50% 定金</strong>；<strong>入住当日取消不退还定金</strong>（0%）。任何取消都必须释放对应日期房态。</li>
+      <li><strong>超期加收</strong>：实际离店日 &gt; 预约离店日，按超期晚数 × 房型日价加收，需在离店页展示明细（Q-B-08）。</li>
+      <li><strong>附加服务</strong>：加餐、遛狗、洗澡、接送等按次/按天计价，作为预约子项保存价格快照（P1，Q-B-09）。</li>
+      <li><strong>入住前置</strong>：仅 <code>confirmed</code> 可入住；未支付不可入住；入住登记需记录随身物品清单以界定责任。</li>
+    </ol>
     <h3>4.2 用品：浏览 → 加购 → 下单 → 支付 → 发货 → 收货 → 售后</h3>
     <p><strong>主链路（沿用现有实现）</strong></p>
     <pre><code>浏览/搜索/筛选 → 商品详情 → 加入购物车(库存校验) → 确认订单(地址) → 下单(扣库存+清空购物车)
@@ -223,7 +235,7 @@
 <tr><td><code>refunded</code></td><td>已退款</td><td>模拟退款执行成功</td><td>→ <code>closed</code></td></tr>
 <tr><td><code>closed</code></td><td>已关闭</td><td>退款完成或用户撤销</td><td>终态</td></tr>
 </tbody></table>
-    <p><strong>规则</strong>：仅 <code>paid</code> / <code>shipped</code> / <code>completed</code> 可申请；<code>pending</code>（未支付）与 <code>cancelled</code> 不可申请；建议"完成/发货后 7 天内"可申请（Q-AS-02）；退款金额不得超过该行实付金额（含运费分摊规则待确认 Q-AS-03）。</p>
+    <p><strong>规则</strong>：仅 <code>paid</code> / <code>shipped</code> / <code>completed</code> 可申请；<code>pending</code>（未支付）与 <code>cancelled</code> 不可申请；<strong>已完成订单须在完成后 7 天内申请</strong>（含第 7 天，已确认 Q-AS-02），超期不受理；退款金额不得超过该行实付金额（含运费分摊规则待确认 Q-AS-03）。</p>
     <h3>4.3 门店与后台流程</h3>
     <table>
 <thead><tr>
@@ -308,7 +320,7 @@
 <tr><td>B-04</td><td>可订性校验（日期/房态/宠物/容量）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>提交前后端双校验</td></tr>
 <tr><td>B-05</td><td>创建预约单（含附加服务）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>保存价格快照，占用房态</td></tr>
 <tr><td>B-06</td><td>支付定金</td><td>用户</td><td>P0</td><td>【新增/模式复用】</td><td>复用"模拟支付"交互，独立接口</td></tr>
-<tr><td>B-07</td><td>取消预约（按政策退款、释放房态）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>政策待确认 Q-B-07</td></tr>
+<tr><td>B-07</td><td>取消预约（按政策退款、释放房态）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>48 小时分档退款（见 §4.1、BR-03）</td></tr>
 <tr><td>B-08</td><td>预约列表与详情（进度条）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">改造</span></td><td>复用 <code>OrderDetail.vue</code> 的 <code>el-steps</code> 形态</td></tr>
 <tr><td>B-09</td><td>门店确认/拒单</td><td>店员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>拒单必填原因，触发退款与释放</td></tr>
 <tr><td>B-10</td><td>入住登记</td><td>店员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>实际时间、体重、健康、随身物品</td></tr>
@@ -434,7 +446,9 @@
 <tr><td>AC-B-03</td><td>宠物疫苗到期日早于离店日</td><td>选择该宠物提交预约</td><td>该宠物不可选或提交被拒，提示"疫苗有效期需覆盖整个寄养期间"</td></tr>
 <tr><td>AC-B-04</td><td>预约处于 <code>pending_payment</code></td><td>尝试办理入住</td><td>拒绝，提示需先完成定金支付；状态不变</td></tr>
 <tr><td>AC-B-05</td><td>预约处于 <code>confirmed</code></td><td>重复支付 / 支付已取消的预约</td><td>拒绝并提示当前状态不可支付；金额不重复计</td></tr>
-<tr><td>AC-B-06</td><td>预约 <code>confirmed</code>，距入住 &gt; 48 小时</td><td>用户取消</td><td>状态置 <code>cancelled</code>，房态释放，按政策全额退定金（政策见 Q-B-07）</td></tr>
+<tr><td>AC-B-06</td><td>预约 <code>confirmed</code>，距入住 &gt; 48 小时</td><td>用户取消</td><td>状态置 <code>cancelled</code>，房态释放，<strong>全额退还定金</strong>（100%），退款金额与到账方式在详情可见</td></tr>
+<tr><td>AC-B-06a</td><td>预约 <code>confirmed</code>，距入住 ≤ 48 小时且非入住当日</td><td>用户取消</td><td>状态置 <code>cancelled</code>，房态释放，<strong>退还 50% 定金</strong>，取消前页面需展示扣减金额与规则</td></tr>
+<tr><td>AC-B-06b</td><td>预约 <code>confirmed</code>，当前为入住当日</td><td>用户取消</td><td>状态置 <code>cancelled</code>，房态释放，<strong>定金不退还（0%）</strong>，取消前需二次确认并明示"当日取消不退款"</td></tr>
 <tr><td>AC-B-07</td><td>预约 <code>pending_payment</code> 超过支付窗口</td><td>系统/人工触发超时处理</td><td>状态置 <code>cancelled</code>，房态释放（Q-B-05）</td></tr>
 <tr><td>AC-B-08</td><td>预约 <code>confirmed</code></td><td>门店拒单（未填原因）</td><td>拒绝提交；填写原因后可拒单，状态置 <code>rejected</code>，房态释放并全额退定金</td></tr>
 <tr><td>AC-B-09</td><td>预约 <code>confirmed</code> 且宠物疫苗有效</td><td>门店入住登记</td><td>状态置 <code>checked_in</code>，记录实际入住时间、体重、健康备注、随身物品清单；用户详情可见</td></tr>
@@ -443,6 +457,9 @@
 <tr><td>AC-B-12</td><td>预约已 <code>completed</code> / <code>cancelled</code> / <code>rejected</code></td><td>再次变更状态</td><td>拒绝，状态不变（终态不可流转）</td></tr>
 <tr><td>AC-B-13</td><td>用户 A 登录</td><td>访问用户 B 的预约详情/取消接口</td><td>返回无权限或不存在；不得返回 B 的宠物与联系方式</td></tr>
 <tr><td>AC-B-14</td><td>房型日价在预约后被管理员修改</td><td>查看历史预约金额</td><td>历史预约金额保持下单时快照，不随改价变化</td></tr>
+<tr><td>AC-B-15</td><td>房型日价 ¥100</td><td>选择 2026-12-20 入住、2026-12-22 离店</td><td>页面显示"共 2 晚"，预约总额 ¥200；离店日 12-22 不计费；房态仅占用 12-20、12-21</td></tr>
+<tr><td>AC-B-16</td><td>宠物未绝育、未驱虫、年龄偏小，但疫苗在有效期内</td><td>提交预约</td><td>系统不做拦截，预约正常创建；只有疫苗到期日早于离店日时被拒（与 AC-B-03 一致）</td></tr>
+<tr><td>AC-B-17</td><td>用户同时存在寄养预约与用品订单</td><td>分别查看"我的预约"与"我的订单"，并调用各自列表接口</td><td>两类单据互不混入：预约不出现在用品订单列表，用品订单不占用房态，状态互不影响</td></tr>
 </tbody></table>
     <h3>6.2 宠物档案</h3>
     <table>
@@ -467,12 +484,13 @@
 <th>预期</th>
 </tr></thead>
 <tbody>
-<tr><td>AC-O-01</td><td>商品库存为 1</td><td>两个用户并发下单同一商品</td><td>仅 1 单成功；另一单返回库存不足；库存不为负</td></tr>
+<tr><td>AC-O-01</td><td>商品库存为 1</td><td>两个用户并发下单同一商品（可重复执行 20 次）</td><td>仅 1 单成功；另一单返回库存不足；库存不为负（严格不超卖，已确认 Q-N-02，禁止"先查后扣"）</td></tr>
 <tr><td>AC-O-02</td><td>订单 <code>pending</code>，含 2 件商品</td><td>取消订单</td><td>状态 <code>cancelled</code>，两件商品库存各回补对应数量；重复取消不重复回补</td></tr>
 <tr><td>AC-O-03</td><td>订单 <code>paid</code></td><td>用户点击取消</td><td>拒绝，提示仅待支付可取消</td></tr>
 <tr><td>AC-O-04</td><td>购物车含 3 件商品</td><td>提交订单</td><td>生成订单与明细快照，库存扣减，购物车清空，金额 = 明细合计</td></tr>
 <tr><td>AC-O-05</td><td>下单时地址为空</td><td>提交订单</td><td>拒绝并提示"请填写收货地址"，不生成订单</td></tr>
 <tr><td>AC-O-06</td><td>商品已下架</td><td>用户在列表/详情/加购访问</td><td>不出现在可售列表；直接访问详情提示已下架；加购被拒</td></tr>
+<tr><td>AC-O-07</td><td>同一商品</td><td>后台新增/编辑商品，前台查看详情</td><td>无规格/SKU 选择项，一个商品仅一个价格与一个库存；无法为同一商品创建多规格（v1 不做 SKU，见 BR-08）</td></tr>
 </tbody></table>
     <h3>6.4 售后</h3>
     <table>
@@ -483,13 +501,14 @@
 <th>预期</th>
 </tr></thead>
 <tbody>
-<tr><td>AC-AS-01</td><td>订单 <code>completed</code> 超过 7 天（时限见 Q-AS-02）</td><td>申请售后</td><td>拒绝并提示超出可申请时限</td></tr>
+<tr><td>AC-AS-01</td><td>订单 <code>completed</code> 已超过 7 天（自完成时间起算，第 8 天起）</td><td>申请售后</td><td>拒绝并提示"已超过订单完成后的 7 天售后时限"</td></tr>
 <tr><td>AC-AS-02</td><td>订单 <code>pending</code> 或 <code>cancelled</code></td><td>申请售后</td><td>拒绝并提示该状态不可申请</td></tr>
 <tr><td>AC-AS-03</td><td>同一订单行已有 <code>applied</code> 售后单</td><td>再次申请</td><td>拒绝并提示"该商品售后处理中"</td></tr>
 <tr><td>AC-AS-04</td><td>售后单 <code>applied</code></td><td>管理员同意并填退款金额（≤ 实付）</td><td>状态置 <code>approved</code>；填超实付金额时拒绝</td></tr>
 <tr><td>AC-AS-05</td><td>售后单 <code>approved</code></td><td>执行模拟退款</td><td>状态置 <code>refunded</code>；用户订单详情可见退款金额与时间</td></tr>
 <tr><td>AC-AS-06</td><td>售后单 <code>rejected</code></td><td>用户再次申请同一订单行</td><td>允许重新申请（是否允许见 Q-AS-04）</td></tr>
 <tr><td>AC-AS-07</td><td>用户 A 登录</td><td>访问用户 B 的售后单</td><td>拒绝，不返回数据</td></tr>
+<tr><td>AC-AS-08</td><td>订单 <code>completed</code>，完成时间为 7 天前的 23:59（仍在时限内）</td><td>申请售后</td><td>允许提交，生成 <code>applied</code> 售后单（7 天为自然日，含第 7 天）</td></tr>
 </tbody></table>
     <h3>6.5 权限与数据隔离</h3>
     <table>
@@ -519,7 +538,7 @@
 <tr><td>AC-DATA-02</td><td>全新数据库</td><td>按演示脚本走完"建档 → 预约 → 支付 → 入住 → 离店 → 用品下单 → 支付 → 发货 → 售后"</td><td>全链路无阻塞，每步状态与 §4 状态机一致</td></tr>
 </tbody></table>
     <h2 id="s7">7. 待确认问题</h2>
-    <p>按阻塞程度排序：<strong>阻塞</strong> = 不确认无法定验收标准；<strong>高</strong> = 影响数据模型；<strong>中</strong> = 影响交互与文案；<strong>低</strong> = 可后置。</p>
+    <p>按阻塞程度排序：<strong>阻塞</strong> = 不确认无法定验收标准；<strong>高</strong> = 影响数据模型；<strong>中</strong> = 影响交互与文案；<strong>低</strong> = 可后置。标 <span class="tag t-doc">已关闭</span> 的条目已于 v0.2 确认，结论取「建议默认」列，汇总见 §10，无需再议。</p>
     <h3>7.1 业务规则与计费</h3>
     <table>
 <thead><tr>
@@ -530,12 +549,12 @@
 </tr></thead>
 <tbody>
 <tr><td>Q-B-01</td><td>房态最小粒度：按"房型 × 日"计数，还是按"具体笼位"分配？</td><td>按房型 × 日计数，入住时分配具体笼位</td><td>阻塞</td></tr>
-<tr><td>Q-B-02</td><td>计费口径：按晚（离店日不计）还是按天（含离店日）？</td><td>按晚</td><td>阻塞</td></tr>
+<tr><td>Q-B-02</td><td>计费口径：按晚（离店日不计）还是按天（含离店日）？</td><td>按晚计费，离店日不计费</td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
 <tr><td>Q-B-03</td><td>一个预约能否含多只宠物同房？</td><td>v1 一单一宠</td><td>高</td></tr>
-<tr><td>Q-B-04</td><td>准入规则：除疫苗外，是否系统强制"绝育/驱虫/年龄下限"？</td><td>仅疫苗硬校验，其余线下判定并备注</td><td>阻塞</td></tr>
+<tr><td>Q-B-04</td><td>准入规则：除疫苗外，是否系统强制"绝育/驱虫/年龄下限"？</td><td>仅疫苗有效期硬校验，其余线下判定并备注</td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
 <tr><td>Q-B-05</td><td>待支付预约的支付窗口多久？超时是否自动取消？</td><td>30 分钟；v1 由后台手工或定时任务处理</td><td>高</td></tr>
 <tr><td>Q-B-06</td><td>未到店（no_show）定金如何处理？房态是否返还？</td><td>扣全额定金，房态不返还</td><td>高</td></tr>
-<tr><td>Q-B-07</td><td>取消政策分档与退款比例</td><td>入住前 48h 外全退；48h 内扣 50%；当日不可退</td><td>阻塞</td></tr>
+<tr><td>Q-B-07</td><td>取消政策分档与退款比例</td><td>距入住 &gt; 48h 全退；≤ 48h 且非当日退 50%；入住当日不退款（0%）</td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
 <tr><td>Q-B-08</td><td>超期接回的加收单价与上限</td><td>按房型日价，无上限</td><td>高</td></tr>
 <tr><td>Q-B-09</td><td>附加服务清单与计价方式（按次/按天）</td><td>加餐/遛狗/洗澡/接送，按次</td><td>中</td></tr>
 <tr><td>Q-B-10</td><td>提前入住 / 延后到店是否允许、是否计费</td><td>允许同日提前，延时到店不影响房态</td><td>中</td></tr>
@@ -550,8 +569,8 @@
 <th>阻塞度</th>
 </tr></thead>
 <tbody>
-<tr><td>Q-M-01</td><td>寄养与用品是否允许同一订单混合结算？</td><td>不允许，两套单据</td><td>阻塞</td></tr>
-<tr><td>Q-M-02</td><td>寄养是否复用 <code>orders</code> 表加类型字段，还是独立表？</td><td>独立表 + 独立状态机（字段与流转差异大）</td><td>阻塞</td></tr>
+<tr><td>Q-M-01</td><td>寄养与用品是否允许同一订单混合结算？</td><td>不允许，两套单据分开结算</td><td><span class="tag t-doc">已关闭</span> 随 Q-M-02</td></tr>
+<tr><td>Q-M-02</td><td>寄养是否复用 <code>orders</code> 表加类型字段，还是独立表？</td><td>寄养独立表 + 独立状态机，不复用 <code>orders</code></td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
 <tr><td>Q-M-03</td><td>门店数量：单店演示还是多门店？</td><td>支持多门店基础字段，v1 演示 1–2 家</td><td>高</td></tr>
 <tr><td>Q-M-04</td><td>服务类商品（如洗澡）是否也走用品购物车？</td><td>不走，归入寄养附加服务</td><td>中</td></tr>
 <tr><td>Q-M-05</td><td>是否需要评价体系（用品 + 寄养）？</td><td>P1，仅五星 + 文字</td><td>低</td></tr>
@@ -567,10 +586,10 @@
 <tbody>
 <tr><td>Q-P-01</td><td>宠物类目树几层？是否需要"犬/猫 → 品类 → 子类"三级？</td><td>二级（物种 × 品类）</td><td>高</td></tr>
 <tr><td>Q-P-02</td><td>商品必填属性：规格/适用阶段/保质期/品牌，哪些强制？</td><td>名称、价格、库存、类目、适用物种必填</td><td>高</td></tr>
-<tr><td>Q-P-03</td><td>是否需要 SKU（同一商品多规格多价）？</td><td>v1 不做 SKU，一商品一规格</td><td>阻塞</td></tr>
+<tr><td>Q-P-03</td><td>是否需要 SKU（同一商品多规格多价）？</td><td>v1 不做 SKU，一商品一规格一价一库存</td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
 <tr><td>Q-P-04</td><td>运费规则（包邮门槛、按件）？</td><td>v1 全场包邮</td><td>中</td></tr>
 <tr><td>Q-AS-01</td><td>售后是否按订单行部分退款？是否支持换货？</td><td>按行、仅退款/退货退款，无换货</td><td>高</td></tr>
-<tr><td>Q-AS-02</td><td>售后申请时限（发货后 / 完成后 N 天）</td><td>完成后 7 天</td><td>阻塞</td></tr>
+<tr><td>Q-AS-02</td><td>售后申请时限（发货后 / 完成后 N 天）</td><td>自订单完成起 7 个自然日内（含第 7 天）</td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
 <tr><td>Q-AS-03</td><td>退款金额构成（是否含运费、优惠分摊）</td><td>仅商品实付金额</td><td>高</td></tr>
 <tr><td>Q-AS-04</td><td>被拒绝后是否允许再次申请？次数上限？</td><td>允许 1 次重新申请</td><td>中</td></tr>
 </tbody></table>
@@ -598,7 +617,7 @@
 </tr></thead>
 <tbody>
 <tr><td>Q-N-01</td><td>演示环境是否需要可对外访问的部署（当前 Express 未托管前端 dist，vite 代理仅 dev 生效）？</td><td>需要，则补静态托管 + 单端口方案</td><td>高</td></tr>
-<tr><td>Q-N-02</td><td>并发要求：房态/库存是否必须严格不超卖？</td><td>必须（P0 验收）</td><td>阻塞</td></tr>
+<tr><td>Q-N-02</td><td>并发要求：房态/库存是否必须严格不超卖？</td><td>必须严格不超卖（P0 验收）</td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
 <tr><td>Q-N-03</td><td>图片/疫苗本/凭证是否需要本地上传？</td><td>v1 仅存 URL</td><td>中</td></tr>
 <tr><td>Q-N-04</td><td>是否需要自动化测试与 CI？</td><td>建议至少覆盖状态机与房态互斥</td><td>中</td></tr>
 <tr><td>Q-N-05</td><td>数据保留与清理策略（演示数据是否定期重置）</td><td>手工删库重置</td><td>低</td></tr>
@@ -691,13 +710,32 @@
 <th>完成标志</th>
 </tr></thead>
 <tbody>
-<tr><td>切片 1：垂类化 + 宠物档案</td><td>宠物类目/商品种子、商品属性扩展、上下架、宠物档案 CRUD、staff 角色骨架</td><td>可注册登录、建档、按宠物类目浏览与购买用品</td></tr>
-<tr><td>切片 2：寄养可订与预约</td><td>门店/房型、房态日历、可订校验、创建预约、定金支付、取消释放</td><td>能订到具体日期且不超卖；取消后房态恢复</td></tr>
-<tr><td>切片 3：履约与结算</td><td>确认/拒单、入住登记、离店结算与超期加收、预约进度展示</td><td>全流程状态可推进且金额可追溯</td></tr>
-<tr><td>切片 4：售后闭环</td><td>售后申请、校验、审批、模拟退款、进度展示</td><td>用品订单可完成一次完整售后</td></tr>
+<tr><td>切片 1：垂类化 + 宠物档案</td><td>宠物类目/商品种子、商品属性扩展（无 SKU）、上下架、宠物档案 CRUD、staff 角色骨架；修复现有用品下单的库存并发缺陷</td><td>可注册登录、建档、按宠物类目浏览与购买用品且严格不超卖；AC-PET-01/02、AC-O-01/02/04/06/07、AC-AUTH-02/03 通过</td></tr>
+<tr><td>切片 2：寄养可订与预约</td><td>依赖切片 1：门店/房型、房态日历、可订校验、按晚计费、创建预约、定金支付、分档取消退款</td><td>同一房型同日期不可超卖；按晚计价正确；三档取消退款正确；AC-B-01/02/03/05/06/06a/06b/07/15/16/17 通过</td></tr>
+<tr><td>切片 3：履约与结算</td><td>依赖切片 2：确认/拒单、入住登记、离店结算与超期加收、预约进度展示</td><td>状态按 §4.1 推进、金额可追溯且使用下单快照；AC-B-04/08/09/10/11/12/13/14 通过</td></tr>
+<tr><td>切片 4：售后闭环</td><td>依赖切片 1 的用品订单：售后申请、7 天时限校验、审批、模拟退款、进度展示</td><td>完成一次完整售后，时限边界正确；AC-AS-01~05、AC-AS-07、AC-AS-08 通过</td></tr>
 </tbody></table>
     <div class="note info">切片顺序的理由：寄养的前置是宠物档案，用品售后依赖订单完成态；先把"能订且不超卖"做实，再补履约与售后，可保证每个切片都能独立演示。</div>
-    <h2 id="s10">10. 变更记录</h2>
+    <h2 id="s10">10. 已确认决策</h2>
+    <p class="lede">以下 7 项由业务方于 2026-12-16 一次性确认，已固化到 §3.3 业务规则、§4 流程说明与 §6 验收标准，不再作为待确认项；实现与测试以本表为准。</p>
+    <table>
+<thead><tr>
+<th>编号</th>
+<th>决策项</th>
+<th>确认结论</th>
+<th>落地位置</th>
+</tr></thead>
+<tbody>
+<tr><td>D-01</td><td>寄养计费口径</td><td>按"晚"计费，离店日不计费；12-20 入住、12-22 离店 = 2 晚，占用 12-20、12-21 两晚</td><td>BR-03、§4.1、AC-B-15</td></tr>
+<tr><td>D-02</td><td>取消与退款政策</td><td>距入住 &gt; 48 小时全额退定金；≤ 48 小时且非当日退 50%；入住当日不退款（0%）；任何取消均释放房态</td><td>BR-03、§4.1、AC-B-06/06a/06b</td></tr>
+<tr><td>D-03</td><td>宠物准入</td><td>仅疫苗有效期硬校验（到期日 ≥ 离店日）；绝育/驱虫/年龄不拦截，由门店线下判定并备注</td><td>BR-05、§4.1、AC-B-16</td></tr>
+<tr><td>D-04</td><td>用品售后时限</td><td>已完成订单须在完成后 7 个自然日内申请（含第 7 天），超期不受理</td><td>§4.2、AC-AS-01、AC-AS-08</td></tr>
+<tr><td>D-05</td><td>商品规格</td><td>v1 不做 SKU：一商品一规格、一价格、一库存，后台无 SKU 维护</td><td>BR-08、AC-O-07</td></tr>
+<tr><td>D-06</td><td>寄养数据模型</td><td>寄养使用独立表与独立状态机，不复用 <code>orders</code>；与用品单据分开建模与结算</td><td>BR-01、§8.3、AC-B-17</td></tr>
+<tr><td>D-07</td><td>并发与超卖</td><td>房态与库存严格不超卖：禁止"先查后扣"，并发提交按可用量成功、其余失败</td><td>BR-09、§4.1、AC-B-01、AC-O-01</td></tr>
+</tbody></table>
+    <div class="note">仍未关闭的阻塞项仅剩 <strong>Q-B-01（房态最小粒度：按房型 × 日计数，还是分配到具体笼位）</strong>；该问题不影响切片 2 的"按房型 × 日计数"实现路线，可在入住登记设计前确认。</div>
+    <h2 id="s11">11. 变更记录</h2>
     <table>
 <thead><tr>
 <th>版本</th>
@@ -706,12 +744,13 @@
 </tr></thead>
 <tbody>
 <tr><td>v0.1</td><td>2026-12-16</td><td>首版：基于 README 与现有代码输出宠物垂类（寄养 + 用品）需求分析；待评审确认 §7 中阻塞级问题</td></tr>
+<tr><td>v0.2</td><td>2026-12-16</td><td>业务方确认 7 项关键规则（按晚计费、分档取消退款、仅疫苗硬校验、售后 7 天、不做 SKU、寄养独立表与状态机、严格不超卖）：更新 BR-01/03/05、新增 BR-08/09，重写 §4.1 规则、§4.2 售后时限，新增 AC-B-06a/06b/15/16/17、AC-O-07、AC-AS-08 并修订 AC-B-06、AC-O-01、AC-AS-01，关闭 Q-B-02/04/07、Q-M-01/02、Q-P-03、Q-AS-02、Q-N-02，新增 §10 已确认决策</td></tr>
 </tbody></table>
   </main>
 </div>
 
 <footer>
-  宠物商城（寄养 + 用品）需求分析 · v0.1 · 2026-12-16 · 依据 <code>cc-shop-plan</code> 的 README 与 server/、client/ 源码编写，待业务与开发评审。
+  宠物商城（寄养 + 用品）需求分析 · v0.2 · 2026-12-16 · 依据 <code>cc-shop-plan</code> 的 README 与 server/、client/ 源码编写；7 项关键规则已确认。
 </footer>
 
 </body>
