@@ -168,19 +168,21 @@ export function cageConflictMessage(dateStr) {
   return `该笼位在 ${formatDate(dateStr)} 已被占用，请更换笼位或调整日期`;
 }
 
-// 冲突日期数组 →「12-20、12-21、12-22 等 4 天」，最多列出前 3 个
-export function occupiedDatesText(dates = []) {
+// 冲突日期数组 →「12-20、12-21、12-22 等 4 天」，最多列出前 3 个。
+// 天数优先取后端的 conflict_total（日期最多只返回 10 条，数组长度可能小于真实占用天数）
+export function occupiedDatesText(dates = [], total = 0) {
   const list = [
     ...new Set((Array.isArray(dates) ? dates : []).map((item) => formatDate(item)).filter(Boolean)),
   ].sort();
   if (!list.length) return '';
   const shown = list.slice(0, 3).map((item) => item.slice(5));
-  return list.length > 3 ? `${shown.join('、')} 等 ${list.length} 天` : shown.join('、');
+  const count = Number.isFinite(total) && total > 0 ? Math.floor(total) : list.length;
+  return count > 3 ? `${shown.join('、')} 等 ${count} 天` : shown.join('、');
 }
 
 // 停用/删除笼位被 409 拒绝且返回 conflict_dates 时的提示
-export function cageOccupiedNotice(dates = []) {
-  const text = occupiedDatesText(dates);
+export function cageOccupiedNotice(dates = [], total = 0) {
+  const text = occupiedDatesText(dates, total);
   return text ? `该笼位未来仍有占用：${text}，请先为相关预约换笼或调整日期。` : '';
 }
 
@@ -188,6 +190,12 @@ export function cageOccupiedNotice(dates = []) {
 export function conflictDatesOf(error) {
   const dates = error?.response?.data?.conflict_dates;
   return Array.isArray(dates) ? dates.filter(Boolean) : [];
+}
+
+// 409 错误响应中的占用总天数（后端 data.conflict_total，缺失时为 0 表示回退数组长度）
+export function conflictTotalOf(error) {
+  const total = Number(error?.response?.data?.conflict_total);
+  return Number.isFinite(total) && total > 0 ? Math.floor(total) : 0;
 }
 
 // 门店离店登记：实际离店日不早于入住日、不晚于今天（Asia/Shanghai）；预约未加载时全部禁用
