@@ -1,5 +1,7 @@
 # cc-shop-plan P0 修复复验报告（v2）
 
+> 历史版本。入住 UI 回归已在 v3 复验通过，最终结果见 [p0-acceptance-report-v3.md](p0-acceptance-report-v3.md)。
+
 - 复验日期：2026-12-16
 - 工作分支：`test/p0-integration`
 - 合并提交：`f98d79a`（后端）、`81fdac8`（前端）
