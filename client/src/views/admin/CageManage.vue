@@ -8,7 +8,12 @@ import {
   listAdminCages,
   updateAdminCage,
 } from '../../api/adminBoarding';
-import { cageOccupiedNotice, cageStatusMap, conflictDatesOf } from '../../utils/boarding';
+import {
+  cageOccupiedNotice,
+  cageStatusMap,
+  conflictDatesOf,
+  conflictTotalOf,
+} from '../../utils/boarding';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -109,12 +114,12 @@ async function remove(row) {
   }
 }
 
-// 停用/删除被 409 拒绝时，按"前 3 个日期 + 等 N 天"提示未来占用
+// 停用/删除被 409 拒绝时，按"前 3 个日期 + 等 N 天"提示未来占用（N 优先用后端 conflict_total）
 function showOccupiedDates(error, title) {
   if (error?.response?.status !== 409) return;
   const dates = conflictDatesOf(error);
   if (!dates.length) return;
-  ElMessageBox.alert(cageOccupiedNotice(dates), title, {
+  ElMessageBox.alert(cageOccupiedNotice(dates, conflictTotalOf(error)), title, {
     type: 'warning',
     confirmButtonText: '知道了',
   }).catch(() => {});

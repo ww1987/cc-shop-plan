@@ -3,6 +3,7 @@ import {
   cageConflictMessage,
   cageOccupiedNotice,
   conflictDatesOf,
+  conflictTotalOf,
   isActualCheckOutDisabled,
   occupiedDatesText,
   validateActualCheckOut,
@@ -67,5 +68,27 @@ describe('笼位冲突文案（AC-E-13 / AC-E-14）', () => {
     expect(conflictDatesOf(error)).toEqual(['2026-12-20', '2026-12-21']);
     expect(conflictDatesOf({ response: { status: 409, data: {} } })).toEqual([]);
     expect(conflictDatesOf(undefined)).toEqual([]);
+  });
+
+  it('日期被截断到 10 条时，天数优先取 conflict_total', () => {
+    const dates = Array.from(
+      { length: 10 },
+      (_, index) => `2027-01-${String(index + 1).padStart(2, '0')}`
+    );
+
+    expect(occupiedDatesText(dates, 15)).toBe('01-01、01-02、01-03 等 15 天');
+    expect(cageOccupiedNotice(dates, 15)).toContain('等 15 天');
+
+    // 缺失 conflict_total 时回退数组长度
+    expect(occupiedDatesText(dates)).toBe('01-01、01-02、01-03 等 10 天');
+    expect(occupiedDatesText(dates, 0)).toBe('01-01、01-02、01-03 等 10 天');
+  });
+
+  it('从 409 响应中读取 conflict_total', () => {
+    expect(conflictTotalOf({ response: { data: { conflict_total: 15 } } })).toBe(15);
+    expect(conflictTotalOf({ response: { data: { conflict_total: '15' } } })).toBe(15);
+    expect(conflictTotalOf({ response: { data: {} } })).toBe(0);
+    expect(conflictTotalOf({ response: { data: { conflict_total: null } } })).toBe(0);
+    expect(conflictTotalOf(undefined)).toBe(0);
   });
 });
