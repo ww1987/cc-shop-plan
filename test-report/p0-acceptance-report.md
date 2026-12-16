@@ -1,5 +1,7 @@
 # cc-shop-plan P0 前后端联调与验收回归报告
 
+> 历史版本（v1，修复前）。修复复验结果请见 [p0-acceptance-report-v2.md](p0-acceptance-report-v2.md)。
+
 - 执行日期：2026-12-16
 - 工作分支：`test/p0-integration`
 - 运行环境：Node.js v22.23.4 / npm 10.9.9 / better-sqlite3 11.10.0 / SQLite 单文件
