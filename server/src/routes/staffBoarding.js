@@ -220,10 +220,11 @@ router.post('/bookings/:id/reject', (req, res) => {
 // ---------- 入住登记：校验疫苗并分配具体笼位 ----------
 router.post('/bookings/:id/check-in', (req, res) => {
   const body = req.body || {};
-  const cageId =
-    body.cageId === undefined || body.cageId === null || body.cageId === ''
-      ? null
-      : normalizeId(body.cageId, '笼位 ID');
+  // AC-B-19：必须显式指定笼位，由前端先调用选笼接口
+  if (body.cageId === undefined || body.cageId === null || body.cageId === '') {
+    throw new HttpError(400, '请先分配笼位');
+  }
+  const cageId = normalizeId(body.cageId, '笼位 ID');
   const weight = normalizeWeight(body.weightKg);
   const health = normalizeText(body.healthNotes, { field: '健康备注', max: 500 });
   const belongings = normalizeText(body.belongings, { field: '随身物品', max: 500 });
@@ -245,20 +246,14 @@ router.post('/bookings/:id/check-in', (req, res) => {
       );
     }
 
-    let cage;
-    if (cageId) {
-      cage = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(cageId);
-      if (!cage) throw new HttpError(404, '笼位不存在');
-      if (cage.room_type_id !== booking.room_type_id) {
-        throw new HttpError(400, '笼位不属于该房型');
-      }
-      if (cage.status !== 'active') throw new HttpError(400, '笼位当前不可用');
-      if (B.cageHasOverlap(cage.id, booking.check_in_date, booking.check_out_date)) {
-        throw new HttpError(409, '该笼位在所选入住期间已被占用');
-      }
-    } else {
-      cage = B.findFreeCage(booking.room_type_id, booking.check_in_date, booking.check_out_date);
-      if (!cage) throw new HttpError(409, '该房型暂无可分配笼位');
+    const cage = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(cageId);
+    if (!cage) throw new HttpError(404, '笼位不存在');
+    if (cage.room_type_id !== booking.room_type_id) {
+      throw new HttpError(400, '笼位不属于该房型');
+    }
+    if (cage.status !== 'active') throw new HttpError(400, '笼位当前不可用');
+    if (B.cageHasOverlap(cage.id, booking.check_in_date, booking.check_out_date)) {
+      throw new HttpError(409, '该笼位在所选入住期间已被占用');
     }
 
     updateStatus(

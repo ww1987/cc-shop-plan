@@ -232,13 +232,7 @@ function cageHasOverlap(cageId, checkInDate, checkOutDate, excludeBookingId = nu
   return Boolean(row);
 }
 
-// 自动分配：该房型编号最小的空闲笼位
-function findFreeCage(roomTypeId, checkInDate, checkOutDate) {
-  const cages = db
-    .prepare("SELECT id, code FROM boarding_cages WHERE room_type_id = ? AND status = 'active' ORDER BY code, id")
-    .all(roomTypeId);
-  return cages.find((cage) => !cageHasOverlap(cage.id, checkInDate, checkOutDate)) || null;
-}
+// 注：入住必须显式指定笼位（AC-B-19），前端通过选笼接口获取空闲笼位
 
 function insertCageAssignment(booking, cage) {
   db.prepare(
@@ -390,7 +384,6 @@ module.exports = {
   expirePendingBookings,
   activeCageCount,
   cageHasOverlap,
-  findFreeCage,
   insertCageAssignment,
   releaseCageAssignments,
   syncInventoryForCageDelta,
