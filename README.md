@@ -27,6 +27,10 @@
 - 创建预约即在事务内逐晚占用房态（条件扣减 + 唯一约束，严格不超卖），保存逐晚价格快照与定金
 - 定金模拟支付（支付窗口 30 分钟）、取消按 48 小时三档退款并释放房态；预约列表与详情按用户隔离
 - 管理后台：房态日历查询与批量维护（可售总数、单晚价格）、预约列表、支付超时取消
+- 寄养履约：门店确认 / 拒单 / 入住 / 换笼 / 离店 / 尾款结清 / 完成 / 未到店，状态机带守卫，终态不可再流转
+- 笼位（Q-B-01）：房型下维护具体笼位，入住时分配（可指定或自动），同一笼位在住期不可重叠，离店/拒单/取消自动释放，支持换笼
+- 离店结算：尾款 = 房费总额 − 已付定金 + 超期加收（超期晚数 × 下单快照日价），未结清不可完成
+- 门店数据范围：staff 只能查看与操作本门店预约；房型、笼位与价格日历仅管理员可维护；房态总数不得超过可用笼位数
 
 ## 启动
 
@@ -102,7 +106,16 @@ client/            Vue 3 前端
 | GET/POST | /api/boarding/bookings | 我的预约列表（分页）/ 创建预约（占用房态、价格快照） | 登录 |
 | GET | /api/boarding/bookings/:id | 预约详情（含逐晚明细与取消政策） | 登录 |
 | GET | /api/boarding/bookings/:id/cancel-quote | 取消前退款预览（48 小时三档） | 登录 |
-| POST | /api/boarding/bookings/:id/pay、/cancel | 支付定金 / 取消（分档退款并释放房态） | 登录 |
+| POST | /api/boarding/bookings/:id/pay、/cancel | 支付定金 / 取消（分档退款并释放房态，仅待支付与已确认可取消） | 登录 |
+| GET | /api/staff/boarding/bookings?page=&pageSize=&status=&from=&to= | 门店预约列表（staff 限本门店） | staff / admin |
+| GET | /api/staff/boarding/bookings/:id | 门店预约详情（含笼位历史、入住与结算信息） | staff / admin |
+| POST | /api/staff/boarding/bookings/:id/confirm、/reject | 门店确认（记录时间）/ 拒单（必填原因，退定金并释放房态） | staff / admin |
+| POST | /api/staff/boarding/bookings/:id/check-in、/change-cage | 入住登记（疫苗校验 + 分配/换笼位） | staff / admin |
+| POST | /api/staff/boarding/bookings/:id/check-out、/settle-balance、/complete、/no-show | 离店结算（尾款 + 超期加收）/ 尾款结清 / 完成 / 未到店 | staff / admin |
+| GET | /api/admin/boarding/room-types?storeId= | 房型列表（含笼位数与未结束预约数） | 管理员 |
+| POST/PUT | /api/admin/boarding/room-types、/api/admin/boarding/room-types/:id | 新增房型（自动生成笼位并开放房态）/ 修改房型 | 管理员 |
+| GET/POST | /api/admin/boarding/cages?roomTypeId=、/api/admin/boarding/cages | 笼位列表（含当前占用）/ 新增笼位（同步房态） | 管理员 |
+| PUT/DELETE | /api/admin/boarding/cages/:id | 修改笼位状态（同步房态）/ 删除无历史占用笼位 | 管理员 |
 | POST | /api/orders | 下单 | 登录 |
 | GET | /api/orders?page=&pageSize=&status= | 订单列表（分页） | 登录 |
 | GET | /api/orders/:id | 订单详情 | 登录 |

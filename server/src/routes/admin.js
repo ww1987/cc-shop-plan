@@ -341,6 +341,11 @@ router.get('/boarding/room-types', (req, res) => {
   const list = db
     .prepare(
       `SELECT rt.*, s.name AS store_name,
+         (SELECT COUNT(*) FROM boarding_cages c
+           WHERE c.room_type_id = rt.id AND c.status = 'active') AS cage_count,
+         (SELECT COUNT(*) FROM boarding_bookings b
+           WHERE b.room_type_id = rt.id
+             AND b.status IN ('pending_payment', 'confirmed', 'checked_in', 'checked_out')) AS active_bookings,
          (SELECT MIN(available_count) FROM boarding_inventory i
            WHERE i.room_type_id = rt.id AND i.stay_date >= ? AND i.stay_date <= ?) AS min_available_next7
        FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id
@@ -424,6 +429,12 @@ router.put('/boarding/inventory', (req, res) => {
 
   const run = db.transaction(() => {
     const roomType = getAdminRoomType(roomTypeId);
+    // Q-B-01：房态总数不得超过该房型可用笼位数，保证入住时一定能分到具体笼位
+    const cageCount = B.activeCageCount(roomType.id);
+    if (cageCount === 0) throw new HttpError(400, '请先维护房型笼位');
+    if (totalCount > cageCount) {
+      throw new HttpError(400, `可售总数不能超过该房型可用笼位数（${cageCount}）`);
+    }
     const getRow = db.prepare(
       'SELECT total_count, available_count, price_cents FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?'
     );
@@ -508,6 +519,343 @@ router.get('/boarding/bookings', (req, res) => {
 router.post('/boarding/expire-pending', (req, res) => {
   const bookingIds = B.expirePendingBookings();
   res.json({ code: 0, data: { expired: bookingIds.length, booking_ids: bookingIds } });
+});
+
+// ---------- 寄养：房型维护 ----------
+const ROOM_SPECIES = ['dog', 'cat', 'other', 'all'];
+
+function normalizeCapacity(value, { required = false } = {}) {
+  if ((value === undefined || value === null || value === '') && !required) return undefined;
+  const capacity = Number(value);
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 10) {
+    throw new HttpError(400, '可容纳宠物数必须是 1 到 10 之间的整数');
+  }
+  return capacity;
+}
+
+function normalizeCageCount(value) {
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 1 || count > 99) {
+    throw new HttpError(400, '笼位数量必须是 1 到 99 之间的整数');
+  }
+  return count;
+}
+
+function normalizeArea(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const area = Number(value);
+  if (!Number.isFinite(area) || area < 0 || area > 1000) {
+    throw new HttpError(400, '面积必须是 0 到 1000 之间的数字');
+  }
+  return Math.round(area * 100) / 100;
+}
+
+function isWeekendNight(date) {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return weekday === 5 || weekday === 6;
+}
+
+router.post('/boarding/room-types', (req, res) => {
+  const body = req.body || {};
+  const storeId = normalizeId(body.storeId, '门店 ID');
+  const store = db.prepare('SELECT id FROM stores WHERE id = ?').get(storeId);
+  if (!store) throw new HttpError(400, '门店不存在');
+
+  const name = normalizeText(body.name ?? '', { field: '房型名称', max: 60, required: true });
+  const description =
+    body.description === undefined
+      ? ''
+      : normalizeText(body.description, { field: '房型描述', max: 1000 });
+  const petSpecies =
+    body.petSpecies === undefined
+      ? 'all'
+      : normalizeEnum(body.petSpecies, ROOM_SPECIES, '适用物种');
+  const capacity = body.capacity === undefined ? 1 : normalizeCapacity(body.capacity, { required: true });
+  const priceCents = Math.round(normalizePrice(body.dailyPrice, { required: true }) * 100);
+  const cageCount = normalizeCageCount(body.cageCount);
+  const openDays =
+    body.openDays === undefined || body.openDays === ''
+      ? 60
+      : Number(body.openDays);
+  if (!Number.isInteger(openDays) || openDays < 0 || openDays > 60) {
+    throw new HttpError(400, '开放天数必须是 0 到 60 之间的整数');
+  }
+  const areaSqm = normalizeArea(body.areaSqm);
+  const facilities =
+    body.facilities === undefined
+      ? ''
+      : normalizeText(body.facilities, { field: '设施', max: 300 });
+  const imageUrl =
+    body.imageUrl === undefined ? '' : normalizeText(body.imageUrl, { field: '图片地址', max: 500 });
+
+  const run = db.transaction(() => {
+    let roomTypeId;
+    try {
+      roomTypeId = db
+        .prepare(
+          `INSERT INTO boarding_room_types
+             (store_id, name, description, pet_species, capacity, daily_price_cents, area_sqm, facilities, image_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(storeId, name, description, petSpecies, capacity, priceCents, areaSqm, facilities, imageUrl)
+        .lastInsertRowid;
+    } catch (e) {
+      if (isUniqueError(e)) throw new HttpError(409, '该门店下房型名称已存在');
+      throw e;
+    }
+
+    const insertCage = db.prepare(
+      "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')"
+    );
+    for (let index = 1; index <= cageCount; index += 1) {
+      const code = String(index).padStart(2, '0');
+      insertCage.run(roomTypeId, code, code);
+    }
+
+    const today = B.shanghaiToday();
+    const insertInventory = db.prepare(
+      `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
+       VALUES (?, ?, ?, ?, ?) ON CONFLICT(room_type_id, stay_date) DO NOTHING`
+    );
+    for (let offset = 0; offset < openDays; offset += 1) {
+      const date = B.addDays(today, offset);
+      const price = isWeekendNight(date) ? Math.round(priceCents * 1.2) : priceCents;
+      insertInventory.run(roomTypeId, date, cageCount, cageCount, price);
+    }
+    return roomTypeId;
+  });
+
+  const roomTypeId = run();
+  const roomType = getAdminRoomType(roomTypeId);
+  res.json({
+    code: 0,
+    data: {
+      ...roomType,
+      daily_price: B.toYuan(roomType.daily_price_cents),
+      cage_count: B.activeCageCount(roomType.id),
+      opened_days: openDays,
+    },
+  });
+});
+
+router.put('/boarding/room-types/:id', (req, res) => {
+  const roomType = getAdminRoomType(req.params.id);
+  const body = req.body || {};
+
+  const name =
+    body.name === undefined
+      ? roomType.name
+      : normalizeText(body.name, { field: '房型名称', max: 60, required: true });
+  const description =
+    body.description === undefined
+      ? roomType.description
+      : normalizeText(body.description, { field: '房型描述', max: 1000 });
+  const petSpecies =
+    body.petSpecies === undefined
+      ? roomType.pet_species
+      : normalizeEnum(body.petSpecies, ROOM_SPECIES, '适用物种');
+  const capacity =
+    body.capacity === undefined
+      ? roomType.capacity
+      : normalizeCapacity(body.capacity, { required: true });
+  // 改日价只影响后续新房态，历史预约使用下单快照（AC-B-14）
+  const priceCents =
+    body.dailyPrice === undefined
+      ? roomType.daily_price_cents
+      : Math.round(normalizePrice(body.dailyPrice, { required: true }) * 100);
+  const areaSqm = body.areaSqm === undefined ? roomType.area_sqm : normalizeArea(body.areaSqm);
+  const facilities =
+    body.facilities === undefined
+      ? roomType.facilities
+      : normalizeText(body.facilities, { field: '设施', max: 300 });
+  const imageUrl =
+    body.imageUrl === undefined
+      ? roomType.image_url
+      : normalizeText(body.imageUrl, { field: '图片地址', max: 500 });
+  const status =
+    body.status === undefined
+      ? roomType.status
+      : normalizeEnum(body.status, ['active', 'inactive'], '房型状态');
+
+  try {
+    db.prepare(
+      `UPDATE boarding_room_types
+       SET name = ?, description = ?, pet_species = ?, capacity = ?, daily_price_cents = ?,
+           area_sqm = ?, facilities = ?, image_url = ?, status = ?
+       WHERE id = ?`
+    ).run(
+      name,
+      description,
+      petSpecies,
+      capacity,
+      priceCents,
+      areaSqm,
+      facilities,
+      imageUrl,
+      status,
+      roomType.id
+    );
+  } catch (e) {
+    if (isUniqueError(e)) throw new HttpError(409, '该门店下房型名称已存在');
+    throw e;
+  }
+
+  const updated = getAdminRoomType(roomType.id);
+  res.json({
+    code: 0,
+    data: {
+      ...updated,
+      daily_price: B.toYuan(updated.daily_price_cents),
+      cage_count: B.activeCageCount(updated.id),
+    },
+  });
+});
+
+// ---------- 寄养：笼位维护 ----------
+router.get('/boarding/cages', (req, res) => {
+  const roomTypeId = normalizeId(req.query.roomTypeId, '房型 ID');
+  const roomType = getAdminRoomType(roomTypeId);
+
+  const list = db
+    .prepare(
+      `SELECT c.*,
+         (SELECT b.id FROM boarding_cage_assignments a
+            JOIN boarding_bookings b ON b.id = a.booking_id
+           WHERE a.cage_id = c.id AND a.status = 'active' ORDER BY a.id LIMIT 1) AS active_booking_id
+       FROM boarding_cages c WHERE c.room_type_id = ? ORDER BY c.code, c.id`
+    )
+    .all(roomType.id)
+    .map((cage) => {
+      const { active_booking_id: bookingId, ...rest } = cage;
+      const booking = bookingId
+        ? db
+            .prepare('SELECT id, pet_name, check_out_date FROM boarding_bookings WHERE id = ?')
+            .get(bookingId)
+        : null;
+      return { ...rest, current_booking: booking || null };
+    });
+
+  res.json({
+    code: 0,
+    data: {
+      room_type: { id: roomType.id, name: roomType.name, cage_count: B.activeCageCount(roomType.id) },
+      list,
+    },
+  });
+});
+
+router.post('/boarding/cages', (req, res) => {
+  const body = req.body || {};
+  const roomTypeId = normalizeId(body.roomTypeId, '房型 ID');
+  const roomType = getAdminRoomType(roomTypeId);
+  const code = normalizeText(body.code ?? '', { field: '笼位编号', max: 20, required: true });
+  const name =
+    body.name === undefined ? code : normalizeText(body.name, { field: '笼位名称', max: 40 });
+  const note = body.note === undefined ? '' : normalizeText(body.note, { field: '备注', max: 200 });
+
+  const run = db.transaction(() => {
+    const oldCount = B.activeCageCount(roomType.id);
+    try {
+      const info = db
+        .prepare("INSERT INTO boarding_cages (room_type_id, code, name, note, status) VALUES (?, ?, ?, ?, 'active')")
+        .run(roomType.id, code, name, note);
+      const sync = B.syncInventoryForCageDelta(roomType.id, oldCount, 1);
+      return { id: info.lastInsertRowid, inventory_updated: sync.updated };
+    } catch (e) {
+      if (isUniqueError(e)) throw new HttpError(409, '该房型下笼位编号已存在');
+      throw e;
+    }
+  });
+
+  const result = run();
+  const cage = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(result.id);
+  res.json({
+    code: 0,
+    data: { ...cage, cage_count: B.activeCageCount(roomType.id), inventory_updated: result.inventory_updated },
+  });
+});
+
+router.put('/boarding/cages/:id', (req, res) => {
+  const cage = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(req.params.id);
+  if (!cage) return res.status(404).json({ code: 404, message: '笼位不存在' });
+
+  const body = req.body || {};
+  const code = body.code === undefined ? cage.code : normalizeText(body.code, { field: '笼位编号', max: 20, required: true });
+  const name = body.name === undefined ? cage.name : normalizeText(body.name, { field: '笼位名称', max: 40 });
+  const note = body.note === undefined ? cage.note : normalizeText(body.note, { field: '备注', max: 200 });
+  const status =
+    body.status === undefined
+      ? cage.status
+      : normalizeEnum(body.status, ['active', 'maintenance', 'inactive'], '笼位状态');
+
+  const run = db.transaction(() => {
+    let inventoryUpdated = 0;
+    if (status !== cage.status) {
+      const oldCount = B.activeCageCount(cage.room_type_id);
+      if (cage.status === 'active' && status !== 'active') {
+        const inUse = db
+          .prepare("SELECT COUNT(*) AS n FROM boarding_cage_assignments WHERE cage_id = ? AND status = 'active'")
+          .get(cage.id).n;
+        if (inUse > 0) throw new HttpError(409, '该笼位有在住预约，无法停用');
+        const sync = B.syncInventoryForCageDelta(cage.room_type_id, oldCount, -1);
+        if (!sync.ok) {
+          throw new HttpError(409, `${sync.date} 房态总数已超过可用笼位数，无法停用该笼位`);
+        }
+        inventoryUpdated = sync.updated;
+      } else if (cage.status !== 'active' && status === 'active') {
+        inventoryUpdated = B.syncInventoryForCageDelta(cage.room_type_id, oldCount, 1).updated;
+      }
+    }
+
+    try {
+      db.prepare('UPDATE boarding_cages SET code = ?, name = ?, note = ?, status = ? WHERE id = ?').run(
+        code,
+        name,
+        note,
+        status,
+        cage.id
+      );
+    } catch (e) {
+      if (isUniqueError(e)) throw new HttpError(409, '该房型下笼位编号已存在');
+      throw e;
+    }
+    return inventoryUpdated;
+  });
+
+  const inventoryUpdated = run();
+  const updated = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(cage.id);
+  res.json({
+    code: 0,
+    data: {
+      ...updated,
+      cage_count: B.activeCageCount(cage.room_type_id),
+      inventory_updated: inventoryUpdated,
+    },
+  });
+});
+
+router.delete('/boarding/cages/:id', (req, res) => {
+  const cage = db.prepare('SELECT * FROM boarding_cages WHERE id = ?').get(req.params.id);
+  if (!cage) return res.status(404).json({ code: 404, message: '笼位不存在' });
+
+  const used = db
+    .prepare('SELECT COUNT(*) AS n FROM boarding_cage_assignments WHERE cage_id = ?')
+    .get(cage.id).n;
+  if (used > 0) throw new HttpError(409, '该笼位存在历史占用记录，请改为停用');
+
+  const run = db.transaction(() => {
+    if (cage.status === 'active') {
+      const oldCount = B.activeCageCount(cage.room_type_id);
+      const sync = B.syncInventoryForCageDelta(cage.room_type_id, oldCount, -1);
+      if (!sync.ok) {
+        throw new HttpError(409, `${sync.date} 房态总数已超过可用笼位数，无法删除该笼位`);
+      }
+    }
+    db.prepare('DELETE FROM boarding_cages WHERE id = ?').run(cage.id);
+  });
+  run();
+
+  res.json({ code: 0, data: { id: cage.id, deleted: true, cage_count: B.activeCageCount(cage.room_type_id) } });
 });
 
 module.exports = router;

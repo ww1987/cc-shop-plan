@@ -132,6 +132,17 @@ CREATE TABLE IF NOT EXISTS boarding_inventory (
   CHECK (available_count <= total_count)
 );
 
+CREATE TABLE IF NOT EXISTS boarding_cages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_type_id INTEGER NOT NULL REFERENCES boarding_room_types(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'maintenance', 'inactive')),
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(room_type_id, code)
+);
+
 CREATE TABLE IF NOT EXISTS boarding_bookings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   booking_no TEXT NOT NULL UNIQUE,
@@ -161,10 +172,80 @@ CREATE TABLE IF NOT EXISTS boarding_bookings (
   contact_name TEXT NOT NULL DEFAULT '',
   contact_phone TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
+  cage_id INTEGER REFERENCES boarding_cages(id) ON DELETE SET NULL,
+  cage_code TEXT,
+  store_confirmed_at TEXT,
+  store_confirmed_by INTEGER,
+  checkin_at TEXT,
+  checkin_weight_kg REAL,
+  checkin_health TEXT,
+  checkin_belongings TEXT,
+  checkout_at TEXT,
+  actual_check_out_date TEXT,
+  overdue_nights INTEGER NOT NULL DEFAULT 0,
+  surcharge_cents INTEGER NOT NULL DEFAULT 0,
+  balance_cents INTEGER NOT NULL DEFAULT 0,
+  balance_paid_cents INTEGER NOT NULL DEFAULT 0,
+  settled_at TEXT,
+  reject_reason TEXT,
+  rejected_at TEXT,
+  no_show_at TEXT,
+  completed_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS boarding_cage_assignments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL REFERENCES boarding_bookings(id) ON DELETE CASCADE,
+  cage_id INTEGER NOT NULL REFERENCES boarding_cages(id),
+  room_type_id INTEGER NOT NULL,
+  check_in_date TEXT NOT NULL,
+  check_out_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'released')),
+  assigned_at TEXT NOT NULL DEFAULT (datetime('now')),
+  released_at TEXT,
+  released_reason TEXT
+);
 `);
+
+// 增量迁移：切片 2 建好的库补上切片 3 字段与门店归属，不重建表
+const bookingColumns = new Set(
+  db.prepare('PRAGMA table_info(boarding_bookings)').all().map((column) => column.name)
+);
+const bookingMigrations = [
+  ['cage_id', 'cage_id INTEGER REFERENCES boarding_cages(id) ON DELETE SET NULL'],
+  ['cage_code', 'cage_code TEXT'],
+  ['store_confirmed_at', 'store_confirmed_at TEXT'],
+  ['store_confirmed_by', 'store_confirmed_by INTEGER'],
+  ['checkin_at', 'checkin_at TEXT'],
+  ['checkin_weight_kg', 'checkin_weight_kg REAL'],
+  ['checkin_health', 'checkin_health TEXT'],
+  ['checkin_belongings', 'checkin_belongings TEXT'],
+  ['checkout_at', 'checkout_at TEXT'],
+  ['actual_check_out_date', 'actual_check_out_date TEXT'],
+  ['overdue_nights', 'overdue_nights INTEGER NOT NULL DEFAULT 0'],
+  ['surcharge_cents', 'surcharge_cents INTEGER NOT NULL DEFAULT 0'],
+  ['balance_cents', 'balance_cents INTEGER NOT NULL DEFAULT 0'],
+  ['balance_paid_cents', 'balance_paid_cents INTEGER NOT NULL DEFAULT 0'],
+  ['settled_at', 'settled_at TEXT'],
+  ['reject_reason', 'reject_reason TEXT'],
+  ['rejected_at', 'rejected_at TEXT'],
+  ['no_show_at', 'no_show_at TEXT'],
+  ['completed_at', 'completed_at TEXT'],
+];
+for (const [column, ddl] of bookingMigrations) {
+  if (!bookingColumns.has(column)) {
+    db.exec(`ALTER TABLE boarding_bookings ADD COLUMN ${ddl}`);
+  }
+}
+
+const userColumns = new Set(
+  db.prepare('PRAGMA table_info(users)').all().map((column) => column.name)
+);
+if (!userColumns.has('store_id')) {
+  db.exec('ALTER TABLE users ADD COLUMN store_id INTEGER REFERENCES stores(id)');
+}
 
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_pets_user_id ON pets(user_id);
@@ -174,6 +255,10 @@ CREATE INDEX IF NOT EXISTS idx_boarding_inventory_date ON boarding_inventory(sta
 CREATE INDEX IF NOT EXISTS idx_boarding_bookings_user ON boarding_bookings(user_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_boarding_bookings_status ON boarding_bookings(status, pay_deadline_at);
 CREATE INDEX IF NOT EXISTS idx_boarding_bookings_pet ON boarding_bookings(pet_id, status);
+CREATE INDEX IF NOT EXISTS idx_boarding_bookings_store ON boarding_bookings(store_id, status);
+CREATE INDEX IF NOT EXISTS idx_boarding_cages_room_type ON boarding_cages(room_type_id, status);
+CREATE INDEX IF NOT EXISTS idx_cage_assignments_cage ON boarding_cage_assignments(cage_id, status, check_in_date);
+CREATE INDEX IF NOT EXISTS idx_cage_assignments_booking ON boarding_cage_assignments(booking_id, status);
 `);
 
 module.exports = db;

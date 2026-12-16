@@ -30,7 +30,7 @@ function authRequired(req, res, next) {
   }
 
   // 角色与账号状态以数据库为准，避免降权或删号后旧 token 仍生效
-  const user = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(payload.id);
+  const user = db.prepare('SELECT id, username, role, store_id FROM users WHERE id = ?').get(payload.id);
   if (!user) return res.status(401).json({ code: 401, message: '登录状态已失效，请重新登录' });
 
   req.user = user;

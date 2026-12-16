@@ -135,6 +135,35 @@ function seedBoarding() {
   createStores();
   if (newRoomTypes) console.log(`Seeded 2 stores and ${newRoomTypes} pet boarding room types`);
 
+  // 笼位：房型首次创建时按笼位数生成（Q-B-01 房态落到具体笼位），已存在则不重复生成
+  const countCages = db.prepare('SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ?');
+  const insertCage = db.prepare(
+    "INSERT INTO boarding_cages (room_type_id, code, name, status) VALUES (?, ?, ?, 'active')"
+  );
+  let newCages = 0;
+  const createCages = db.transaction(() => {
+    for (const roomType of db.prepare('SELECT id, name FROM boarding_room_types').all()) {
+      if (countCages.get(roomType.id).n > 0) continue;
+      const target = seedRoomCounts[roomType.name] || 1;
+      for (let index = 1; index <= target; index += 1) {
+        const code = String(index).padStart(2, '0');
+        insertCage.run(roomType.id, code, code);
+        newCages += 1;
+      }
+    }
+  });
+  createCages();
+  if (newCages) console.log(`Seeded ${newCages} boarding cages`);
+
+  // 店员归属门店（切片 3 门店数据范围），已有归属不覆盖
+  const firstStore = db.prepare('SELECT id FROM stores ORDER BY id LIMIT 1').get();
+  if (firstStore) {
+    const info = db
+      .prepare("UPDATE users SET store_id = ? WHERE role = 'staff' AND store_id IS NULL")
+      .run(firstStore.id);
+    if (info.changes) console.log(`Assigned ${info.changes} staff account(s) to store #${firstStore.id}`);
+  }
+
   // 房态日历：为所有房型开放「今天 ~ 今天 +59 天」，已有行不覆盖（保留占用状态）
   const today = shanghaiToday();
   const upsertInventory = db.prepare(

@@ -110,13 +110,14 @@ function computeCancelQuote(booking, nowMs = Date.now()) {
     ],
   };
 
-  if (TERMINAL_STATUSES.includes(booking.status)) {
+  // 仅待支付与已确认可取消；入住及之后的状态不再允许取消（切片 3 状态机）
+  if (!['pending_payment', 'confirmed'].includes(booking.status)) {
     return {
       ...base,
       cancelable: false,
       hours_to_check_in: null,
       tier: 'closed',
-      tier_label: '预约已结束',
+      tier_label: '预约已进入履约阶段',
       refund_rate: 0,
       refund_cents: 0,
       refund: 0,
@@ -188,8 +189,13 @@ function serializeBooking(booking, { withNights = true } = {}) {
     deposit: toYuan(booking.deposit_cents),
     paid: toYuan(booking.paid_cents),
     refund: booking.refund_cents === null ? null : toYuan(booking.refund_cents),
+    surcharge: toYuan(booking.surcharge_cents || 0),
+    balance: toYuan(booking.balance_cents || 0),
+    balance_paid: toYuan(booking.balance_paid_cents || 0),
+    cage: booking.cage_id ? { id: booking.cage_id, code: booking.cage_code } : null,
+    // 入住及之后不再允许用户自行取消（切片 3 状态机）
     can_pay: booking.status === 'pending_payment',
-    can_cancel: !TERMINAL_STATUSES.includes(booking.status),
+    can_cancel: booking.status === 'pending_payment' || booking.status === 'confirmed',
   };
   if (withNights) {
     data.nightly = parseNightly(booking.nightly_price_snapshot);
@@ -204,6 +210,122 @@ function getBooking(id, userId) {
       ? 'SELECT * FROM boarding_bookings WHERE id = ?'
       : 'SELECT * FROM boarding_bookings WHERE id = ? AND user_id = ?';
   return userId === undefined ? db.prepare(sql).get(id) : db.prepare(sql).get(id, userId);
+}
+
+// ---------- 笼位分配（Q-B-01：入住时落到具体笼位，同一笼位在住期不可重叠） ----------
+function activeCageCount(roomTypeId) {
+  return db
+    .prepare("SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ? AND status = 'active'")
+    .get(roomTypeId).n;
+}
+
+function cageHasOverlap(cageId, checkInDate, checkOutDate, excludeBookingId = null) {
+  const row = db
+    .prepare(
+      `SELECT id FROM boarding_cage_assignments
+       WHERE cage_id = ? AND status = 'active'
+         AND check_in_date < ? AND check_out_date > ?
+         AND (? IS NULL OR booking_id != ?)
+       LIMIT 1`
+    )
+    .get(cageId, checkOutDate, checkInDate, excludeBookingId, excludeBookingId);
+  return Boolean(row);
+}
+
+// 自动分配：该房型编号最小的空闲笼位
+function findFreeCage(roomTypeId, checkInDate, checkOutDate) {
+  const cages = db
+    .prepare("SELECT id, code FROM boarding_cages WHERE room_type_id = ? AND status = 'active' ORDER BY code, id")
+    .all(roomTypeId);
+  return cages.find((cage) => !cageHasOverlap(cage.id, checkInDate, checkOutDate)) || null;
+}
+
+function insertCageAssignment(booking, cage) {
+  db.prepare(
+    `INSERT INTO boarding_cage_assignments
+       (booking_id, cage_id, room_type_id, check_in_date, check_out_date, status)
+     VALUES (?, ?, ?, ?, ?, 'active')`
+  ).run(booking.id, cage.id, booking.room_type_id, booking.check_in_date, booking.check_out_date);
+  db.prepare(
+    `UPDATE boarding_bookings SET cage_id = ?, cage_code = ?, updated_at = datetime('now') WHERE id = ?`
+  ).run(cage.id, cage.code, booking.id);
+}
+
+function releaseCageAssignments(bookingId, reason) {
+  return db
+    .prepare(
+      `UPDATE boarding_cage_assignments
+       SET status = 'released', released_at = datetime('now'), released_reason = ?
+       WHERE booking_id = ? AND status = 'active'`
+    )
+    .run(reason, bookingId).changes;
+}
+
+/**
+ * 笼位数量变化时同步未来房态：只调整 total_count 等于原笼位数的日期，
+ * 人工设定过更低总数的日期保持不变；下调时保证不低于已占用数。
+ */
+function syncInventoryForCageDelta(roomTypeId, oldCount, delta) {
+  const today = shanghaiToday();
+  const rows = db
+    .prepare(
+      `SELECT stay_date, total_count, available_count FROM boarding_inventory
+       WHERE room_type_id = ? AND stay_date >= ?`
+    )
+    .all(roomTypeId, today);
+  const update = db.prepare(
+    'UPDATE boarding_inventory SET total_count = ?, available_count = ? WHERE room_type_id = ? AND stay_date = ?'
+  );
+
+  let updated = 0;
+  for (const row of rows) {
+    const occupied = row.total_count - row.available_count;
+    if (row.total_count === oldCount) {
+      const nextTotal = row.total_count + delta;
+      if (nextTotal < occupied) return { ok: false, date: row.stay_date };
+      update.run(nextTotal, nextTotal - occupied, roomTypeId, row.stay_date);
+      updated += 1;
+    } else if (delta < 0 && row.total_count > oldCount + delta) {
+      return { ok: false, date: row.stay_date };
+    }
+  }
+  return { ok: true, updated };
+}
+
+// 超期单价：优先使用下单快照最后一晚价格，保证历史金额可追溯（AC-B-14）
+function overdueNightlyPriceCents(booking) {
+  const nightly = parseNightly(booking.nightly_price_snapshot);
+  if (nightly.length) return nightly[nightly.length - 1].price_cents;
+  const roomType = db
+    .prepare('SELECT daily_price_cents FROM boarding_room_types WHERE id = ?')
+    .get(booking.room_type_id);
+  return roomType ? roomType.daily_price_cents : 0;
+}
+
+// 尾款 = 房费总额 − 已付定金 + 超期加收
+function computeSettlement(booking, actualCheckOutDate) {
+  const overdueNights = Math.max(0, diffDays(booking.check_out_date, actualCheckOutDate));
+  const overduePriceCents = overdueNightlyPriceCents(booking);
+  const surchargeCents = overdueNights * overduePriceCents;
+  const balanceBaseCents = Math.max(0, booking.room_total_cents - booking.paid_cents);
+  return {
+    overdue_nights: overdueNights,
+    overdue_price_cents: overduePriceCents,
+    surcharge_cents: surchargeCents,
+    balance_base_cents: balanceBaseCents,
+    balance_cents: balanceBaseCents + surchargeCents,
+  };
+}
+
+function listCageHistory(bookingId) {
+  return db
+    .prepare(
+      `SELECT a.id, a.cage_id, c.code AS cage_code, a.check_in_date, a.check_out_date,
+              a.status, a.assigned_at, a.released_at, a.released_reason
+       FROM boarding_cage_assignments a JOIN boarding_cages c ON c.id = a.cage_id
+       WHERE a.booking_id = ? ORDER BY a.id`
+    )
+    .all(bookingId);
 }
 
 // 释放该单占用的每一晚房态；不超过 total_count，避免管理员调小总数后置为超卖
@@ -266,4 +388,13 @@ module.exports = {
   getBooking,
   releaseBookingInventory,
   expirePendingBookings,
+  activeCageCount,
+  cageHasOverlap,
+  findFreeCage,
+  insertCageAssignment,
+  releaseCageAssignments,
+  syncInventoryForCageDelta,
+  overdueNightlyPriceCents,
+  computeSettlement,
+  listCageHistory,
 };

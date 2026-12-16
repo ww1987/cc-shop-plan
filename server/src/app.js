@@ -30,6 +30,7 @@ app.use('/api/stores', require('./routes/stores'));
 app.use('/api/room-types', require('./routes/roomTypes'));
 app.use('/api/boarding', require('./routes/boarding'));
 app.use('/api/staff', require('./routes/staff'));
+app.use('/api/staff/boarding', require('./routes/staffBoarding'));
 app.use('/api/admin', require('./routes/admin'));
 
 app.use((req, res) => {

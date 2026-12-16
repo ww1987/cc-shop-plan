@@ -397,7 +397,7 @@ router.post('/bookings/:id/cancel', (req, res) => {
     const booking = B.getBooking(req.params.id, req.user.id);
     if (!booking) throw new HttpError(404, '预约不存在');
     if (booking.status === 'cancelled') throw new HttpError(400, '预约已取消，请勿重复操作');
-    if (B.TERMINAL_STATUSES.includes(booking.status)) {
+    if (!['pending_payment', 'confirmed'].includes(booking.status)) {
       throw new HttpError(400, '当前预约状态不可取消');
     }
 
