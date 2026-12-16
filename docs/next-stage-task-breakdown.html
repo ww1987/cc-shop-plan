@@ -61,7 +61,7 @@
 
 <header class="topbar">
   <h1>cc-shop-plan 下一阶段任务拆解</h1>
-  <div class="sub">MySQL 迁移 · 工程收尾 · 寄养 / 用品 / 增长运营 · Docker + Nginx 部署 · v1.1 · 2026-12-16</div>
+  <div class="sub">MySQL 迁移 · 工程收尾 · 寄养 / 用品 / 增长运营 · Docker + Nginx 部署 · v1.2（S0 已冻结） · 2026-12-16</div>
 </header>
 
 <div class="layout">
@@ -69,6 +69,7 @@
     <strong>目录</strong>
     <a href="#t1">1. 说明与统计口径</a>
     <a href="#t2">2. 里程碑与切片</a>
+    <a href="#t2-1" class="sub">2.1 S0 冻结结论</a>
     <a href="#t3">3. 依赖关系与关键路径</a>
     <a href="#t4">4. 后端任务（BE）</a>
     <a href="#t5">5. 前端任务（FE）</a>
@@ -82,7 +83,7 @@
 
   <main>
     <table class="kv">
-      <tr><td>文档版本</td><td>v1.1（新增部署任务线 OPS；任务总数 96）</td></tr>
+      <tr><td>文档版本</td><td>v1.2（S0 已冻结，13 项前置决策关闭；新增 §2.1 决策-任务对照）</td></tr>
       <tr><td>编写日期</td><td>2026-12-16</td></tr>
       <tr><td>上游文档</td><td><code>docs/next-stage-requirements.html</code> v1.1（需求项、业务规则、AC 编号、Q 编号的唯一来源）</td></tr>
       <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> main @ <code>05fb0a6</code>；P0 切片 1–4 已验收</td></tr>
@@ -109,7 +110,7 @@
     <table>
       <thead><tr><th>切片</th><th>目标</th><th>包含任务</th><th>完成标志</th></tr></thead>
       <tbody>
-        <tr><td>S0 决策与契约冻结</td><td>把会改表结构/价格口径的问题先定下来</td><td>Q-01、Q-02、Q-03、Q-11、Q-17、Q-18 结论；DDL 评审；契约升版</td><td>需求文档 §7 中阻塞级 Q 全部有结论并回写；DDL 通过评审</td></tr>
+        <tr><td>S0 决策与契约冻结 <span class="tag s">已完成</span></td><td>把会改表结构/价格口径的问题先定下来</td><td>13 项 P1 相关 Q 按默认值冻结（D-11~D-23，见 §2.1）；DDL 评审；契约升版</td><td>已冻结（2026-12-16）；DDL 评审通过，契约破坏性变更已标注</td></tr>
         <tr><td>S1 迁移与金额</td><td>MySQL 上跑通全部既有能力，金额改分</td><td>BE-01~BE-08、BE-35、BE-36、FE-01、QA-01~QA-08、OPS-05</td><td>AC-DB-01~12 通过；30 个既有用例在 MySQL 全绿；金额无浮点</td></tr>
         <tr><td>S2 工程收尾</td><td>关闭 P0 审计遗留</td><td>BE-09、BE-10、FE-02~FE-06、QA-09</td><td>T-03~T-07、T-10 全部关闭</td></tr>
         <tr><td>S3 部署交付</td><td>一条命令起站</td><td>OPS-01~OPS-09、BE-07、FE-27</td><td>AC-DEP-01~13 通过；CI 可复现</td></tr>
@@ -119,6 +120,28 @@
       </tbody>
     </table>
     <div class="note">S3 与 S2/S4 无强依赖，可与 S2 并行；但 <strong>S1 必须先于 S3</strong>（容器启动要跑迁移脚本与健康检查）。S5 的 SKU（BE-18/19）必须先于批次（BE-23）、套餐（BE-33）、订阅（BE-34）。</div>
+
+    <h3 id="t2-1">2.1 S0 冻结结论与任务前置（2026-12-16）</h3>
+    <p>以下 13 项已确认，<strong>任务表中原"待确认"前置全部关闭</strong>，可直接开工并按默认值写断言；剩余 8 项（Q-04、Q-09、Q-10、Q-11、Q-14、Q-17、Q-18、Q-19）属 P2/P3，不阻塞 S1~S4。</p>
+    <table>
+      <thead><tr><th>Q</th><th>决策</th><th>已确认结论（摘要）</th><th>受影响任务</th><th>前置说明（相对 v1.1 的变化）</th></tr></thead>
+      <tbody>
+        <tr><td>Q-01</td><td>D-11</td><td>金额彻底改分，接口统一 <code>*_cents</code></td><td>BE-08、FE-01、QA-02、QA-03</td><td>契约破坏性变更；BE-08 与 FE-01 必须同批；契约快照差异仅允许金额字段</td></tr>
+        <tr><td>Q-02</td><td>D-12</td><td>MySQL 8.0.30+ 单实例容器</td><td>BE-01、BE-03、OPS-04、OPS-05</td><td>compose 固定 <code>mysql:8.0</code>；DDL 可使用 CHECK 与生成列</td></tr>
+        <tr><td>Q-03</td><td>D-13</td><td>不保留双驱动，24 小时回滚窗口</td><td>BE-01、BE-35、OPS-05、QA-08</td><td>无需 <code>DB_DRIVER</code> 分支；QA-08 按 R1/R2/R3 演练</td></tr>
+        <tr><td>Q-12</td><td>D-14</td><td>三种运费计费并存 + 区域加价</td><td>BE-21、FE-15、QA-16</td><td>模板表需 <code>type</code> + 区域规则，不再做"只按件"降级</td></tr>
+        <tr><td>Q-13</td><td>D-15</td><td>不退运费；部分退款不返券</td><td>BE-21、BE-25、FE-19、QA-16、QA-18</td><td>退款按商品分摊，运费单列；券回滚仅整单</td></tr>
+        <tr><td>Q-16</td><td>D-16</td><td><code>closed</code> 后可重新申请；凭证仅 URL</td><td>BE-25、FE-19、QA-18</td><td>生成列唯一键不含 <code>closed</code>；无上传接口与存储</td></tr>
+        <tr><td>Q-06</td><td>D-17</td><td>日报照片 URL；补写 3 天</td><td>BE-13、FE-08、QA-11</td><td>沿用 URL 白名单；不引入对象存储</td></tr>
+        <tr><td>Q-07</td><td>D-18</td><td>30/7/0 天各一次 + 过期再提醒</td><td>BE-14、FE-09、QA-10</td><td>幂等键含阈值；无需定时任务</td></tr>
+        <tr><td>Q-08</td><td>D-19</td><td>附加服务计入定金基数</td><td>BE-15、FE-10、QA-12</td><td>定金/尾款/退款均基于含附加总额</td></tr>
+        <tr><td>Q-15</td><td>D-20</td><td>阈值全局 10 + 单品覆盖，仅站内</td><td>BE-24、FE-18、QA-19</td><td>阈值字段可空；每日一条汇总</td></tr>
+        <tr><td>Q-05</td><td>D-21</td><td>仅站内通知</td><td>BE-11、BE-12、BE-14、BE-24、FE-07、FE-09、FE-18</td><td>删除任何外部通道/密钥相关子任务</td></tr>
+        <tr><td>Q-20</td><td>D-22</td><td>宿主 8080 + HTTP</td><td>OPS-03、OPS-04、FE-28</td><td>Nginx 仅监听 80 并映射 8080；不配证书</td></tr>
+        <tr><td>Q-21</td><td>D-23</td><td>本地构建、单环境</td><td>OPS-07、OPS-08</td><td>CI 只构建与冒烟，不 push registry</td></tr>
+      </tbody>
+    </table>
+    <div class="note info">冻结后变更按"需求变更"处理：更新对应 D/Q、任务依赖与已通过用例，并同步前后端与测试；任务实现不得静默偏离默认值。</div>
 
     <h2 id="t3">3. 依赖关系与关键路径</h2>
     <pre><code>S0 决策
@@ -133,9 +156,10 @@
                      ├─ BE-25 售后增强 ─▶ BE-31 指标
                      ├─ BE-18/19 SKU ─▶ BE-23 批次 / BE-33 套餐 / BE-34 订阅
                      └─ BE-26 店员账号 ─▶ BE-32 审计</code></pre>
-    <p><strong>关键路径</strong>：S0 → BE-03 → BE-04 → BE-35 → QA-01 → BE-08 → S4。任一项延期都会顺延整个阶段，因此这一链上的任务不与他人并行抢占，且必须先写测试再改实现（先让既有用例在 MySQL 跑起来，再逐个修复）。</p>
+    <p><strong>关键路径</strong>：S0（已冻结） → BE-03 → BE-04 → BE-35 → QA-01 → BE-08 → S4。任一项延期都会顺延整个阶段，因此这一链上的任务不与他人并行抢占，且必须先写测试再改实现（先让既有用例在 MySQL 跑起来，再逐个修复）。</p>
 
     <h2 id="t4">4. 后端任务（BE）</h2>
+    <p>本节任务的 Q 前置均已关闭（§2.1），不再构成阻塞；金额、运费、售后、通知相关实现按 D-11~D-21 的默认值执行。</p>
     <table class="task">
       <thead><tr><th>编号</th><th>任务</th><th>覆盖需求</th><th>依赖</th><th>规模</th><th>关键交付 / 改动点</th></tr></thead>
       <tbody>
@@ -350,6 +374,7 @@
       <tbody>
         <tr><td>v1.0</td><td>2026-12-16</td><td>首版：按 S0~S5 切片拆解迁移、工程收尾、寄养、用品、增长运营任务，含依赖图、追溯矩阵、风险与 DoD</td></tr>
         <tr><td>v1.1</td><td>2026-12-16</td><td>范围补充：新增 OPS 任务线（OPS-01~09：后端/前端 Dockerfile、Nginx、compose、环境变量、冒烟、CI、部署说明、备份回滚）与 S3 部署切片、FE-28、BE-07；更新统计、依赖图与追溯矩阵</td></tr>
+        <tr><td>v1.2</td><td>2026-12-16</td><td>S0 标记冻结（13 项 Q 按默认值关闭，D-11~D-23）；新增 §2.1「S0 冻结结论与任务前置」，逐项列出受影响任务与前置变化；§3 关键路径与 §4 前置说明同步更新</td></tr>
       </tbody>
     </table>
 

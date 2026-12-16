@@ -63,7 +63,7 @@
 
 <header class="topbar">
   <h1>cc-shop-plan 下一阶段需求分析</h1>
-  <div class="sub">SQLite → MySQL 迁移方案 · 工程收尾 · 寄养 / 用品 / 增长运营 P1–P3 · Docker + Nginx 部署 · v1.1 · 2026-12-16</div>
+  <div class="sub">SQLite → MySQL 迁移方案 · 工程收尾 · 寄养 / 用品 / 增长运营 P1–P3 · Docker + Nginx 部署 · v1.2（13 项决策已冻结） · 2026-12-16</div>
 </header>
 
 <div class="layout">
@@ -89,13 +89,14 @@
     <a href="#s5-6" class="sub">5.6 Nginx 配置</a>
     <a href="#s6">6. 明确不做的范围</a>
     <a href="#s7">7. 待确认问题</a>
+    <a href="#s7-1" class="sub">7.1 已确认默认值（冻结）</a>
     <a href="#s8">8. 验收与发布门槛</a>
     <a href="#s9">9. 变更记录</a>
   </nav>
 
   <main>
     <table class="kv">
-      <tr><td>文档版本</td><td>v1.1（下一阶段需求分析；迁移与部署方案 + 24 个功能项分级）</td></tr>
+      <tr><td>文档版本</td><td>v1.2（13 项待确认已按默认值冻结，S0 关闭；迁移与部署方案 + 24 个功能项分级）</td></tr>
       <tr><td>编写日期</td><td>2026-12-16</td></tr>
       <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> main @ <code>05fb0a6</code>（P0 切片 1–4 已验收合并，后端 30 个用例 / 7 个测试文件，CI 已接入）</td></tr>
       <tr><td>需求依据</td><td><code>pet-store-requirements.html</code> v0.4（术语、状态机、BR-/AC-/D- 决策）、<code>api-contract-slice1~4.html</code>、<code>P0-CODE-AUDIT-v4.md</code>（T-03~T-07、T-10）、<code>README.md</code>，以及 <code>server/</code>、<code>client/</code> 源码</td></tr>
@@ -103,7 +104,7 @@
       <tr><td>标注约定</td><td><span class="tag p1">P1</span> 本阶段必须（可迁移、可运营）；<span class="tag p2">P2</span> 增强（有 P1 前置）；<span class="tag p3">P3</span> 增长实验（需 P2 数据基础）。<span class="tag t-doc">复用</span> / <span class="tag t-sug">改造</span> / <span class="tag t-sug">新增</span> 描述对现有代码的改动性质；<span class="tag t-todo">待确认</span> 表示业务未定义，需澄清后才可作为验收依据</td></tr>
     </table>
 
-    <div class="note info">本文只做需求与方案层结论，不落地代码。新增业务规则的<strong>数值（比例、时限、阈值、公式）均为建议默认值</strong>，已登记在 §7 待确认清单（Q-01~Q-21）；确认前不得写入测试断言。P0 已验收的 7 项决策（D-01~D-08）继续有效，本阶段不重开。</div>
+    <div class="note info">本文只做需求与方案层结论，不落地代码。影响 P1 的 <strong>13 项待确认问题已于 2026-12-16 按建议默认值确认并冻结</strong>（Q-01/02/03/05/06/07/08/12/13/15/16/20/21，见 §7.1，决策编号 D-11~D-23），可直接作为验收基线；其余 8 项（Q-04、Q-09、Q-10、Q-11、Q-14、Q-17、Q-18、Q-19）属 P2/P3，仍待确认。P0 已验收的决策（D-01~D-08）继续有效，本阶段不重开。</div>
 
     <h2 id="s1">1. 结论摘要</h2>
     <ol>
@@ -152,7 +153,7 @@
       <tbody>
         <tr><td>MIG-P1</td><td>行为等价优先</td><td>API 路径、入参、出参结构、状态码、错误文案保持不变；唯一例外是金额字段单位统一为"分"（E-01，需同步契约版本）</td></tr>
         <tr><td>MIG-P2</td><td>不引入 ORM / 查询构建器</td><td>继续使用原生 SQL，只把 <code>better-sqlite3</code> 换成 <code>mysql2/promise</code>；避免迁移同时改变查询写法导致缺陷定位困难</td></tr>
-        <tr><td>MIG-P3</td><td>不保留双驱动</td><td>不做 <code>DB_DRIVER=sqlite|mysql</code> 双实现（双份测试成本高于收益）；回滚靠"版本回退 + 数据备份"，见 §3.7</td></tr>
+        <tr><td>MIG-P3</td><td>不保留双驱动</td><td>不做 <code>DB_DRIVER=sqlite|mysql</code> 双实现（双份测试成本高于收益）；回滚靠"版本回退 + 数据备份"，见 §3.7。<strong>Q-03 已确认</strong>（D-13）</td></tr>
         <tr><td>MIG-P4</td><td>唯一约束仍是并发兜底</td><td>笼位逐晚 <code>UNIQUE(cage_id, stay_date)</code>、售后同订单行唯一、用户名/邮箱唯一，全部在 MySQL 侧重建，不允许只靠应用层判断</td></tr>
         <tr><td>MIG-P5</td><td>时间口径不变</td><td>时间戳统一 UTC 写入 <code>DATETIME</code>；"今天/入住日"仍由应用层按 Asia/Shanghai 计算，数据库不承担时区换算</td></tr>
         <tr><td>MIG-P6</td><td>DDL 版本化</td><td>SQLite 的 <code>PRAGMA table_info + ALTER</code> 增量补列方式改为 <code>schema_migrations</code> 版本化脚本，禁止在启动时静默改表</td></tr>
@@ -177,7 +178,7 @@
         <tr><td><code>REAL</code> 金额（<code>price</code>、<code>total_amount</code>）</td><td><code>BIGINT UNSIGNED *_cents</code></td><td>与 E-01 同批完成；迁移脚本按 <code>Math.round(元*100)</code> 转换，并输出"小数超过 2 位"的脏数据报告</td></tr>
         <tr><td><code>REAL</code> 比例（<code>deposit_rate</code>、<code>refund_rate</code>）</td><td><code>DECIMAL(5,4)</code></td><td>mysql2 返回字符串，读取处需 <code>Number()</code>；若不想引入转换，可改存万分比 <code>INT</code>（建议 DECIMAL，语义最直观）</td></tr>
         <tr><td><code>REAL</code> 体重 / 面积</td><td><code>DECIMAL(6,2)</code></td><td>展示与计算均按数值处理，保留两位</td></tr>
-        <tr><td><code>CHECK (x IN (...))</code></td><td>同语法，8.0.16+ 真正生效</td><td>版本基线定 <strong>MySQL 8.0.30+</strong>；低于 8.0.16 会静默忽略 CHECK，不可接受</td></tr>
+        <tr><td><code>CHECK (x IN (...))</code></td><td>同语法，8.0.16+ 真正生效</td><td>版本基线定 <strong>MySQL 8.0.30+</strong>；低于 8.0.16 会静默忽略 CHECK，不可接受。<strong>Q-02 已确认</strong>（D-12）：8.0.30+ 单实例容器</td></tr>
         <tr><td><code>CREATE UNIQUE INDEX ... WHERE status IN (...)</code></td><td>生成列 + <code>UNIQUE KEY</code></td><td>MySQL 无部分索引，转换写法见 §3.3 第 10 条</td></tr>
         <tr><td><code>UNIQUE(a,b)</code> / <code>CREATE INDEX</code></td><td><code>UNIQUE KEY uk_表_列 / KEY idx_表_列</code></td><td>索引显式命名，便于迁移校验与后续 DDL 评审</td></tr>
         <tr><td>默认 <code>BINARY</code> 排序规则（区分大小写）</td><td>账号列 <code>utf8mb4_0900_as_cs</code>；正文列 <code>utf8mb4_0900_ai_ci</code></td><td>改用默认 ci 会让 <code>Demo</code> 与 <code>demo</code> 变成同一用户名，属行为变化，必须显式指定</td></tr>
@@ -375,7 +376,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>R3 前滚修复</td><td>超过 24 小时或数据量大</td><td>不再回 SQLite，按缺陷修复 + 数据订正脚本前滚；每次订正留审计记录</td><td>长期</td></tr>
       </tbody>
     </table>
-    <p>不采用"双驱动并存"作为回滚手段（MIG-P3）：同时维护两套 SQL 与两套测试的缺陷率高于收益，且会在后续 SKU/批次等改造中持续放大。</p>
+    <p>不采用"双驱动并存"作为回滚手段（MIG-P3，Q-03 已关闭）：同时维护两套 SQL 与两套测试的缺陷率高于收益，且会在后续 SKU/批次等改造中持续放大。回滚窗口与 R1/R2/R3 分级按上表执行，<strong>24 小时</strong>为默认窗口。</p>
 
     <h4>3.7.1 迁移验收标准</h4>
     <table class="ac">
@@ -453,9 +454,10 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>后端</td><td><code>db.js</code> 列改名与类型（<code>price</code>→<code>price_cents</code>、<code>total_amount</code>→<code>total_cents</code>、<code>price</code>→<code>unit_price_cents</code>）；<code>seed.js</code> 种子价格转分；<code>services/order.js</code>、<code>routes/orders.js</code>、<code>routes/cart.js</code>、<code>routes/admin.js</code>、<code>services/afterSale.js</code> 去掉 <code>/100</code> 与 <code>toCents</code> 往返转换；出参统一 <code>*_cents</code></td></tr>
         <tr><td>前端</td><td><code>utils/index.js</code> 的 <code>formatPrice</code> 改为入参分；<code>Home/ProductDetail/Cart/Checkout/OrderDetail/Orders/admin/ProductManage/OrderManage/AfterSale*</code> 全站金额字段替换；表单提交前 <code>Math.round(元*100)</code>；不再出现 <code>¥{{ price }}</code> 直出</td></tr>
         <tr><td>测试</td><td>新增金额不变量用例（明细之和 = 总额、退款 ≤ 实付、比例边界）；迁移脚本金额对账</td></tr>
+        <tr><td>契约</td><td><strong>Q-01 已确认（D-11）</strong>：出参金额字段统一为整数分 <code>*_cents</code>，原元字段删除，<code>api-contract</code> 升版并标注破坏性变更</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：与 MIG 的 DDL 同批完成；P-08（运费）、P-12（退款）、G-01（券/积分）均依赖本项。<b>待确认</b> <span class="tag t-todo">Q-01</span>（对外是否彻底改分，还是保留元字段过渡）</p>
+    <p class="meta"><b>依赖</b>：与 MIG 的 DDL 同批完成；P-08（运费）、P-12（退款）、G-01（券/积分）均依赖本项。<b>已确认</b> <span class="tag t-doc">Q-01</span>（对外彻底改分，字段统一 <code>*_cents</code>，契约升版）</p>
 
     <h3 id="f-e02">E-02 门店地址必填口径统一 <span class="tag p1">P1</span></h3>
     <p class="meta"><b>角色</b> 平台管理员 · <b>改动性质</b> <span class="tag t-sug">改造</span>（对应审计 T-04）· <b>依赖</b> 无</p>
@@ -605,7 +607,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>幂等、越权、三类事件正文、并发重复触发</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：B-18（疫苗提醒）与 P-11（低库存预警）复用本通知服务；建议先做 B-16。<b>待确认</b> <span class="tag t-todo">Q-05</span>（是否只做站内）</p>
+    <p class="meta"><b>依赖</b>：B-18（疫苗提醒）与 P-11（低库存预警）复用本通知服务；建议先做 B-16。<b>已确认</b> <span class="tag t-doc">Q-05</span>（仅站内通知，不接短信/微信/邮件）</p>
 
     <h3 id="f-b17">B-17 每日照片日报 <span class="tag p1">P1</span></h3>
     <p class="meta"><b>角色</b> 门店店员 / 宠物主 · <b>改动性质</b> <span class="tag t-sug">新增</span>（P0 的 B-11 在住记录升级）· <b>依赖</b> B-16（可选：日报生成提醒）</p>
@@ -616,7 +618,7 @@ await withTransaction(async (tx) =&gt; {
       <li>字段：文字 ≤ 500 字（必填）、照片 URL 1~3 张（仅 <code>http/https</code> 绝对链接）、可选结构化项（进食/饮水/排便/精神，枚举）。</li>
       <li>店员只能对本门店在住预约写；用户只能看本人预约的日报；跨店/跨用户统一 404。</li>
       <li>离店后日报保留只读，不随离店删除；预约取消/拒单不产生日报。</li>
-      <li>补写：允许补写最近 3 天（<code>report_date</code> ∈ [今天-3, 今天]），超出返回 400（建议值，见 Q-06）。</li>
+      <li>补写：允许补写最近 3 天（<code>report_date</code> ∈ [今天-3, 今天]），超出返回 400。<strong>Q-06 已确认</strong>（D-17：照片仅用 URL，不做真实上传）。</li>
     </ol>
     <table class="ac">
       <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
@@ -636,14 +638,14 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>唯一性、状态守卫、URL 白名单、越权</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：B-16（如需日报生成后给用户发"今日日报"通知，复用通知服务，属可选增强）。<b>待确认</b> <span class="tag t-todo">Q-06</span>（照片用 URL 还是上传）</p>
+    <p class="meta"><b>依赖</b>：B-16（如需日报生成后给用户发"今日日报"通知，复用通知服务，属可选增强）。<b>已确认</b> <span class="tag t-doc">Q-06</span>（照片用 URL，允许补写最近 3 天）</p>
 
     <h3 id="f-b18">B-18 疫苗到期提醒 <span class="tag p1">P1</span></h3>
     <p class="meta"><b>角色</b> 宠物主 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> B-16（通知服务）、现有 <code>pets.vaccinated_until</code></p>
     <p><strong>用户故事</strong>：作为宠物主，我希望在疫苗到期前 30 天和 7 天收到提醒，避免到期后无法预约寄养。</p>
     <p><strong>业务规则</strong></p>
     <ol>
-      <li>基准为 <code>pets.vaccinated_until</code>；在到期前 <strong>30 天、7 天、到期当天</strong> 各生成 1 条提醒（三个阈值，建议值 Q-07）。</li>
+      <li>基准为 <code>pets.vaccinated_until</code>；在到期前 <strong>30 天、7 天、到期当天</strong> 各生成 1 条提醒。<strong>Q-07 已确认</strong>（D-18：三档阈值；过期后再提醒一次）。</li>
       <li>幂等键 <code>pet:{pet_id}:vaccine:{vaccinated_until}:{threshold}</code>；宠物改疫苗日期后按新日期重新计时。</li>
       <li>无定时任务：沿用 P0 的"惰性触发"模式——用户访问宠物列表/预约页时触发一次扫描（限本用户），或管理端手动触发；不因扫描失败阻塞主请求。</li>
       <li>已过期仍提醒一次"疫苗已过期，暂不可预约"，并在宠物卡片与预约选择处标红。</li>
@@ -666,7 +668,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>三个阈值边界、幂等、改期、越权</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：B-16（通知写入与读取）。<b>待确认</b> <span class="tag t-todo">Q-07</span>（阈值与是否兜底过期提醒）</p>
+    <p class="meta"><b>依赖</b>：B-16（通知写入与读取）。<b>已确认</b> <span class="tag t-doc">Q-07</span>（30/7/0 天各一次，过期再提醒一次）</p>
 
     <h3 id="f-b19">B-19 附加服务（喂药 / 遛弯） <span class="tag p1">P1</span></h3>
     <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span>（P0 的 B-05 附加服务子项落地）· <b>依赖</b> E-01（分单位）</p>
@@ -676,7 +678,7 @@ await withTransaction(async (tx) =&gt; {
       <li>服务目录由管理员维护：名称、计价方式（<code>per_stay</code> 每次 / <code>per_night</code> 每晚 / <code>per_unit</code> 按数量）、单价（分）、适用物种、启停用。</li>
       <li>预约创建时选择服务并生成子项快照（名称、单价、数量、金额），后续改价不影响历史预约（沿用 BR-07 快照原则）。</li>
       <li>数量计算：<code>per_night</code> = 晚数；<code>per_stay</code> = 1；<code>per_unit</code> = 用户填写数量（1~10）。</li>
-      <li>金额：<code>附加合计 = Σ(单价 × 数量)</code>，<code>预约总额 = 房费 + 附加合计</code>；定金 = 总额 × 30%（建议值，Q-08）。</li>
+      <li>金额：<code>附加合计 = Σ(单价 × 数量)</code>，<code>预约总额 = 房费 + 附加合计</code>；定金 = 总额 × 30%。<strong>Q-08 已确认</strong>（D-19：附加服务计入定金基数）。</li>
       <li>取消退款按"已付定金 × 档位比例"计算，附加服务不单独退；离店尾款 = 总额 + 超期加收 − 已付。</li>
       <li>服务与房型物种不匹配时不可选（如犬用遛弯服务对猫）。</li>
     </ol>
@@ -697,7 +699,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>三种计价方式、快照不变、退款口径、物种匹配</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：E-01；G-02（组合套餐）依赖本项。<b>待确认</b> <span class="tag t-todo">Q-08</span>（附加服务是否计入定金基数）</p>
+    <p class="meta"><b>依赖</b>：E-01；G-02（组合套餐）依赖本项。<b>已确认</b> <span class="tag t-doc">Q-08</span>（附加服务计入定金基数）</p>
 
     <h3 id="f-b20">B-20 跨店寄养（预约改签） <span class="tag p2">P2</span></h3>
     <p class="meta"><b>角色</b> 宠物主 / 门店店员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> B-19、现有房态与笼位模型</p>
@@ -802,10 +804,10 @@ await withTransaction(async (tx) =&gt; {
       <li>地址簿字段：收货人（≤40）、手机（≤20，格式校验）、省/市/区（≤40）、详细地址（≤120）、邮编（可选）、是否默认；每人最多 20 条。</li>
       <li>默认地址唯一：设置新默认时旧默认自动取消；删除默认地址后自动把最新一条设为默认（无地址则无默认）。</li>
       <li>下单可选地址簿或手填；订单落库仍保存<strong>地址文本快照</strong>（沿用 <code>orders.address</code>），地址簿后续修改不影响历史订单。</li>
-      <li>运费模板：计费方式 <code>by_piece</code>（首件 + 续件）/ <code>by_weight</code>（首重 + 续重）/ <code>free_over</code>（满额包邮）；每种含默认区域价与偏远区域加价（建议值 Q-12）。</li>
+      <li>运费模板：计费方式 <code>by_piece</code>（首件 + 续件）/ <code>by_weight</code>（首重 + 续重）/ <code>free_over</code>（满额包邮）；每种含默认区域价与偏远区域加价。<strong>Q-12 已确认</strong>（D-14：三种计费方式并存，默认区域 + 偏远加价）。</li>
       <li>运费计入 <code>orders.freight_cents</code>；<code>total_cents = 商品金额 + 运费 − 优惠</code>（优惠在 G-01）。</li>
       <li>运费金额四舍五入到分；包邮阈值边界为"≥ 阈值即包邮"。</li>
-      <li>退款是否退运费：默认不退（整单取消退全部），记入 Q-13，与售后规则统一。</li>
+      <li>退款是否退运费：默认不退（整单取消退全部），与售后规则统一。<strong>Q-13 已确认</strong>（D-15：不退运费；部分退款不返券）。</li>
     </ol>
     <table class="ac">
       <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
@@ -825,7 +827,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>默认唯一、删除回退、三种计费、包邮边界、快照</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：E-01；P-09、G-01 依赖本项。<b>待确认</b> <span class="tag t-todo">Q-12</span>（模板维度与偏远地区定义）、<span class="tag t-todo">Q-13</span>（退款是否退运费）</p>
+    <p class="meta"><b>依赖</b>：E-01；P-09、G-01 依赖本项。<b>已确认</b> <span class="tag t-doc">Q-12</span>（三种计费并存，默认区域 + 偏远加价）、<span class="tag t-doc">Q-13</span>（不退运费）</p>
 
     <h3 id="f-p09">P-09 物流跟踪 <span class="tag p2">P2</span></h3>
     <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> P-08（订单地址与运费）</p>
@@ -891,7 +893,7 @@ await withTransaction(async (tx) =&gt; {
     <p><strong>用户故事</strong>：作为运营，我希望库存低于阈值时在后台看到预警清单，避免热销品突然断货。</p>
     <p><strong>业务规则</strong></p>
     <ol>
-      <li>阈值：全局默认 10（建议值 Q-15）+ 商品级覆盖；<code>stock ≤ threshold</code> 即进入预警（等于阈值也预警）。</li>
+      <li>阈值：全局默认 10 + 商品级覆盖；<code>stock ≤ threshold</code> 即进入预警（等于阈值也预警）。<strong>Q-15 已确认</strong>（D-20：全局 10 + 单品覆盖，仅站内汇总提醒）。</li>
       <li>预警列表按"缺口 = 阈值 − 库存"降序，展示商品名、当前库存、阈值、最近 7 天销量（可选）。</li>
       <li>后台顶部显示预警数量角标，点击进入列表；补货后（库存 &gt; 阈值）自动移出。</li>
       <li>每日首次由管理员访问后台时，为管理员生成 1 条站内汇总提醒（幂等键含日期），不发送外部消息。</li>
@@ -914,14 +916,14 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>边界、补货移出、下架过滤、通知幂等</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：B-16；若 P-07 上线则阈值与预警需下移到 SKU 维度（同一需求预留）。<b>待确认</b> <span class="tag t-todo">Q-15</span>（阈值来源与通知渠道）</p>
+    <p class="meta"><b>依赖</b>：B-16；若 P-07 上线则阈值与预警需下移到 SKU 维度（同一需求预留）。<b>已确认</b> <span class="tag t-doc">Q-15</span>（全局默认 10 + 单品覆盖，仅站内汇总）</p>
 
     <h3 id="f-p12">P-12 售后增强（closed 终态 / 退货物流 / 凭证 / 自动退款） <span class="tag p1">P1</span></h3>
     <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">改造</span> · <b>依赖</b> E-01</p>
     <p><strong>用户故事</strong>：作为宠物主，我希望退货时能填寄回单号并看到"已关闭"的最终状态；作为运营，我希望审批通过后系统自动完成模拟退款，减少一次手工点击。</p>
     <p><strong>业务规则</strong></p>
     <ol>
-      <li>状态机补 <code>closed</code> 终态：<code>refunded → closed</code>（退款成功后自动）、用户撤销 <code>applied → closed</code>、<code>rejected</code> 后用户可重新申请（沿用 AC-AS-06，Q-16）。</li>
+      <li>状态机补 <code>closed</code> 终态：<code>refunded → closed</code>（退款成功后自动）、用户撤销 <code>applied → closed</code>、<code>rejected</code> 后用户可重新申请。<strong>Q-16 已确认</strong>（D-16：<code>closed</code> 后允许重新申请；凭证仅 URL，不做真实上传）。</li>
       <li><code>closed</code> 为终态，不可再流转；同一订单行的唯一性判断需包含 <code>closed</code>？——<strong>不包含</strong>：关闭后允许重新申请，故生成列表达式保持 <code>applied/approved/refunded</code> 三种（与 P0 一致），并在 P-12 验收中显式回归。</li>
       <li>退货退款（<code>return_refund</code>）：审批通过后用户必须填写退货物流公司 + 单号，后台"确认收货"后才执行退款；仅退款（<code>refund_only</code>）审批通过即自动退款。</li>
       <li>自动退款：默认开启；审批通过后在同一事务内模拟退款并置 <code>refunded</code>，随后置 <code>closed</code>；重复调用幂等（已退款直接返回当前状态）。</li>
@@ -947,7 +949,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>状态机全路径、自动退款幂等、唯一键、凭证白名单、越权</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：E-01；G-05（GMV 净额）依赖退款口径。<b>待确认</b> <span class="tag t-todo">Q-16</span>（closed 是否允许重新申请、凭证是否要真实上传）、<span class="tag t-todo">Q-13</span>（运费退款）</p>
+    <p class="meta"><b>依赖</b>：E-01；G-05（GMV 净额）依赖退款口径。<b>已确认</b> <span class="tag t-doc">Q-16</span>（closed 后允许重新申请；凭证仅 URL）、<span class="tag t-doc">Q-13</span>（不退运费）</p>
 
     <h3 id="s4-4">4.4 增长与运营（G）</h3>
 
@@ -1189,6 +1191,8 @@ await withTransaction(async (tx) =&gt; {
       </tbody>
     </table>
 
+    <div class="note info"><strong>Q-20 / Q-21 已确认（D-22 / D-23）</strong>：对外仅暴露宿主 <code>8080</code>（HTTP），HTTPS/域名/证书自动化列 P2（D-07）；本期只在本地构建镜像、单套 <code>.env</code>，不推送 registry、不做 staging/prod 双环境（D-08/D-09 保持 P2）。</div>
+
     <h3 id="s5-2">5.2 目标拓扑</h3>
     <pre><code>[浏览器]
    │  http://localhost:8080
@@ -1394,7 +1398,7 @@ networks:
     </table>
 
     <h2 id="s7">7. 待确认问题</h2>
-    <p class="lede">下列数值与规则为<strong>建议默认值</strong>，确认后写入验收基线；未确认前测试只断言"行为存在"，不断言具体数值。</p>
+    <p class="lede"><strong>影响 P1 的 13 项已确认并冻结（2026-12-16，D-11~D-23，见 §7.1）</strong>，其默认值即为验收基线，测试可直接断言具体数值；剩余 8 项（Q-04、Q-09、Q-10、Q-11、Q-14、Q-17、Q-18、Q-19）属 P2/P3，仍按"只断言行为存在、不断言数值"处理。</p>
     <table>
       <thead><tr><th>编号</th><th>问题</th><th>建议默认</th><th>影响项</th><th>阻塞度</th></tr></thead>
       <tbody>
@@ -1421,6 +1425,28 @@ networks:
         <tr><td>Q-21</td><td>容器镜像是否需推送仓库、是否需多环境</td><td>本期不推送、仅一套环境</td><td>D-08、D-09</td><td>低</td></tr>
       </tbody>
     </table>
+
+    <h3 id="s7-1">7.1 已确认默认值（2026-12-16 冻结）</h3>
+    <p class="lede">以下 13 项由业务方一次性确认，<strong>结论即建议默认值</strong>，已回写到对应业务规则与 AC；决策编号按影响域分组，不按 Q 序号。P2/P3 的 8 项仍待确认，不阻塞本期。</p>
+    <table>
+      <thead><tr><th>决策</th><th>Q</th><th>确认结论（验收基线）</th><th>落地位置</th><th>契约 / 实现影响</th></tr></thead>
+      <tbody>
+        <tr><td>D-11</td><td>Q-01</td><td>金额对外<strong>彻底改分</strong>：库内与接口均为整数 <code>*_cents</code>，删除元字段，前端统一 <code>formatPrice(cents)</code></td><td>E-01 规则 1~5、AC-E-01~05</td><td><strong>破坏性</strong>：<code>price</code>/<code>total_amount</code>/<code>price</code>(订单行) 改名为 <code>*_cents</code>，契约升版；前端全站替换</td></tr>
+        <tr><td>D-12</td><td>Q-02</td><td>MySQL <strong>8.0.30+ 单实例容器</strong>，不接云 RDS</td><td>§3.2.1 CHECK 版本基线、§3.6</td><td>DDL 可用 CHECK 与生成列；<code>docker-compose</code> 固定 <code>mysql:8.0</code></td></tr>
+        <tr><td>D-13</td><td>Q-03</td><td><strong>不保留双驱动</strong>；回滚靠版本回退 + 数据备份，窗口 24 小时</td><td>MIG-P3、§3.7</td><td>仅一套 SQL 与测试；R1/R2/R3 回滚分级生效</td></tr>
+        <tr><td>D-14</td><td>Q-12</td><td>运费模板<strong>三种计费并存</strong>（按件 / 按重量 / 满额包邮），含默认区域价与偏远加价</td><td>P-08 规则 4、AC-O-10/11</td><td><code>freight_templates</code> 需同时支持三种 <code>type</code> 与区域规则</td></tr>
+        <tr><td>D-15</td><td>Q-13</td><td>退款<strong>不退运费</strong>（整单取消除外）；部分退款<strong>不返券</strong></td><td>P-08 规则 7、P-12、G-01</td><td>退款金额 = 商品实付分摊，运费单列；券回滚仅整单</td></tr>
+        <tr><td>D-16</td><td>Q-16</td><td>售后 <code>closed</code> 后<strong>允许重新申请</strong>；凭证<strong>仅 URL</strong>，不做真实上传</td><td>P-12 规则 1/5、AC-AS-14</td><td>生成列唯一键保持 <code>applied/approved/refunded</code>；无文件上传接口</td></tr>
+        <tr><td>D-17</td><td>Q-06</td><td>日报照片<strong>仅 URL</strong>；允许补写最近 <strong>3 天</strong></td><td>B-17 规则 2/5、AC-B-26~30</td><td>沿用 <code>normalizeExternalUrl</code>；无上传与对象存储</td></tr>
+        <tr><td>D-18</td><td>Q-07</td><td>疫苗提醒在到期前 <strong>30/7/0 天</strong>各一次；<strong>过期后再提醒一次</strong></td><td>B-18 规则 1、AC-N-06~09</td><td>幂等键含到期日与阈值；惰性扫描</td></tr>
+        <tr><td>D-19</td><td>Q-08</td><td>附加服务<strong>计入定金基数</strong>（定金 = 总额 × 30%）</td><td>B-19 规则 4、AC-B-31~34</td><td>定金/退款/尾款均基于含附加的总额</td></tr>
+        <tr><td>D-20</td><td>Q-15</td><td>低库存阈值：<strong>全局默认 10 + 单品覆盖</strong>；仅站内汇总提醒</td><td>P-11 规则 1、AC-P-10~13</td><td><code>products.low_stock_threshold</code> 可空；每日一条汇总</td></tr>
+        <tr><td>D-21</td><td>Q-05</td><td>通知<strong>仅站内</strong>，不接短信/微信/邮件</td><td>B-16 规则 1、AC-N-01~05</td><td>只写 <code>notifications</code> 表，无外部通道与密钥</td></tr>
+        <tr><td>D-22</td><td>Q-20</td><td>对外端口 <strong>8080 + HTTP</strong>；HTTPS/域名/证书自动化列 P2</td><td>§5.5、§5.6、AC-DEP-01~13</td><td>Nginx 只监听 80（映射 8080）；不配证书挂载</td></tr>
+        <tr><td>D-23</td><td>Q-21</td><td>本期<strong>本地构建、单环境</strong>；镜像推送与 staging/prod 列 P2</td><td>§5.1 D-08/D-09、§5.7</td><td>CI 只构建与冒烟，不 push registry</td></tr>
+      </tbody>
+    </table>
+    <div class="note info">冻结后如需变更，按"需求变更"处理：更新对应 D 编号与规则/AC，评估受影响任务与已通过用例，并同步给前后端与测试；<strong>不允许在实现中静默偏离默认值</strong>。</div>
 
     <h2 id="s8">8. 验收与发布门槛</h2>
     <h3>8.1 单项需求完成定义（DoD）</h3>
@@ -1450,6 +1476,7 @@ networks:
       <tbody>
         <tr><td>v1.0</td><td>2026-12-16</td><td>首版：基于 P0 基线（main @ 05fb0a6）与既有需求/契约/审计文档，输出 SQLite→MySQL 迁移方案（表结构与类型映射、驱动与方言、事务与并发、数据迁移与种子、开发与 CI、回滚与验收），并拆解工程收尾、寄养、用品、增长运营共 24 个功能项的 P1/P2/P3 分级、用户故事、业务规则、验收标准、改动点与依赖；明确不做范围与 21 项待确认</td></tr>
         <tr><td>v1.1</td><td>2026-12-16</td><td>范围补充：新增 §5 部署与交付（D-01~D-10）：后端/前端 Dockerfile、Nginx 配置、docker-compose 编排、本地与 CI 构建验证、部署说明，含 AC-DEP-01~13 与依赖关系；同步更新分级总表、待确认（Q-20/Q-21）与发布门槛</td></tr>
+        <tr><td>v1.2</td><td>2026-12-16</td><td>13 项影响 P1 的待确认按建议默认值确认并冻结：新增 §7.1 已确认默认值（D-11~D-23），回写 E-01（金额彻底改分）、B-16~B-19（站内通知、URL 日报、疫苗阈值、附加计入定金）、P-08（三种运费模板、不退运费）、P-11（阈值 10）、P-12（closed 可重开、凭证仅 URL）、§3.2.1/§3.7（MySQL 8.0.30+、不保留双驱动）、§5（8080/HTTP、单环境）；Q-01/02/03/05/06/07/08/12/13/15/16/20/21 标为已关闭，剩余 8 项仍待确认</td></tr>
       </tbody>
     </table>
   </main>
