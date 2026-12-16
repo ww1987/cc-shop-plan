@@ -217,7 +217,9 @@ const checkOutPreview = computed(() => {
 });
 
 function disableCheckOutDate(date) {
-  return toISODate(date) < booking.value?.check_in_date;
+  const iso = toISODate(date);
+  // N-03：实际离店日期不得早于入住日，也不得晚于今天（Asia/Shanghai）
+  return !booking.value || iso < booking.value.check_in_date || iso > todayISO();
 }
 
 function openCheckOut() {
@@ -228,6 +230,10 @@ function openCheckOut() {
 async function submitCheckOut() {
   if (checkOutForm.actualCheckOutDate < booking.value.check_in_date) {
     ElMessage.warning('实际离店日期不能早于入住日期');
+    return;
+  }
+  if (checkOutForm.actualCheckOutDate > todayISO()) {
+    ElMessage.warning('实际离店日期不能晚于今天（Asia/Shanghai）');
     return;
   }
   const ok = await runAction(
@@ -666,7 +672,9 @@ onMounted(fetchBooking);
             :disabled-date="disableCheckOutDate"
             style="width: 100%"
           />
-          <p class="field-hint">预约离店日 {{ booking?.check_out_date }}，晚于该日将按超期晚数加收。</p>
+          <p class="field-hint">
+            预约离店日 {{ booking?.check_out_date }}，可选范围为入住日至今天（Asia/Shanghai），不能选择未来日期；晚于预约离店日将按超期晚数加收。
+          </p>
         </el-form-item>
       </el-form>
       <div class="settle-preview">
