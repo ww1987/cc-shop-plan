@@ -31,6 +31,8 @@
 - 笼位（Q-B-01）：房型下维护具体笼位，入住时分配（可指定或自动），同一笼位在住期不可重叠，离店/拒单/取消自动释放，支持换笼
 - 离店结算：尾款 = 房费总额 − 已付定金 + 超期加收（超期晚数 × 下单快照日价），未结清不可完成
 - 门店数据范围：staff 只能查看与操作本门店预约；房型、笼位与价格日历仅管理员可维护；房态总数不得超过可用笼位数
+- 用品售后：按「订单 + 商品行」申请仅退款/退货退款，校验订单状态与完成后 7 天时限（自然日，含第 7 天），同一行未关闭不可重复申请
+- 售后闭环：用户撤销、管理员同意（退款金额 ≤ 行实付）/ 拒绝 / 模拟退款；订单详情每个商品行携带售后摘要；用户与后台售后列表均分页
 
 ## 启动
 
@@ -116,9 +118,17 @@ client/            Vue 3 前端
 | POST/PUT | /api/admin/boarding/room-types、/api/admin/boarding/room-types/:id | 新增房型（自动生成笼位并开放房态）/ 修改房型 | 管理员 |
 | GET/POST | /api/admin/boarding/cages?roomTypeId=、/api/admin/boarding/cages | 笼位列表（含当前占用）/ 新增笼位（同步房态） | 管理员 |
 | PUT/DELETE | /api/admin/boarding/cages/:id | 修改笼位状态（同步房态）/ 删除无历史占用笼位 | 管理员 |
+| GET | /api/admin/after-sales?page=&pageSize=&status= | 全部售后单（分页，含用户与订单号） | 管理员 |
+| POST | /api/admin/after-sales/:id/approve | 审批通过（退款金额 ≤ 行实付） | 管理员 |
+| POST | /api/admin/after-sales/:id/reject | 拒绝（必填原因） | 管理员 |
+| POST | /api/admin/after-sales/:id/refund | 执行模拟退款 | 管理员 |
 | POST | /api/orders | 下单 | 登录 |
 | GET | /api/orders?page=&pageSize=&status= | 订单列表（分页） | 登录 |
-| GET | /api/orders/:id | 订单详情 | 登录 |
+| GET | /api/orders/:id | 订单详情（每个商品行含售后摘要） | 登录 |
+| POST | /api/after-sales | 申请售后（订单行、类型、原因、凭证） | 登录 |
+| GET | /api/after-sales?page=&pageSize=&status= | 我的售后列表（分页） | 登录 |
+| GET | /api/after-sales/:id | 售后详情（本人隔离） | 登录 |
+| POST | /api/after-sales/:id/cancel | 撤销售后申请（仅待处理） | 登录 |
 | POST | /api/orders/:id/pay、/cancel | 模拟支付 / 取消（回补库存） | 登录 |
 | GET | /api/admin/products?page=&pageSize=&status= | 全部商品（含下架/已删除） | 管理员 |
 | POST | /api/admin/products | 新增商品（垂类属性可选） | 管理员 |

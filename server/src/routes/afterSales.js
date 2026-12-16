@@ -1,0 +1,152 @@
+const express = require('express');
+const db = require('../db');
+const { authRequired } = require('../middleware/auth');
+const { HttpError } = require('../services/order');
+const A = require('../services/afterSale');
+
+const router = express.Router();
+router.use(authRequired);
+
+const MAX_PAGE_SIZE = 50;
+const SELLABLE_ORDER_STATUSES = ['paid', 'shipped', 'completed'];
+
+function normalizeId(value, field) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, `${field}不合法`);
+  return id;
+}
+
+function normalizeText(value, { field, max, required = false }) {
+  if (value === undefined || value === null) {
+    if (required) throw new HttpError(400, `${field}不能为空`);
+    return '';
+  }
+  if (typeof value !== 'string') throw new HttpError(400, `${field}必须是字符串`);
+  const text = value.trim();
+  if (required && !text) throw new HttpError(400, `${field}不能为空`);
+  if (text.length > max) throw new HttpError(400, `${field}不能超过 ${max} 个字符`);
+  return text;
+}
+
+function detailOf(row) {
+  const order = db.prepare('SELECT order_no FROM orders WHERE id = ?').get(row.order_id);
+  return { ...A.serializeAfterSale(row), order_no: order ? order.order_no : null };
+}
+
+// 申请售后（订单 + 商品行维度）
+router.post('/', (req, res) => {
+  const body = req.body || {};
+  const orderItemId = normalizeId(body.orderItemId, '订单商品行 ID');
+  const type = body.type;
+  if (!A.AFTER_SALE_TYPES.includes(type)) {
+    throw new HttpError(400, `售后类型不合法，可选：${A.AFTER_SALE_TYPES.join(' / ')}`);
+  }
+  const reason = normalizeText(body.reason, { field: '申请原因', max: 500, required: true });
+  const evidenceUrl = normalizeText(body.evidenceUrl, { field: '凭证地址', max: 500 });
+
+  const run = db.transaction(() => {
+    const item = db
+      .prepare(
+        `SELECT oi.*, o.user_id, o.status AS order_status, o.completed_at
+         FROM order_items oi JOIN orders o ON o.id = oi.order_id
+         WHERE oi.id = ?`
+      )
+      .get(orderItemId);
+    if (!item) throw new HttpError(400, '订单商品行不存在');
+    // 非本人订单一律 404，不泄露存在性
+    if (item.user_id !== req.user.id) throw new HttpError(404, '订单不存在');
+
+    if (!SELLABLE_ORDER_STATUSES.includes(item.order_status)) {
+      throw new HttpError(400, '该订单状态不可申请售后');
+    }
+    if (item.order_status === 'completed' && !A.isWithinRefundWindow(item)) {
+      throw new HttpError(400, '已超过订单完成后的 7 天售后时限');
+    }
+    if (A.findActiveAfterSale(item.id)) {
+      throw new HttpError(409, '该商品售后处理中');
+    }
+
+    const itemAmountCents = Math.round(item.price * 100) * item.quantity;
+    let afterSaleId;
+    try {
+      afterSaleId = A.insertAfterSale([
+        item.order_id,
+        item.id,
+        req.user.id,
+        item.product_id,
+        item.product_name,
+        item.quantity,
+        itemAmountCents,
+        type,
+        reason,
+        evidenceUrl,
+      ]);
+    } catch (e) {
+      if (e.code === 'SQLITE_CONSTRAINT_UNIQUE' && String(e.message).includes('order_item_id')) {
+        throw new HttpError(409, '该商品售后处理中');
+      }
+      throw e;
+    }
+    return afterSaleId;
+  });
+
+  const afterSaleId = run();
+  res.json({ code: 0, data: detailOf(A.getAfterSale(afterSaleId)) });
+});
+
+// 我的售后列表（分页）
+router.get('/', (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 10));
+
+  const where = ['user_id = ?'];
+  const params = [req.user.id];
+  const { status } = req.query;
+  if (status !== undefined && status !== '') {
+    if (!A.AFTER_SALE_STATUSES.includes(status)) throw new HttpError(400, '未知的售后状态');
+    where.push('status = ?');
+    params.push(status);
+  }
+  const whereSql = `WHERE ${where.join(' AND ')}`;
+
+  const total = db
+    .prepare(`SELECT COUNT(*) AS n FROM after_sales ${whereSql}`)
+    .get(...params).n;
+  const list = db
+    .prepare(`SELECT * FROM after_sales ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
+    .all(...params, pageSize, (page - 1) * pageSize)
+    .map((row) => detailOf(row));
+
+  res.json({ code: 0, data: { list, total, page, pageSize } });
+});
+
+// 售后详情（本人隔离）
+router.get('/:id', (req, res) => {
+  const afterSale = A.getAfterSale(req.params.id, req.user.id);
+  if (!afterSale) return res.status(404).json({ code: 404, message: '售后单不存在' });
+  res.json({ code: 0, data: detailOf(afterSale) });
+});
+
+// 撤销申请（仅待处理）
+router.post('/:id/cancel', (req, res) => {
+  const run = db.transaction(() => {
+    const afterSale = A.getAfterSale(req.params.id, req.user.id);
+    if (!afterSale) throw new HttpError(404, '售后单不存在');
+    if (afterSale.status !== 'applied') {
+      throw new HttpError(400, '当前售后状态不可撤销');
+    }
+    const info = db
+      .prepare(
+        `UPDATE after_sales SET status = 'cancelled', cancelled_at = datetime('now'),
+           updated_at = datetime('now') WHERE id = ? AND status = 'applied'`
+      )
+      .run(afterSale.id);
+    if (!info.changes) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    return afterSale.id;
+  });
+
+  const afterSaleId = run();
+  res.json({ code: 0, data: detailOf(A.getAfterSale(afterSaleId)) });
+});
+
+module.exports = router;

@@ -64,9 +64,12 @@ function changeStatus(orderId, nextStatus, { userId } = {}) {
       throw new HttpError(400, message);
     }
 
-    const info = db
-      .prepare('UPDATE orders SET status = ? WHERE id = ? AND status = ?')
-      .run(nextStatus, order.id, order.status);
+    // 完成时间落库，作为售后 7 天时限基准
+    const updateSql =
+      nextStatus === 'completed'
+        ? "UPDATE orders SET status = ?, completed_at = datetime('now') WHERE id = ? AND status = ?"
+        : 'UPDATE orders SET status = ? WHERE id = ? AND status = ?';
+    const info = db.prepare(updateSql).run(nextStatus, order.id, order.status);
     if (!info.changes) {
       throw new HttpError(409, '订单状态已被其他操作变更，请刷新后重试');
     }

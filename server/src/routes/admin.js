@@ -3,6 +3,7 @@ const db = require('../db');
 const { authRequired, adminRequired } = require('../middleware/auth');
 const { HttpError, ORDER_STATUSES, getOrderWithItems, changeStatus } = require('../services/order');
 const B = require('../services/boarding');
+const A = require('../services/afterSale');
 
 const router = express.Router();
 router.use(authRequired, adminRequired);
@@ -856,6 +857,118 @@ router.delete('/boarding/cages/:id', (req, res) => {
   run();
 
   res.json({ code: 0, data: { id: cage.id, deleted: true, cage_count: B.activeCageCount(cage.room_type_id) } });
+});
+
+// ---------- 售后管理 ----------
+function getAfterSaleOr404(id) {
+  const afterSale = A.getAfterSale(id);
+  if (!afterSale) throw new HttpError(404, '售后单不存在');
+  return afterSale;
+}
+
+function afterSaleDetail(row) {
+  const order = db.prepare('SELECT order_no FROM orders WHERE id = ?').get(row.order_id);
+  return { ...A.serializeAfterSale(row), order_no: order ? order.order_no : null };
+}
+
+router.get('/after-sales', (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
+
+  const where = [];
+  const params = [];
+  const { status } = req.query;
+  if (status !== undefined && status !== '') {
+    if (!A.AFTER_SALE_STATUSES.includes(status)) throw new HttpError(400, '未知的售后状态');
+    where.push('a.status = ?');
+    params.push(status);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM after_sales a ${whereSql}`).get(...params).n;
+  const list = db
+    .prepare(
+      `SELECT a.*, u.username, o.order_no
+       FROM after_sales a
+       JOIN users u ON u.id = a.user_id
+       JOIN orders o ON o.id = a.order_id
+       ${whereSql} ORDER BY a.id DESC LIMIT ? OFFSET ?`
+    )
+    .all(...params, pageSize, (page - 1) * pageSize)
+    .map((row) => A.serializeAfterSale(row));
+
+  res.json({ code: 0, data: { list, total, page, pageSize } });
+});
+
+router.post('/after-sales/:id/approve', (req, res) => {
+  const body = req.body || {};
+  const refundCents = Math.round(normalizePrice(body.refundAmount, { required: true }) * 100);
+
+  const run = db.transaction(() => {
+    const afterSale = getAfterSaleOr404(req.params.id);
+    if (afterSale.status !== 'applied') throw new HttpError(400, '当前售后状态不可审批');
+    if (refundCents <= 0) throw new HttpError(400, '退款金额必须大于 0');
+    if (refundCents > afterSale.item_amount_cents) {
+      throw new HttpError(
+        400,
+        `退款金额不能超过该行实付 ¥${(afterSale.item_amount_cents / 100).toFixed(2)}`
+      );
+    }
+    const info = db
+      .prepare(
+        `UPDATE after_sales
+         SET status = 'approved', refund_cents = ?, reviewed_by = ?, reviewed_at = datetime('now'),
+             updated_at = datetime('now')
+         WHERE id = ? AND status = 'applied'`
+      )
+      .run(refundCents, req.user.id, afterSale.id);
+    if (!info.changes) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    return afterSale.id;
+  });
+
+  const afterSaleId = run();
+  res.json({ code: 0, data: afterSaleDetail(A.getAfterSale(afterSaleId)) });
+});
+
+router.post('/after-sales/:id/reject', (req, res) => {
+  const reason = normalizeText(req.body?.reason, { field: '拒绝原因', max: 200, required: true });
+
+  const run = db.transaction(() => {
+    const afterSale = getAfterSaleOr404(req.params.id);
+    if (afterSale.status !== 'applied') throw new HttpError(400, '当前售后状态不可拒绝');
+    const info = db
+      .prepare(
+        `UPDATE after_sales
+         SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = datetime('now'),
+             updated_at = datetime('now')
+         WHERE id = ? AND status = 'applied'`
+      )
+      .run(reason, req.user.id, afterSale.id);
+    if (!info.changes) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    return afterSale.id;
+  });
+
+  const afterSaleId = run();
+  res.json({ code: 0, data: afterSaleDetail(A.getAfterSale(afterSaleId)) });
+});
+
+router.post('/after-sales/:id/refund', (req, res) => {
+  const run = db.transaction(() => {
+    const afterSale = getAfterSaleOr404(req.params.id);
+    if (afterSale.status !== 'approved') throw new HttpError(400, '当前售后状态不可退款');
+    const info = db
+      .prepare(
+        `UPDATE after_sales
+         SET status = 'refunded', refunded_at = datetime('now'), updated_at = datetime('now')
+         WHERE id = ? AND status = 'approved'`
+      )
+      .run(afterSale.id);
+    if (!info.changes) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    return afterSale.id;
+  });
+
+  const afterSaleId = run();
+  res.json({ code: 0, data: afterSaleDetail(A.getAfterSale(afterSaleId)) });
 });
 
 module.exports = router;

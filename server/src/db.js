@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS orders (
   status TEXT NOT NULL DEFAULT 'pending',
   total_amount REAL NOT NULL,
   address TEXT NOT NULL DEFAULT '',
+  completed_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -207,6 +208,30 @@ CREATE TABLE IF NOT EXISTS boarding_cage_assignments (
   released_at TEXT,
   released_reason TEXT
 );
+
+CREATE TABLE IF NOT EXISTS after_sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  after_sale_no TEXT NOT NULL UNIQUE,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  order_item_id INTEGER NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+  product_name TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  item_amount_cents INTEGER NOT NULL CHECK (item_amount_cents >= 0),
+  type TEXT NOT NULL CHECK (type IN ('refund_only', 'return_refund')),
+  reason TEXT NOT NULL,
+  evidence_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'applied',
+  refund_cents INTEGER,
+  reject_reason TEXT,
+  reviewed_by INTEGER,
+  reviewed_at TEXT,
+  refunded_at TEXT,
+  cancelled_at TEXT,
+  applied_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `);
 
 // 增量迁移：切片 2 建好的库补上切片 3 字段与门店归属，不重建表
@@ -247,6 +272,15 @@ if (!userColumns.has('store_id')) {
   db.exec('ALTER TABLE users ADD COLUMN store_id INTEGER REFERENCES stores(id)');
 }
 
+// 切片 4：订单完成时间（售后 7 天时限基准），旧库按创建时间兜底回填
+const orderColumns = new Set(
+  db.prepare('PRAGMA table_info(orders)').all().map((column) => column.name)
+);
+if (!orderColumns.has('completed_at')) {
+  db.exec('ALTER TABLE orders ADD COLUMN completed_at TEXT');
+  db.exec("UPDATE orders SET completed_at = created_at WHERE status = 'completed'");
+}
+
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_pets_user_id ON pets(user_id);
 CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
@@ -259,6 +293,10 @@ CREATE INDEX IF NOT EXISTS idx_boarding_bookings_store ON boarding_bookings(stor
 CREATE INDEX IF NOT EXISTS idx_boarding_cages_room_type ON boarding_cages(room_type_id, status);
 CREATE INDEX IF NOT EXISTS idx_cage_assignments_cage ON boarding_cage_assignments(cage_id, status, check_in_date);
 CREATE INDEX IF NOT EXISTS idx_cage_assignments_booking ON boarding_cage_assignments(booking_id, status);
+CREATE INDEX IF NOT EXISTS idx_after_sales_user ON after_sales(user_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_after_sales_status ON after_sales(status, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_after_sales_active_item ON after_sales(order_item_id)
+  WHERE status IN ('applied', 'approved', 'refunded');
 `);
 
 module.exports = db;

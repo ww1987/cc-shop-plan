@@ -2,6 +2,7 @@ const express = require('express');
 const db = require('../db');
 const { authRequired } = require('../middleware/auth');
 const { HttpError, ORDER_STATUSES, getOrderWithItems, changeStatus } = require('../services/order');
+const { latestAfterSaleForItem } = require('../services/afterSale');
 
 const router = express.Router();
 router.use(authRequired);
@@ -122,6 +123,10 @@ router.get('/:id', (req, res) => {
     .get(req.params.id, req.user.id);
   if (!order) return res.status(404).json({ code: 404, message: '订单不存在' });
   order.items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(order.id);
+  // 订单详情携带每个商品行的最新售后摘要，便于前端展示入口与进度
+  for (const item of order.items) {
+    item.after_sale = latestAfterSaleForItem(item.id);
+  }
   res.json({ code: 0, data: order });
 });
 
