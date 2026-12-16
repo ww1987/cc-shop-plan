@@ -1,6 +1,6 @@
 # CC Shop
 
-一个包含用户、商品、购物车、订单模块的演示电商网站。
+一个宠物垂类（用品 + 宠物档案）的演示电商网站。
 
 ## 技术栈
 
@@ -13,13 +13,15 @@
 
 ## 功能
 
-- 用户注册 / 登录 / 退出（JWT 鉴权，路由守卫）
-- 商品列表、关键词搜索、分类筛选、分页、商品详情
+- 用户注册 / 登录 / 退出（JWT 鉴权，路由守卫）；角色：`user` / `staff` / `admin`
+- 宠物档案增删改查（昵称、物种、品种、生日、体重、绝育、疫苗到期日、注意事项），严格按用户隔离
+- 宠物用品：犬/猫 × 主粮/零食/玩具/清洁/牵引/保健共 12 个类目，商品含适用物种、阶段、品牌、保质期
+- 商品列表、关键词搜索、分类筛选、分页、商品详情；上下架与软删除（下架商品不出现在公开列表、不可加购下单）
 - 购物车增删改查（库存校验）
 - 下单（地址、库存扣减、清空购物车）、模拟支付、取消订单（库存回补）
-- 管理后台：商品 / 分类增删改查、订单状态流转
+- 管理后台：商品 / 分类增删改查、订单状态流转；门店店员可只读查看宠物档案
 - 订单状态：待支付 → 已支付 → 已发货 → 已完成；待支付可取消 → 已取消（终态）
-- 用户取消与管理端取消订单都会在事务内回补库存
+- 用户取消与管理端取消订单都会在事务内回补库存；下单使用事务内条件扣减，库存严格不为负
 
 ## 启动
 
@@ -55,14 +57,15 @@ npm run dev
 | ------ | ------ | -------- |
 | 管理员 | admin  | admin123 |
 | 普通用户 | demo | demo123  |
+| 门店店员 | staff | staff123 |
 
 ## 目录
 
 ```
 server/            Express API
-  src/db.js        建表
-  src/seed.js      种子数据
-  src/routes/      auth / products / categories / cart / orders / admin
+  src/db.js        建表与增量迁移
+  src/seed.js      种子数据（宠物类目、用品、演示账号）
+  src/routes/      auth / products / categories / cart / orders / pets / staff / admin
   src/services/    订单状态流转与库存回补
 client/            Vue 3 前端
   src/views/       页面（含 admin/ 管理后台）
@@ -78,18 +81,24 @@ client/            Vue 3 前端
 | POST | /api/auth/register | 注册 | 公开 |
 | POST | /api/auth/login | 登录 | 公开 |
 | GET | /api/auth/me | 当前用户 | 登录 |
-| GET | /api/products?search=&category=&page=&pageSize= | 商品列表 | 公开 |
-| GET | /api/products/:id | 商品详情 | 公开 |
-| GET | /api/categories | 分类列表 | 公开 |
-| GET/POST | /api/cart | 购物车查询 / 添加 | 登录 |
+| GET | /api/products?search=&category=&page=&pageSize= | 商品列表（仅上架） | 公开 |
+| GET | /api/products/:id | 商品详情（下架返回 404） | 公开 |
+| GET | /api/categories | 分类列表（product_count 仅计上架） | 公开 |
+| GET/POST | /api/cart | 购物车查询 / 添加（下架商品拒绝） | 登录 |
 | PUT/DELETE | /api/cart/:id | 修改数量 / 删除 | 登录 |
+| GET/POST | /api/pets | 我的宠物列表 / 新增 | 登录 |
+| GET/PUT/DELETE | /api/pets/:id | 宠物详情 / 修改 / 删除 | 登录 |
+| GET | /api/staff/pets/:id | 门店侧宠物档案（含健康备注） | staff / admin |
 | POST | /api/orders | 下单 | 登录 |
 | GET | /api/orders?page=&pageSize=&status= | 订单列表（分页） | 登录 |
 | GET | /api/orders/:id | 订单详情 | 登录 |
 | POST | /api/orders/:id/pay、/cancel | 模拟支付 / 取消（回补库存） | 登录 |
-| POST | /api/admin/products | 新增商品 | 管理员 |
-| PUT/DELETE | /api/admin/products/:id | 修改 / 删除商品 | 管理员 |
+| GET | /api/admin/products?page=&pageSize=&status= | 全部商品（含下架/已删除） | 管理员 |
+| POST | /api/admin/products | 新增商品（垂类属性可选） | 管理员 |
+| PUT/DELETE | /api/admin/products/:id | 修改 / 软删除商品 | 管理员 |
 | POST | /api/admin/categories | 新增分类 | 管理员 |
-| PUT/DELETE | /api/admin/categories/:id | 修改 / 删除分类 | 管理员 |
+| PUT/DELETE | /api/admin/categories/:id | 修改 / 删除分类（有商品时 409） | 管理员 |
 | GET | /api/admin/orders?page=&pageSize=&status= | 全部订单（分页） | 管理员 |
 | PUT | /api/admin/orders/:id/status | 订单状态流转（取消回补库存） | 管理员 |
+
+接口契约详见共享目录 `pet-store/api-contract-slice1.html`。

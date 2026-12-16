@@ -58,6 +58,43 @@ CREATE TABLE IF NOT EXISTS order_items (
   price REAL NOT NULL,
   quantity INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  species TEXT NOT NULL CHECK (species IN ('dog', 'cat', 'other')),
+  breed TEXT NOT NULL DEFAULT '',
+  gender TEXT NOT NULL DEFAULT 'unknown' CHECK (gender IN ('male', 'female', 'unknown')),
+  birthday TEXT,
+  weight_kg REAL,
+  neutered INTEGER NOT NULL DEFAULT 0 CHECK (neutered IN (0, 1)),
+  vaccinated_until TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
+
+// 增量迁移：旧库补上宠物垂类字段，不重建表、不丢数据
+const productColumns = new Set(
+  db.prepare('PRAGMA table_info(products)').all().map((column) => column.name)
+);
+const productMigrations = [
+  ['species', "species TEXT NOT NULL DEFAULT 'all'"],
+  ['stage', "stage TEXT NOT NULL DEFAULT 'all'"],
+  ['brand', "brand TEXT NOT NULL DEFAULT ''"],
+  ['shelf_life_days', 'shelf_life_days INTEGER'],
+  ['status', "status TEXT NOT NULL DEFAULT 'on_sale'"],
+];
+for (const [column, ddl] of productMigrations) {
+  if (!productColumns.has(column)) {
+    db.exec(`ALTER TABLE products ADD COLUMN ${ddl}`);
+  }
+}
+
+db.exec(`
+CREATE INDEX IF NOT EXISTS idx_pets_user_id ON pets(user_id);
+CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
 `);
 
 module.exports = db;

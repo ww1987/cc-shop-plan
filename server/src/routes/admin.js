@@ -8,6 +8,11 @@ router.use(authRequired, adminRequired);
 
 const MAX_PAGE_SIZE = 100;
 
+const PRODUCT_STATUSES = ['on_sale', 'off_shelf', 'deleted'];
+const SELLABLE_STATUSES = ['on_sale', 'off_shelf'];
+const SPECIES = ['dog', 'cat', 'all'];
+const STAGES = ['puppy', 'adult', 'senior', 'all'];
+
 // ---------- 入参校验 ----------
 function normalizeText(value, { field, max, required = false }) {
   if (typeof value !== 'string') {
@@ -52,6 +57,22 @@ function normalizeCategoryId(value) {
   return categoryId;
 }
 
+function normalizeEnum(value, allowed, field) {
+  if (typeof value !== 'string' || !allowed.includes(value)) {
+    throw new HttpError(400, `${field}取值不合法，可选：${allowed.join(' / ')}`);
+  }
+  return value;
+}
+
+function normalizeShelfLifeDays(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const days = Number(value);
+  if (!Number.isInteger(days) || days < 1 || days > 36500) {
+    throw new HttpError(400, '保质期必须是 1 到 36500 之间的整数（天）');
+  }
+  return days;
+}
+
 function getProduct(id) {
   return db
     .prepare(
@@ -67,6 +88,35 @@ function isUniqueError(e) {
 }
 
 // ---------- 商品管理 ----------
+router.get('/products', (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
+
+  const where = [];
+  const params = [];
+  const { status } = req.query;
+  if (status !== undefined && status !== '') {
+    if (!PRODUCT_STATUSES.includes(status)) throw new HttpError(400, '未知的商品状态');
+    where.push('p.status = ?');
+    params.push(status);
+  } else {
+    // 默认不返回已软删除商品，需要时显式传 status=deleted
+    where.push("p.status != 'deleted'");
+  }
+  const whereSql = `WHERE ${where.join(' AND ')}`;
+
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM products p ${whereSql}`).get(...params).n;
+  const list = db
+    .prepare(
+      `SELECT p.*, c.name AS category_name, c.slug AS category_slug
+       FROM products p LEFT JOIN categories c ON c.id = p.category_id
+       ${whereSql} ORDER BY p.id DESC LIMIT ? OFFSET ?`
+    )
+    .all(...params, pageSize, (page - 1) * pageSize);
+
+  res.json({ code: 0, data: { list, total, page, pageSize } });
+});
+
 router.post('/products', (req, res) => {
   const body = req.body || {};
   const name = normalizeText(body.name ?? '', { field: '商品名称', max: 120, required: true });
@@ -75,18 +125,27 @@ router.post('/products', (req, res) => {
   const description = body.description === undefined ? '' : normalizeText(body.description, { field: '商品描述', max: 2000 });
   const imageUrl = body.image_url === undefined ? '' : normalizeText(body.image_url, { field: '图片地址', max: 500 });
   const categoryId = normalizeCategoryId(body.category_id);
+  const species = body.species === undefined ? 'all' : normalizeEnum(body.species, SPECIES, '适用物种');
+  const stage = body.stage === undefined ? 'all' : normalizeEnum(body.stage, STAGES, '适用阶段');
+  const brand = body.brand === undefined ? '' : normalizeText(body.brand, { field: '品牌', max: 50 });
+  const shelfLifeDays = normalizeShelfLifeDays(body.shelf_life_days);
+  const status = body.status === undefined ? 'on_sale' : normalizeEnum(body.status, SELLABLE_STATUSES, '商品状态');
 
   const info = db
     .prepare(
-      'INSERT INTO products (name, description, price, stock, image_url, category_id) VALUES (?, ?, ?, ?, ?, ?)'
+      `INSERT INTO products
+         (name, description, price, stock, image_url, category_id, species, stage, brand, shelf_life_days, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(name, description, price, stock, imageUrl, categoryId);
+    .run(name, description, price, stock, imageUrl, categoryId, species, stage, brand, shelfLifeDays, status);
   res.json({ code: 0, data: getProduct(info.lastInsertRowid) });
 });
 
 router.put('/products/:id', (req, res) => {
   const product = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
-  if (!product) return res.status(404).json({ code: 404, message: '商品不存在' });
+  if (!product || product.status === 'deleted') {
+    return res.status(404).json({ code: 404, message: '商品不存在' });
+  }
 
   const body = req.body || {};
   const name =
@@ -105,18 +164,48 @@ router.put('/products/:id', (req, res) => {
       : normalizeText(body.image_url, { field: '图片地址', max: 500 });
   const categoryId =
     body.category_id === undefined ? product.category_id : normalizeCategoryId(body.category_id);
+  const species =
+    body.species === undefined ? product.species : normalizeEnum(body.species, SPECIES, '适用物种');
+  const stage =
+    body.stage === undefined ? product.stage : normalizeEnum(body.stage, STAGES, '适用阶段');
+  const brand =
+    body.brand === undefined ? product.brand : normalizeText(body.brand, { field: '品牌', max: 50 });
+  const shelfLifeDays =
+    body.shelf_life_days === undefined
+      ? product.shelf_life_days
+      : normalizeShelfLifeDays(body.shelf_life_days);
+  const status =
+    body.status === undefined ? product.status : normalizeEnum(body.status, SELLABLE_STATUSES, '商品状态');
 
   db.prepare(
-    `UPDATE products SET name = ?, description = ?, price = ?, stock = ?, image_url = ?, category_id = ?
+    `UPDATE products
+     SET name = ?, description = ?, price = ?, stock = ?, image_url = ?, category_id = ?,
+         species = ?, stage = ?, brand = ?, shelf_life_days = ?, status = ?
      WHERE id = ?`
-  ).run(name, description, price, stock, imageUrl, categoryId, product.id);
+  ).run(
+    name,
+    description,
+    price,
+    stock,
+    imageUrl,
+    categoryId,
+    species,
+    stage,
+    brand,
+    shelfLifeDays,
+    status,
+    product.id
+  );
   res.json({ code: 0, data: getProduct(product.id) });
 });
 
+// 软删除：仅置状态，保留历史订单快照与购物车引用
 router.delete('/products/:id', (req, res) => {
-  const info = db.prepare('DELETE FROM products WHERE id = ?').run(req.params.id);
+  const info = db
+    .prepare("UPDATE products SET status = 'deleted' WHERE id = ? AND status != 'deleted'")
+    .run(req.params.id);
   if (!info.changes) return res.status(404).json({ code: 404, message: '商品不存在' });
-  res.json({ code: 0, data: true });
+  res.json({ code: 0, data: { id: Number(req.params.id), status: 'deleted' } });
 });
 
 // ---------- 分类管理 ----------
@@ -161,8 +250,16 @@ router.put('/categories/:id', (req, res) => {
 });
 
 router.delete('/categories/:id', (req, res) => {
-  const info = db.prepare('DELETE FROM categories WHERE id = ?').run(req.params.id);
-  if (!info.changes) return res.status(404).json({ code: 404, message: '分类不存在' });
+  const category = db.prepare('SELECT id FROM categories WHERE id = ?').get(req.params.id);
+  if (!category) return res.status(404).json({ code: 404, message: '分类不存在' });
+
+  // 有未删除商品的分类不允许删除，避免商品变成"未分类"
+  const used = db
+    .prepare("SELECT COUNT(*) AS n FROM products WHERE category_id = ? AND status != 'deleted'")
+    .get(category.id).n;
+  if (used > 0) throw new HttpError(409, '该分类下仍有商品，无法删除');
+
+  db.prepare('DELETE FROM categories WHERE id = ?').run(category.id);
   res.json({ code: 0, data: true });
 });
 

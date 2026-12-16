@@ -65,7 +65,7 @@ router.post('/', (req, res) => {
   const createOrder = db.transaction(() => {
     const cart = db
       .prepare(
-        `SELECT ci.product_id, ci.quantity, p.name, p.price, p.stock
+        `SELECT ci.product_id, ci.quantity, p.name, p.price, p.stock, p.status
          FROM cart_items ci JOIN products p ON p.id = ci.product_id
          WHERE ci.user_id = ?`
       )
@@ -80,6 +80,7 @@ router.post('/', (req, res) => {
     );
     const decStock = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?');
     for (const item of cart) {
+      if (item.status !== 'on_sale') throw new HttpError(400, `「${item.name}」已下架`);
       const info = decStock.run(item.quantity, item.product_id, item.quantity);
       if (!info.changes) throw new HttpError(400, `「${item.name}」库存不足`);
       insertItem.run(orderId, item.product_id, item.name, toCents(item.price) / 100, item.quantity);

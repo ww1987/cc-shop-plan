@@ -8,7 +8,8 @@ router.get('/', (req, res) => {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const pageSize = Math.min(100, Math.max(1, parseInt(req.query.pageSize, 10) || 12));
 
-  const where = [];
+  // 只展示上架商品，下架/软删除不进入公开列表
+  const where = ["p.status = 'on_sale'"];
   const params = [];
   if (search) {
     where.push('(p.name LIKE ? OR p.description LIKE ?)');
@@ -18,7 +19,7 @@ router.get('/', (req, res) => {
     where.push('c.slug = ?');
     params.push(category);
   }
-  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const whereSql = `WHERE ${where.join(' AND ')}`;
 
   const total = db
     .prepare(
@@ -48,6 +49,9 @@ router.get('/:id', (req, res) => {
     )
     .get(req.params.id);
   if (!product) return res.status(404).json({ code: 404, message: '商品不存在' });
+  if (product.status !== 'on_sale') {
+    return res.status(404).json({ code: 404, message: '商品已下架' });
+  }
   res.json({ code: 0, data: product });
 });
 

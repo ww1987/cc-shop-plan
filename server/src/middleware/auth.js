@@ -44,4 +44,12 @@ function adminRequired(req, res, next) {
   next();
 }
 
-module.exports = { sign, authRequired, adminRequired, JWT_SECRET };
+// 门店侧接口：staff 与 admin 可用，普通用户拒绝
+function staffRequired(req, res, next) {
+  if (req.user.role !== 'staff' && req.user.role !== 'admin') {
+    return res.status(403).json({ code: 403, message: '需要门店店员或管理员权限' });
+  }
+  next();
+}
+
+module.exports = { sign, authRequired, adminRequired, staffRequired, JWT_SECRET };

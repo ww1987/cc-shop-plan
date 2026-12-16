@@ -43,6 +43,9 @@ router.post('/', (req, res) => {
 
   const product = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
   if (!product) return res.status(404).json({ code: 404, message: '商品不存在' });
+  if (product.status !== 'on_sale') {
+    return res.status(400).json({ code: 400, message: '商品已下架' });
+  }
 
   const existing = db
     .prepare('SELECT * FROM cart_items WHERE user_id = ? AND product_id = ?')
