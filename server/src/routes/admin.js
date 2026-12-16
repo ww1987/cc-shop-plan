@@ -397,6 +397,18 @@ router.put('/stores/:id', async (req, res) => {
       ? store.status
       : normalizeEnum(body.status, STORE_STATUSES, '门店状态');
 
+  // S2S3-D3：停用门店前拦截未来未结束的预约，返回未来占用日期（≤10）供前端提示
+  if (store.status === 'active' && status !== 'active') {
+    const conflict = await B.listFutureStoreBookingDates(store.id);
+    if (conflict.total > 0) {
+      throw new HttpError(
+        409,
+        `该门店在未来仍有 ${conflict.total} 天预约（${B.formatConflictDates(conflict.dates, conflict.total)}），请先取消或完成相关预约后再停用`,
+        { conflict_dates: conflict.dates }
+      );
+    }
+  }
+
   try {
     await db.run(
       `UPDATE stores
