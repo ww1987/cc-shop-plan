@@ -79,6 +79,7 @@ function logout() {
                 <el-dropdown-menu>
                   <el-dropdown-item @click="router.push('/pets')">我的宠物</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/orders')">我的订单</el-dropdown-item>
+                  <el-dropdown-item @click="router.push('/after-sales')">我的售后</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/boarding/bookings')">我的预约</el-dropdown-item>
                   <el-dropdown-item v-if="canWorkbench" @click="router.push('/staff')">门店工作台</el-dropdown-item>
                   <el-dropdown-item v-if="isAdmin" @click="router.push('/admin')">管理后台</el-dropdown-item>
@@ -123,6 +124,7 @@ function logout() {
             <router-link to="/pets">我的宠物</router-link>
             <router-link to="/cart">购物车</router-link>
             <router-link to="/orders">我的订单</router-link>
+            <router-link to="/after-sales">我的售后</router-link>
           </div>
           <div class="footer-col">
             <h4>账号</h4>

@@ -1,9 +1,18 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
+import { createAfterSale } from '../api/afterSales';
 import { formatPrice } from '../utils';
+import {
+  AFTER_SALE_TYPES,
+  afterSaleDeadline,
+  afterSaleStatusMap,
+  canApplyAfterSale,
+  formatCents,
+  itemAmountCents,
+} from '../utils/afterSale';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -20,6 +29,60 @@ const activeStep = computed(() => {
   return map[order.value?.status] ?? 0;
 });
 const isCancelled = computed(() => order.value?.status === 'cancelled');
+const isAfterSaleEligible = computed(() =>
+  ['paid', 'shipped', 'completed'].includes(order.value?.status)
+);
+const deadline = computed(() => afterSaleDeadline(order.value));
+
+// 每行的申请资格：有处理中的售后时只展示进度，不再给入口
+const itemStates = computed(() => {
+  const map = {};
+  for (const item of order.value?.items || []) {
+    map[item.id] = canApplyAfterSale(order.value, item);
+  }
+  return map;
+});
+
+const applyDialog = ref(false);
+const applyItem = ref(null);
+const applyForm = reactive({ type: 'refund_only', reason: '', evidenceUrl: '' });
+const applyError = ref('');
+const submitting = ref(false);
+const applyLimit = computed(() => (applyItem.value ? itemAmountCents(applyItem.value) : 0));
+
+function openApply(item) {
+  applyItem.value = item;
+  applyForm.type = 'refund_only';
+  applyForm.reason = '';
+  applyForm.evidenceUrl = '';
+  applyError.value = '';
+  applyDialog.value = true;
+}
+
+async function submitApply() {
+  applyError.value = '';
+  const reason = applyForm.reason.trim();
+  if (!reason) {
+    applyError.value = '请填写申请原因（最多 500 字）';
+    return;
+  }
+  submitting.value = true;
+  try {
+    await createAfterSale({
+      orderItemId: applyItem.value.id,
+      type: applyForm.type,
+      reason,
+      ...(applyForm.evidenceUrl.trim() ? { evidenceUrl: applyForm.evidenceUrl.trim() } : {}),
+    });
+    applyDialog.value = false;
+    ElMessage.success('售后申请已提交，可在「我的售后」查看进度');
+    await fetchOrder();
+  } catch (e) {
+    applyError.value = e.response?.data?.message || '提交失败，请稍后重试';
+  } finally {
+    submitting.value = false;
+  }
+}
 
 async function fetchOrder() {
   loading.value = true;
@@ -93,13 +156,46 @@ onMounted(fetchOrder);
           <h2>商品清单</h2>
           <span class="block-meta">{{ order.items.length }} 种商品</span>
         </div>
+        <p v-if="deadline && isAfterSaleEligible" class="as-deadline">
+          售后申请截止 {{ deadline }}（订单完成后 7 个自然日内）
+        </p>
         <ul class="item-list">
           <li v-for="item in order.items" :key="item.id" class="item-row">
             <div class="item-info">
               <span class="item-name">{{ item.product_name }}</span>
-              <span class="item-meta">{{ formatPrice(item.price) }} × {{ item.quantity }}</span>
+              <span class="item-meta">
+                {{ formatPrice(item.price) }} × {{ item.quantity }} · 行实付
+                {{ formatCents(itemAmountCents(item)) }}
+              </span>
+              <div v-if="item.after_sale" class="item-after-sale">
+                <StatusTag :status="item.after_sale.status" :map="afterSaleStatusMap" />
+                <span class="as-type">{{ item.after_sale.type_label }}</span>
+                <span v-if="item.after_sale.refund_cents" class="as-refund">
+                  退款 {{ formatCents(item.after_sale.refund_cents) }}
+                  <template v-if="item.after_sale.refunded_at"> · {{ item.after_sale.refunded_at }}</template>
+                </span>
+                <router-link :to="`/after-sales/${item.after_sale.id}`" class="as-link">
+                  查看售后
+                </router-link>
+              </div>
+              <p
+                v-else-if="isAfterSaleEligible && itemStates[item.id] && !itemStates[item.id].ok && itemStates[item.id].reason"
+                class="as-hint"
+              >
+                {{ itemStates[item.id].reason }}
+              </p>
             </div>
-            <span class="item-sub">{{ formatPrice(item.price * item.quantity) }}</span>
+            <div class="item-side">
+              <span class="item-sub">{{ formatPrice(item.price * item.quantity) }}</span>
+              <el-button
+                v-if="itemStates[item.id]?.ok"
+                size="small"
+                class="as-btn"
+                @click="openApply(item)"
+              >
+                {{ item.after_sale ? '重新申请' : '申请售后' }}
+              </el-button>
+            </div>
           </li>
         </ul>
       </section>
@@ -134,6 +230,51 @@ onMounted(fetchOrder);
         <el-button @click="router.push('/orders')">返回订单列表</el-button>
       </EmptyState>
     </div>
+
+    <el-dialog
+      v-model="applyDialog"
+      title="申请售后"
+      width="520px"
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <div v-if="applyItem" class="apply-body">
+        <p class="apply-item">{{ applyItem.product_name }} × {{ applyItem.quantity }}</p>
+        <p class="apply-limit">
+          本行实付 <strong>{{ formatCents(applyLimit) }}</strong> · 退款金额由客服审核时录入，不超过该金额
+        </p>
+        <el-form label-position="top" @submit.prevent>
+          <el-form-item label="售后类型">
+            <el-radio-group v-model="applyForm.type">
+              <el-radio v-for="type in AFTER_SALE_TYPES" :key="type.value" :value="type.value">
+                {{ type.label }}
+              </el-radio>
+            </el-radio-group>
+            <p class="apply-hint">
+              {{ AFTER_SALE_TYPES.find((type) => type.value === applyForm.type)?.hint }}
+            </p>
+          </el-form-item>
+          <el-form-item label="申请原因" required>
+            <el-input
+              v-model="applyForm.reason"
+              type="textarea"
+              :rows="3"
+              maxlength="500"
+              show-word-limit
+              placeholder="例如：收到时外包装破损，零食袋漏气"
+            />
+          </el-form-item>
+          <el-form-item label="凭证链接（可选）">
+            <el-input v-model="applyForm.evidenceUrl" maxlength="500" placeholder="https://... 图片或截图地址" />
+          </el-form-item>
+        </el-form>
+        <p v-if="applyError" class="apply-error" role="alert">{{ applyError }}</p>
+      </div>
+      <template #footer>
+        <el-button @click="applyDialog = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="submitApply">提交申请</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -256,6 +397,104 @@ onMounted(fetchOrder);
   font-variant-numeric: tabular-nums;
 }
 
+.item-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.item-after-sale {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.as-type {
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.as-refund {
+  font-size: 11.5px;
+  color: var(--brand-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.as-link {
+  font-size: 12px;
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--line-strong);
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+
+.as-link:hover {
+  color: var(--brand-700);
+  border-color: var(--brand-600);
+}
+
+.as-hint {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+
+.as-deadline {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.as-btn {
+  --el-button-bg-color: transparent;
+  --el-button-border-color: var(--brand-600);
+  --el-button-text-color: var(--brand-700);
+  --el-button-hover-bg-color: var(--brand-600);
+  --el-button-hover-border-color: var(--brand-600);
+  --el-button-hover-text-color: var(--surface);
+}
+
+.apply-item {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.apply-limit {
+  margin: 0 0 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.apply-limit strong {
+  color: var(--brand-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.apply-hint {
+  flex: 0 0 100%;
+  width: 100%;
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted-2);
+}
+
+.apply-error {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--danger);
+  background: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-7);
+  border-radius: var(--radius-control);
+}
+
 .address {
   padding: 16px 18px;
   background: var(--surface-2);
@@ -300,6 +539,19 @@ onMounted(fetchOrder);
 @media (max-width: 760px) {
   .detail-card {
     padding: 22px 18px;
+  }
+
+  .item-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .item-side {
+    width: 100%;
+    align-items: center;
+    flex-direction: row;
+    justify-content: space-between;
   }
 
   .order-no {

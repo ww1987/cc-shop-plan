@@ -67,6 +67,18 @@ const routes = [
     meta: { requiresAuth: true },
   },
   {
+    path: '/after-sales',
+    name: 'after-sales',
+    component: () => import('../views/AfterSales.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/after-sales/:id',
+    name: 'after-sale-detail',
+    component: () => import('../views/AfterSaleDetail.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/admin',
     component: () => import('../views/admin/AdminLayout.vue'),
     meta: { requiresAuth: true, requiresAdmin: true },
@@ -75,6 +87,11 @@ const routes = [
       { path: 'products', name: 'admin-products', component: () => import('../views/admin/ProductManage.vue') },
       { path: 'categories', name: 'admin-categories', component: () => import('../views/admin/CategoryManage.vue') },
       { path: 'orders', name: 'admin-orders', component: () => import('../views/admin/OrderManage.vue') },
+      {
+        path: 'after-sales',
+        name: 'admin-after-sales',
+        component: () => import('../views/admin/AfterSaleManage.vue'),
+      },
       {
         path: 'boarding/room-types',
         name: 'admin-boarding-room-types',

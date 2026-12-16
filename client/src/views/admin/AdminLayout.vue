@@ -60,6 +60,14 @@ const roomActive = computed(() =>
           <span class="side-no">05</span>
           寄养预约
         </router-link>
+        <router-link
+          to="/admin/after-sales"
+          class="side-link"
+          :class="{ active: route.name === 'admin-after-sales' }"
+        >
+          <span class="side-no">06</span>
+          售后管理
+        </router-link>
       </nav>
 
       <div class="side-foot">
@@ -222,7 +230,7 @@ const roomActive = computed(() =>
 
 @media (max-width: 900px) {
   .admin-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .admin-side {
