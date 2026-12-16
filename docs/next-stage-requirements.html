@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cc-shop-plan 下一阶段需求分析（MySQL 迁移 + P1/P2/P3）</title>
+<style>
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:#f7f8fa;color:#1c2530;font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+  .topbar{background:#0f172a;color:#e8eef7;padding:20px 32px;border-bottom:3px solid #2f6fed}
+  .topbar h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.5px}
+  .topbar .sub{margin-top:6px;font-size:12.5px;color:#9fb0c6}
+  .layout{display:flex;align-items:flex-start;max-width:1320px;margin:0 auto;padding:24px 20px 40px;gap:28px}
+  nav.toc{position:sticky;top:24px;flex:0 0 232px;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:14px 14px 16px;font-size:13px}
+  nav.toc strong{display:block;font-size:11.5px;color:#7b8a9c;letter-spacing:1.2px;margin:0 0 8px 8px}
+  nav.toc a{display:block;color:#3d4b5c;text-decoration:none;padding:3px 8px;border-left:2px solid transparent}
+  nav.toc a:hover{color:#2f6fed;border-left-color:#2f6fed;background:#f3f7ff}
+  nav.toc a.sub{padding-left:22px;font-size:12.5px;color:#5c6b7c}
+  main{flex:1 1 auto;min-width:0;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:30px 36px 40px}
+  h2{font-size:19px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e8ef;scroll-margin-top:20px}
+  h2:first-child{margin-top:0}
+  h3{font-size:15.5px;margin:26px 0 8px;color:#22303f;scroll-margin-top:20px}
+  h4{font-size:14px;margin:16px 0 6px;color:#33445a}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:4px 0}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid #e3e8ef;padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f3f6fa;font-weight:600;color:#33445a}
+  tbody tr:nth-child(even) td{background:#fbfcfe}
+  code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;background:#f4f6f9;border:1px solid #e6ebf2;border-radius:4px;padding:1px 5px;color:#b03a2e}
+  pre{background:#0f172a;color:#dbe6f5;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.65;margin:12px 0}
+  pre code{background:none;border:0;color:inherit;padding:0}
+  .tag{display:inline-block;font-size:11px;line-height:1.6;padding:1px 7px;border-radius:99px;border:1px solid;vertical-align:1px;white-space:nowrap;font-weight:500}
+  .t-doc{color:#1b5e20;border-color:#a5d6a7;background:#eef9ef}
+  .t-todo{color:#a15c07;border-color:#f0c987;background:#fff8ea}
+  .t-sug{color:#1d4ed8;border-color:#bcd0f7;background:#eef4ff}
+  .p1{color:#b42318;border-color:#f3b6b0;background:#fff1f0}
+  .p2{color:#a15c07;border-color:#f0c987;background:#fff8ea}
+  .p3{color:#475569;border-color:#cfd8e3;background:#f4f6f9}
+  .note{border-left:3px solid #f0c987;background:#fffaf1;padding:10px 14px;margin:16px 0;border-radius:0 6px 6px 0;font-size:13.5px}
+  .note.info{border-color:#bcd0f7;background:#f5f8ff}
+  .note.warn{border-color:#f3b6b0;background:#fff5f4}
+  .lede{color:#4a5a6c;font-size:14px}
+  .legend td:first-child{white-space:nowrap;width:150px}
+  .meta{color:#5a6b7d;font-size:13px;margin:2px 0 10px}
+  .meta b{color:#33445a;font-weight:600}
+  table.kv td:first-child{width:104px;white-space:nowrap;background:#fafbfd;font-weight:600;color:#33445a}
+  table.ac td:nth-child(1){white-space:nowrap;width:96px}
+  table.ac td:nth-child(2){width:180px}
+  footer{max-width:1320px;margin:0 auto;padding:0 20px 44px;color:#8a97a8;font-size:12.5px}
+  footer a{color:#6b7c90}
+  @media(max-width:960px){
+    .layout{display:block;padding:16px 14px 30px}
+    nav.toc{position:static;margin-bottom:18px;max-height:none}
+    main{padding:22px 18px 30px}
+    .topbar{padding:16px 18px}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>cc-shop-plan 下一阶段需求分析</h1>
+  <div class="sub">SQLite → MySQL 迁移方案 · 工程收尾 · 寄养 / 用品 / 增长运营 P1–P3 需求 · v1.0 · 2026-12-16</div>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#s1">1. 结论摘要</a>
+    <a href="#s2">2. 基线与本阶段目标</a>
+    <a href="#s3">3. 架构迁移：SQLite → MySQL</a>
+    <a href="#s3-1" class="sub">3.1 迁移原则与不变量</a>
+    <a href="#s3-2" class="sub">3.2 表结构与类型映射</a>
+    <a href="#s3-3" class="sub">3.3 驱动与 SQL 方言改造</a>
+    <a href="#s3-4" class="sub">3.4 事务与并发</a>
+    <a href="#s3-5" class="sub">3.5 数据迁移与种子</a>
+    <a href="#s3-6" class="sub">3.6 开发与 CI 环境</a>
+    <a href="#s3-7" class="sub">3.7 回滚预案与验收</a>
+    <a href="#s4">4. 功能范围与优先级</a>
+    <a href="#s4-1" class="sub">4.1 工程收尾（E）</a>
+    <a href="#s4-2" class="sub">4.2 寄养（B）</a>
+    <a href="#s4-3" class="sub">4.3 用品（P）</a>
+    <a href="#s4-4" class="sub">4.4 增长与运营（G）</a>
+    <a href="#s5">5. 明确不做的范围</a>
+    <a href="#s6">6. 待确认问题</a>
+    <a href="#s7">7. 验收与发布门槛</a>
+    <a href="#s8">8. 变更记录</a>
+  </nav>
+
+  <main>
+    <table class="kv">
+      <tr><td>文档版本</td><td>v1.0（下一阶段需求分析首版；迁移方案 + 23 个功能项分级）</td></tr>
+      <tr><td>编写日期</td><td>2026-12-16</td></tr>
+      <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> main @ <code>05fb0a6</code>（P0 切片 1–4 已验收合并，后端 30 个用例 / 7 个测试文件，CI 已接入）</td></tr>
+      <tr><td>需求依据</td><td><code>pet-store-requirements.html</code> v0.4（术语、状态机、BR-/AC-/D- 决策）、<code>api-contract-slice1~4.html</code>、<code>P0-CODE-AUDIT-v4.md</code>（T-03~T-07、T-10）、<code>README.md</code>，以及 <code>server/</code>、<code>client/</code> 源码</td></tr>
+      <tr><td>覆盖范围</td><td>SQLite→MySQL 迁移方案（表结构/类型映射、驱动与方言、事务与并发、数据迁移与种子、开发与 CI、回滚与验收）、工程收尾、寄养、用品、增长与运营四类功能的需求项（用户故事、业务规则、验收标准、前后端改动点、依赖）、不做范围、待确认问题</td></tr>
+      <tr><td>标注约定</td><td><span class="tag p1">P1</span> 本阶段必须（可迁移、可运营）；<span class="tag p2">P2</span> 增强（有 P1 前置）；<span class="tag p3">P3</span> 增长实验（需 P2 数据基础）。<span class="tag t-doc">复用</span> / <span class="tag t-sug">改造</span> / <span class="tag t-sug">新增</span> 描述对现有代码的改动性质；<span class="tag t-todo">待确认</span> 表示业务未定义，需澄清后才可作为验收依据</td></tr>
+    </table>
+
+    <div class="note info">本文只做需求与方案层结论，不落地代码。新增业务规则的<strong>数值（比例、时限、阈值、公式）均为建议默认值</strong>，已登记在 §6 待确认清单（Q-01~Q-17）；确认前不得写入测试断言。P0 已验收的 7 项决策（D-01~D-08）继续有效，本阶段不重开。</div>
+
+    <h2 id="s1">1. 结论摘要</h2>
+    <ol>
+      <li><strong>本阶段有两条主线，且强耦合</strong>：①数据库从 SQLite 迁到 MySQL（架构其余部分不变，仍为 Express + 原生 SQL + Vue 3 单体）；②在此基线上补齐"可真实运营"的寄养、用品与运营能力。<strong>迁移必须先做</strong>，因为金额改整数分、SKU、批次、通知、审计等都要落新表结构，重复迁移一次成本更高。</li>
+      <li><strong>迁移的真实难点不是 DDL，而是同步驱动变异步</strong>：现有 <code>better-sqlite3</code> 全同步，<strong>29 处 <code>db.transaction()</code>、约 105 处 <code>db.prepare()/db.exec()</code></strong> 分布在 14 个源文件；改 <code>mysql2/promise</code> 后，路由、服务层与事务回调整条调用链都要 <code>async</code>，且"事务内必须用同一个连接"这条纪律一旦破，会出现<strong>看似成功但未回滚</strong>的数据不一致。这是本阶段第一风险。</li>
+      <li><strong>P0 遗留的 6 项工程债要在迁移前或迁移中收口</strong>：金额 REAL→整数分（T-03）、门店地址必填口径（T-04）、<code>listStoresForAdmin</code> 静默降级（T-05）、笼位冲突文案与 AC-B-25 占用日期（T-06）、T-07 剩余测试（前端自动化、<code>excludeBookingId</code> 选笼、多进程并发）、T-10 文档数字。其中金额与地址口径会直接改表结构，<strong>与迁移同一批次</strong>最省事。</li>
+      <li><strong>功能分级结论</strong>：P1 共 19 项（迁移 1 组 + 工程收尾 5 + 寄养 4 + 用品 3 + 店员账号 1），目标是"能交给真实门店跑一天"；P2 共 11 项，补体验与数据能力（SKU、跨店、评价、物流、批次、会员积分券、看板、审计、收藏晒单）；P3 共 2 项（组合套餐、主粮订阅），依赖 P1/P2 的单据与 SKU 底座。</li>
+      <li><strong>三条不可违反的硬约束</strong>：①API 契约与前端交互在迁移期保持不变（除金额单位统一为分）；②库存与房态继续"严格不超卖"，由条件更新 + 唯一索引兜底，迁到 MySQL 后语义不变；③时间仍以 <strong>UTC 存储 + Asia/Shanghai 业务日</strong>，不因换库改变"今天"的口径。</li>
+      <li><strong>范围边界清晰</strong>：不做真实支付/真实退款打款、不接物流 API、不引入 ORM/MQ/Redis、不做读写分离与分库分表、不做小程序/App。详见 §5。</li>
+    </ol>
+
+    <h2 id="s2">2. 基线与本阶段目标</h2>
+
+    <h3>2.1 已交付能力（P0 基线，可直接复用）</h3>
+    <table>
+      <thead><tr><th>域</th><th>已交付</th><th>本阶段关系</th></tr></thead>
+      <tbody>
+        <tr><td>账号与权限</td><td>注册/登录/退出、JWT、路由守卫；<code>user</code>/<code>staff</code>/<code>admin</code> 三角色；staff 按 <code>store_id</code> 限定数据范围</td><td><span class="tag t-doc">复用</span>；G-06 补账号管理入口</td></tr>
+        <tr><td>宠物档案</td><td>CRUD、疫苗到期日、体重/绝育/备注；严格按用户隔离；店员仅可看本店有履约的宠物</td><td><span class="tag t-doc">复用</span>；B-18 基于疫苗接种到期日做提醒</td></tr>
+        <tr><td>用品</td><td>12 个宠物类目、商品属性（物种/阶段/品牌/保质期）、列表/搜索/筛选/分页、上下架与软删除、购物车、下单（事务内条件扣减）、模拟支付、取消回补</td><td><span class="tag t-sug">改造</span>：SKU、地址簿、运费、批次、物流</td></tr>
+        <tr><td>寄养</td><td>门店/房型/笼位、房态日历、按晚计价、创建即逐晚占用、定金 30%、48 小时三档取消、确认/拒单/入住/换笼/离店/结算/完成/未到店、超期加收、支付超时惰性取消</td><td><span class="tag t-doc">复用</span>；B-16~B-21 在其上增强</td></tr>
+        <tr><td>售后</td><td>按订单行申请、7 天时限、审批、模拟退款、撤销、分页</td><td><span class="tag t-sug">改造</span>：closed 终态、退货物流、凭证、自动退款</td></tr>
+        <tr><td>工程</td><td>统一响应 <code>{code,data}</code>、错误中间件、CORS 白名单、30 个 API 用例、GitHub Actions（后端 test + 前端 build）</td><td><span class="tag t-sug">改造</span>：CI 增加 MySQL service 与前端单测</td></tr>
+      </tbody>
+    </table>
+
+    <h3>2.2 本阶段目标（可判定）</h3>
+    <table>
+      <thead><tr><th>目标</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>数据库切到 MySQL 8.0，行为等价</td><td>P0 的 30 个用例在 MySQL 下全绿；接口响应结构与字段类型与迁移前快照一致（金额单位变更除外）</td></tr>
+        <tr><td>P0 遗留工程债清零</td><td>T-03/T-04/T-05/T-06/T-07/T-10 全部关闭，并有对应用例或检查项</td></tr>
+        <tr><td>门店可独立完成一天运营</td><td>无需管理员介入即可完成：确认预约 → 入住分配笼位 → 日报 → 离店结算 → 通知用户；用品订单可发货、售后可闭环</td></tr>
+        <tr><td>运营有基本数据与追责能力</td><td>店员账号可自助管理；关键写操作可审计；经营指标可按区间查询</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s3">3. 架构迁移：SQLite → MySQL</h2>
+    <p class="lede">目标：只更换持久层，<strong>不改变</strong> Express 路由分层、原生 SQL 风格、Vue 3 前端与部署形态。下表先给结论，再逐项展开。</p>
+
+    <h3 id="s3-1">3.1 迁移原则与不变量</h3>
+    <table>
+      <thead><tr><th>编号</th><th>原则</th><th>含义与判定</th></tr></thead>
+      <tbody>
+        <tr><td>MIG-P1</td><td>行为等价优先</td><td>API 路径、入参、出参结构、状态码、错误文案保持不变；唯一例外是金额字段单位统一为"分"（E-01，需同步契约版本）</td></tr>
+        <tr><td>MIG-P2</td><td>不引入 ORM / 查询构建器</td><td>继续使用原生 SQL，只把 <code>better-sqlite3</code> 换成 <code>mysql2/promise</code>；避免迁移同时改变查询写法导致缺陷定位困难</td></tr>
+        <tr><td>MIG-P3</td><td>不保留双驱动</td><td>不做 <code>DB_DRIVER=sqlite|mysql</code> 双实现（双份测试成本高于收益）；回滚靠"版本回退 + 数据备份"，见 §3.7</td></tr>
+        <tr><td>MIG-P4</td><td>唯一约束仍是并发兜底</td><td>笼位逐晚 <code>UNIQUE(cage_id, stay_date)</code>、售后同订单行唯一、用户名/邮箱唯一，全部在 MySQL 侧重建，不允许只靠应用层判断</td></tr>
+        <tr><td>MIG-P5</td><td>时间口径不变</td><td>时间戳统一 UTC 写入 <code>DATETIME</code>；"今天/入住日"仍由应用层按 Asia/Shanghai 计算，数据库不承担时区换算</td></tr>
+        <tr><td>MIG-P6</td><td>DDL 版本化</td><td>SQLite 的 <code>PRAGMA table_info + ALTER</code> 增量补列方式改为 <code>schema_migrations</code> 版本化脚本，禁止在启动时静默改表</td></tr>
+        <tr><td>MIG-P7</td><td>金额不参与浮点运算</td><td>库内金额一律整数分（<code>BIGINT</code>），比例用 <code>DECIMAL(5,4)</code> 或万分比整数；JS 侧不出现 <code>0.1+0.2</code> 式累加</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s3-2">3.2 表结构与类型映射</h3>
+    <p>现有 16 张表（含 <code>seed_meta</code>）全部平移，不做分表与字段裁剪。下列映射规则适用于全库。</p>
+
+    <h4>3.2.1 通用类型映射规则</h4>
+    <table>
+      <thead><tr><th>SQLite 现状</th><th>MySQL 8.0 目标</th><th>规则与风险</th></tr></thead>
+      <tbody>
+        <tr><td><code>INTEGER PRIMARY KEY AUTOINCREMENT</code></td><td><code>BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY</code></td><td>主键与所有外键列类型必须<strong>完全一致</strong>（含 UNSIGNED），否则外键建不起来</td></tr>
+        <tr><td><code>INTEGER</code>（0/1 布尔，如 <code>pets.neutered</code>）</td><td><code>TINYINT(1) NOT NULL DEFAULT 0</code></td><td>保留 0/1 语义；mysql2 返回 number，前端判断不变</td></tr>
+        <tr><td><code>INTEGER</code>（数量/计数/晚数/库存）</td><td><code>INT NOT NULL</code></td><td>库存、房态、数量均为整数，禁止改 BIGINT 以外的有符号语义差异</td></tr>
+        <tr><td><code>TEXT</code> 存日期 <code>'YYYY-MM-DD'</code></td><td><code>DATE</code></td><td>连接必须开启 <code>dateStrings: true</code>，否则 mysql2 返回 JS Date 导致字符串比较（<code>date &lt; today</code>）失效</td></tr>
+        <tr><td><code>TEXT</code> 存时间 <code>'YYYY-MM-DD HH:MM:SS'</code>（UTC）</td><td><code>DATETIME</code></td><td>会话 <code>time_zone='+00:00'</code>，写入 <code>UTC_TIMESTAMP()</code>；<code>TIMESTAMP</code> 有 2038 上限且隐式时区转换，不用</td></tr>
+        <tr><td><code>TEXT ... DEFAULT ''</code>（短文本）</td><td><code>VARCHAR(n) NOT NULL DEFAULT ''</code></td><td><code>n</code> 取现有入参校验上限（20/30/40/50/60/120/200/300/500/1000/2000）；TEXT 默认值在 MySQL 需 <code>DEFAULT ('')</code> 表达式写法，统一避开</td></tr>
+        <tr><td><code>TEXT</code> 长文本 / JSON 字符串（<code>nightly_price_snapshot</code>）</td><td><code>LONGTEXT</code></td><td>刻意不用 <code>JSON</code> 类型：mysql2 会自动反序列化成对象，现有 <code>JSON.parse</code> 与字符串比较逻辑会连带改动</td></tr>
+        <tr><td><code>REAL</code> 金额（<code>price</code>、<code>total_amount</code>）</td><td><code>BIGINT UNSIGNED *_cents</code></td><td>与 E-01 同批完成；迁移脚本按 <code>Math.round(元*100)</code> 转换，并输出"小数超过 2 位"的脏数据报告</td></tr>
+        <tr><td><code>REAL</code> 比例（<code>deposit_rate</code>、<code>refund_rate</code>）</td><td><code>DECIMAL(5,4)</code></td><td>mysql2 返回字符串，读取处需 <code>Number()</code>；若不想引入转换，可改存万分比 <code>INT</code>（建议 DECIMAL，语义最直观）</td></tr>
+        <tr><td><code>REAL</code> 体重 / 面积</td><td><code>DECIMAL(6,2)</code></td><td>展示与计算均按数值处理，保留两位</td></tr>
+        <tr><td><code>CHECK (x IN (...))</code></td><td>同语法，8.0.16+ 真正生效</td><td>版本基线定 <strong>MySQL 8.0.30+</strong>；低于 8.0.16 会静默忽略 CHECK，不可接受</td></tr>
+        <tr><td><code>CREATE UNIQUE INDEX ... WHERE status IN (...)</code></td><td>生成列 + <code>UNIQUE KEY</code></td><td>MySQL 无部分索引，转换写法见 §3.3 第 10 条</td></tr>
+        <tr><td><code>UNIQUE(a,b)</code> / <code>CREATE INDEX</code></td><td><code>UNIQUE KEY uk_表_列 / KEY idx_表_列</code></td><td>索引显式命名，便于迁移校验与后续 DDL 评审</td></tr>
+        <tr><td>默认 <code>BINARY</code> 排序规则（区分大小写）</td><td>账号列 <code>utf8mb4_0900_as_cs</code>；正文列 <code>utf8mb4_0900_ai_ci</code></td><td>改用默认 ci 会让 <code>Demo</code> 与 <code>demo</code> 变成同一用户名，属行为变化，必须显式指定</td></tr>
+      </tbody>
+    </table>
+
+    <h4>3.2.2 逐表映射</h4>
+    <table>
+      <thead><tr><th>表</th><th>主键</th><th>关键列（MySQL 类型）</th><th>约束 / 索引</th><th>迁移要点</th></tr></thead>
+      <tbody>
+        <tr><td><code>users</code></td><td><code>id BIGINT UNSIGNED</code></td><td><code>username VARCHAR(20)</code>、<code>email VARCHAR(120)</code>、<code>password_hash VARCHAR(72)</code>、<code>role VARCHAR(10)</code>、<code>store_id BIGINT UNSIGNED NULL</code>、<code>created_at DATETIME</code></td><td>UK(username)、UK(email)、FK store_id→stores、CHECK role</td><td>账号两列用 <code>as_cs</code>；bcrypt hash 长度 60，留 72 余量</td></tr>
+        <tr><td><code>categories</code></td><td><code>id</code></td><td><code>name VARCHAR(50)</code>、<code>slug VARCHAR(50)</code></td><td>UK(name)、UK(slug)</td><td>slug 参与筛选，<code>as_cs</code> 防止大小写混用</td></tr>
+        <tr><td><code>products</code></td><td><code>id</code></td><td><code>name VARCHAR(120)</code>、<code>description VARCHAR(2000)</code>、<code>price_cents BIGINT UNSIGNED</code>、<code>stock INT</code>、<code>image_url VARCHAR(500)</code>、<code>species/stage/brand/shelf_life_days/status</code></td><td>FK category ON DELETE SET NULL、idx(status)</td><td>价格语义变更为分；P-07 会新增 <code>skus</code> 子表，本阶段先不改主表结构</td></tr>
+        <tr><td><code>cart_items</code></td><td><code>id</code></td><td><code>user_id</code>、<code>product_id</code>、<code>quantity INT</code></td><td>UK(user_id, product_id)、FK CASCADE</td><td>P-07 时增加 <code>sku_id</code> 并把唯一键改为 (user_id, sku_id)</td></tr>
+        <tr><td><code>orders</code></td><td><code>id</code></td><td><code>order_no VARCHAR(32)</code>、<code>status VARCHAR(20)</code>、<code>total_cents BIGINT UNSIGNED</code>、<code>address VARCHAR(200)</code>、<code>completed_at DATETIME NULL</code></td><td>UK(order_no)、FK user、idx(user_id,id)、idx(status)</td><td>金额改名与类型变更成对出现；P-08 增 <code>freight_cents</code></td></tr>
+        <tr><td><code>order_items</code></td><td><code>id</code></td><td><code>order_id</code>、<code>product_id NULL</code>、<code>product_name VARCHAR(120)</code>、<code>unit_price_cents BIGINT</code>、<code>quantity INT</code></td><td>FK order CASCADE、FK product SET NULL</td><td>价格快照继续保留；P-07 增 <code>sku_id</code>、<code>sku_spec VARCHAR(60)</code></td></tr>
+        <tr><td><code>pets</code></td><td><code>id</code></td><td><code>user_id</code>、<code>name VARCHAR(60)</code>、<code>species VARCHAR(10)</code>、<code>gender VARCHAR(10)</code>、<code>birthday DATE NULL</code>、<code>weight_kg DECIMAL(6,2)</code>、<code>neutered TINYINT(1)</code>、<code>vaccinated_until DATE</code>、<code>notes VARCHAR(500)</code></td><td>FK user CASCADE、idx(user_id)、CHECK species/gender</td><td>疫苗日期由 TEXT→DATE，需校验历史值合法性</td></tr>
+        <tr><td><code>stores</code></td><td><code>id</code></td><td><code>name VARCHAR(60)</code>、<code>address VARCHAR(200)</code>、<code>phone VARCHAR(30)</code>、<code>business_hours VARCHAR(60)</code>、<code>description VARCHAR(1000)</code>、<code>image_url VARCHAR(500)</code>、<code>status VARCHAR(10)</code></td><td>UK(name)、CHECK status</td><td>E-02 起 address 为必填（<code>NOT NULL DEFAULT ''</code> + 服务层强校验，存量空值补占位）</td></tr>
+        <tr><td><code>boarding_room_types</code></td><td><code>id</code></td><td><code>store_id</code>、<code>name VARCHAR(60)</code>、<code>pet_species VARCHAR(10)</code>、<code>capacity INT</code>、<code>daily_price_cents BIGINT</code>、<code>area_sqm DECIMAL(6,2)</code>、<code>facilities VARCHAR(300)</code>、<code>status</code></td><td>UK(store_id,name)、idx(store_id)、CHECK</td><td>日价已是整数分，无需转换</td></tr>
+        <tr><td><code>boarding_inventory</code></td><td><code>id</code></td><td><code>room_type_id</code>、<code>stay_date DATE</code>、<code>total_count INT</code>、<code>available_count INT</code>、<code>price_cents BIGINT</code></td><td><strong>UK(room_type_id, stay_date)</strong>、CHECK(available_count ≤ total_count)</td><td>核心不超卖约束；DATE 类型下字符串比较需改 <code>stay_date &gt;= ?</code> 仍可用</td></tr>
+        <tr><td><code>boarding_cages</code></td><td><code>id</code></td><td><code>room_type_id</code>、<code>code VARCHAR(20)</code>、<code>name VARCHAR(40)</code>、<code>status</code>、<code>note VARCHAR(200)</code></td><td>UK(room_type_id,code)、idx(room_type_id,status)</td><td>停用前需查未来占用（T-06 文案）</td></tr>
+        <tr><td><code>boarding_bookings</code></td><td><code>id</code></td><td>40+ 列：编号/用户/宠物/门店/房型/快照名/日期（DATE）/晚数/逐晚价格快照（LONGTEXT）/房费与定金（cents）/状态/各类时间戳（DATETIME）/笼位/结算字段</td><td>UK(booking_no)、idx(user_id,id)、idx(status,pay_deadline_at)、idx(pet_id,status)、idx(store_id,status)</td><td>宽表整体平移；<code>nightly_price_snapshot</code> 保留 LONGTEXT 由应用层解析</td></tr>
+        <tr><td><code>boarding_cage_assignments</code></td><td><code>id</code></td><td><code>booking_id</code>、<code>cage_id</code>、<code>room_type_id</code>、<code>check_in_date DATE</code>、<code>check_out_date DATE</code>、<code>status</code>、<code>assigned_at DATETIME</code></td><td>idx(cage_id,status,check_in_date)、idx(booking_id,status)</td><td>status 仅 active/released，换笼留历史</td></tr>
+        <tr><td><code>boarding_cage_occupancy</code></td><td><code>id</code></td><td><code>cage_id</code>、<code>stay_date DATE</code>、<code>booking_id</code>、<code>assignment_id</code></td><td><strong>UK(cage_id, stay_date)</strong> ← 并发兜底</td><td>迁移前必须查重，否则建唯一键失败</td></tr>
+        <tr><td><code>after_sales</code></td><td><code>id</code></td><td><code>after_sale_no VARCHAR(32)</code>、<code>order_id</code>、<code>order_item_id</code>、<code>type</code>、<code>reason VARCHAR(500)</code>、<code>evidence_url VARCHAR(500)</code>、<code>status</code>、<code>refund_cents BIGINT NULL</code>、<code>reject_reason VARCHAR(500)</code></td><td>UK(after_sale_no)、UK 生成列（同订单行活跃唯一）、idx(user_id,id)、idx(status,id)</td><td>部分唯一索引需改写；P-12 会扩 <code>closed</code>、退货物流、多图凭证</td></tr>
+        <tr><td><code>seed_meta</code></td><td><code>key VARCHAR(64)</code></td><td><code>value VARCHAR(255)</code>、<code>created_at DATETIME</code></td><td>PK(key)</td><td>种子幂等标记，迁移原样保留</td></tr>
+      </tbody>
+    </table>
+
+    <h4>3.2.3 必须显式对齐的行为差异</h4>
+    <table>
+      <thead><tr><th>差异</th><th>SQLite 现状</th><th>MySQL 默认</th><th>处理</th></tr></thead>
+      <tbody>
+        <tr><td>字符串大小写</td><td>UNIQUE 与 <code>=</code> 区分大小写</td><td>默认 ci 不区分</td><td>账号、slug、编号列使用 <code>utf8mb4_0900_as_cs</code>，保持"Demo≠demo"</td></tr>
+        <tr><td>排序</td><td>按 UTF-8 字节序（中文按码点）</td><td>按 Unicode 排序规则（中文按拼音近似）</td><td>后台笼位/门店列表排序可能变化，属可接受差异，需在验收说明中登记</td></tr>
+        <tr><td><code>LIKE</code> 转义</td><td><code>\</code> 为默认转义符</td><td>同为 <code>\</code></td><td>一致；但需注意 <code>%</code> 与 <code>_</code> 未转义（现状如此，不扩大范围）</td></tr>
+        <tr><td>空串与 NULL</td><td>列有 DEFAULT ''，基本无 NULL</td><td>保持 <code>NOT NULL DEFAULT ''</code></td><td>禁止把已有列改成可空，避免前端出现 <code>null</code> 渲染</td></tr>
+        <tr><td>自增连续性</td><td>AUTOINCREMENT 严格递增不复用</td><td>重启后可能复用已删除的最大值</td><td>业务不依赖 ID 连续性；订单号/预约号由应用生成，不受影响</td></tr>
+        <tr><td>事务隔离</td><td>SERIALIZABLE（单写锁，读写串行）</td><td>REPEATABLE READ</td><td>并发行为更强，但需靠条件更新/唯一键而不是隔离级别保证正确性，见 §3.4</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s3-3">3.3 驱动与 SQL 方言改造点</h3>
+    <p>影响面（按基线代码统计，用于评审工作量与回归范围，不作为排期）：<strong>16 张表</strong>、<strong>29 处 <code>db.transaction()</code></strong>、<strong>约 105 处 <code>db.prepare()/db.exec()</code></strong>、<strong>14 个后端源文件</strong>、<strong>30 个 API 用例 / 7 个测试文件</strong>。<code>client/</code> 除金额单位与少量交互外基本不动。</p>
+
+    <h4>3.3.1 驱动替换与异步化（最高风险项）</h4>
+    <table>
+      <thead><tr><th>编号</th><th>改造点</th><th>位置</th><th>做法</th><th>风险</th></tr></thead>
+      <tbody>
+        <tr><td>D-01</td><td>驱动替换</td><td><code>server/src/db.js</code></td><td><code>better-sqlite3</code> → <code>mysql2/promise</code> 连接池；导出 <code>all/get/run/tx</code> 四个薄封装，签名与现有调用尽量近似（<code>get(sql, ...params)</code> 返回行或 <code>null</code>）</td><td>参数从"可变参数"改为数组时容易漏传，建议封装层统一收 <code>...params</code></td></tr>
+        <tr><td>D-02</td><td>路由处理函数异步化</td><td>全部 <code>server/src/routes/*.js</code></td><td>每个 handler 改为 <code>async</code>；Express 4 <strong>不会捕获异步异常</strong>，必须加 <code>asyncRoute(fn)</code> 包装或改用统一 try/catch 中间件，否则 <code>throw new HttpError</code> 会变成未处理 rejection、请求挂起</td><td>漏包一个 handler 就是"接口无响应"，需用"每个路由都有异常用例"兜底</td></tr>
+        <tr><td>D-03</td><td>服务层异步化</td><td><code>services/order.js</code>、<code>services/boarding.js</code>、<code>services/afterSale.js</code></td><td>所有导出函数改 <code>async</code>，调用处 <code>await</code>；同步返回值（如 <code>computeSettlement</code>、<code>enumerateStayDates</code>）保持同步，避免无意义扩散</td><td>同步纯函数被误改 async 会导致调用方拿到 Promise 参与运算</td></tr>
+        <tr><td>D-04</td><td>测试夹具</td><td><code>server/test/helpers/*.js</code></td><td>测试内直接查库断言的地方改为 <code>await db.all(...)</code>；断言逻辑不变</td><td>用例是迁移的"等价性证据"，必须先改夹具再改实现</td></tr>
+      </tbody>
+    </table>
+
+    <pre><code>// 迁移前（同步，事务回调内直接用全局 db）
+const createOrder = db.transaction(() =&gt; {
+  const cart = db.prepare('SELECT ... FROM cart_items WHERE user_id = ?').all(userId);
+  const info = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock &gt;= ?')
+                 .run(qty, productId, qty);
+  if (!info.changes) throw new HttpError(400, '库存不足');
+});
+
+// 迁移后（异步，事务内必须使用传入的 tx 连接，禁止再用全局 pool）
+await withTransaction(async (tx) =&gt; {
+  const cart = await tx.all('SELECT ... FROM cart_items WHERE user_id = ?', userId);
+  const result = await tx.run('UPDATE products SET stock = stock - ? WHERE id = ? AND stock &gt;= ?', [qty, productId, qty]);
+  if (!result.affectedRows) throw new HttpError(400, '库存不足');
+});</code></pre>
+
+    <h4>3.3.2 方言对照表</h4>
+    <table>
+      <thead><tr><th>#</th><th>SQLite 写法</th><th>出现位置</th><th>MySQL 写法</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>db.prepare(sql).get/all/run</code></td><td>14 个文件，约 105 处</td><td><code>await tx.get/all/run(sql, params)</code></td><td>参数改数组；<code>get</code> 无结果返回 <code>null</code>（原为 <code>undefined</code>），<code>if (!row)</code> 判断仍成立</td></tr>
+        <tr><td>2</td><td><code>db.transaction(fn)</code></td><td>29 处</td><td><code>withTransaction(async tx =&gt; ...)</code></td><td>取连接 → <code>beginTransaction</code> → 回调 → <code>commit</code> / 异常 <code>rollback</code> → <code>release</code>；<strong>回调内所有 SQL 必须走 <code>tx</code></strong></td></tr>
+        <tr><td>3</td><td><code>info.lastInsertRowid</code></td><td><code>auth.js</code>、<code>orders.js</code>、<code>boarding.js</code>、<code>admin.js</code>、<code>services/*</code></td><td><code>result.insertId</code></td><td>类型为 number；BIGINT 超出安全整数时才需转字符串（本项目不会）</td></tr>
+        <tr><td>4</td><td><code>info.changes</code></td><td>约 20 处（状态守卫、库存扣减、唯一占用）</td><td><code>result.affectedRows</code></td><td>语义一致（条件更新未命中返回 0）；这是"乐观并发控制"的支点，不允许改成先查后改</td></tr>
+        <tr><td>5</td><td><code>datetime('now')</code></td><td><code>db.js</code> 建表默认值、各路由与服务的状态时间戳</td><td><code>UTC_TIMESTAMP()</code></td><td>会话再设 <code>time_zone='+00:00'</code> 双保险；禁止用 <code>NOW()</code>（依赖服务器时区）</td></tr>
+        <tr><td>6</td><td><code>datetime('now', '+30 minutes')</code></td><td><code>routes/boarding.js</code> 支付截止</td><td><code>DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE)</code></td><td>参数绑定分钟数，避免字符串拼接</td></tr>
+        <tr><td>7</td><td><code>INSERT OR IGNORE INTO boarding_cage_occupancy</code></td><td><code>db.js</code> 启动回填</td><td><code>INSERT INTO ... ON DUPLICATE KEY UPDATE id = id</code></td><td>不用 <code>INSERT IGNORE</code>：它会把截断、非空等错误一起吞掉</td></tr>
+        <tr><td>8</td><td><code>PRAGMA table_info(x)</code> + <code>ALTER TABLE ADD COLUMN</code></td><td><code>db.js</code> 共 3 处增量迁移</td><td><code>information_schema.COLUMNS</code> 查询 + 版本化脚本</td><td>改为 <code>schema_migrations</code>（见 §3.5）；MySQL 的 <code>ADD COLUMN IF NOT EXISTS</code> 不可依赖</td></tr>
+        <tr><td>9</td><td><code>PRAGMA journal_mode=WAL</code>、<code>PRAGMA foreign_keys=ON</code>、<code>db.pragma()</code></td><td><code>db.js</code> 开头</td><td>删除</td><td>InnoDB 无 WAL 概念；外键默认启用；<code>db.pragma</code> API 不存在</td></tr>
+        <tr><td>10</td><td><code>CREATE UNIQUE INDEX idx_after_sales_active_item ON after_sales(order_item_id) WHERE status IN ('applied','approved','refunded')</code></td><td><code>db.js</code> 尾部</td><td><code>active_item_flag TINYINT GENERATED ALWAYS AS (CASE WHEN status IN ('applied','approved','refunded') THEN 1 ELSE NULL END) STORED</code>，再建 <code>UNIQUE KEY uk_after_sales_active_item (order_item_id, active_item_flag)</code></td><td>MySQL 不支持部分索引；生成列为 NULL 时不参与唯一性判断，语义等价。<strong>P-12 增加 closed 时必须同步修改生成列表达式</strong></td></tr>
+        <tr><td>11</td><td><code>e.code === 'SQLITE_CONSTRAINT_UNIQUE'</code></td><td><code>auth.js</code>、<code>orders.js</code>、<code>boarding.js</code>、<code>services/boarding.js</code>、<code>services/afterSale.js</code>、<code>admin.js</code>（6 处）</td><td><code>e.code === 'ER_DUP_ENTRY'</code>（errno 1062）</td><td>建议在 db 层统一映射为 <code>DB_DUPLICATE</code> 自定义错误，业务只判这一种，避免驱动错误码散落</td></tr>
+        <tr><td>12</td><td><code>db.exec(多语句 DDL)</code></td><td><code>db.js</code>（约 250 行 DDL）</td><td>拆成迁移脚本 + <code>multipleStatements: true</code> 的迁移专用连接</td><td>业务连接不开启多语句，降低注入面</td></tr>
+        <tr><td>13</td><td><code>GROUP BY c.id</code> 同时选 <code>c.name, c.slug</code></td><td><code>routes/categories.js</code></td><td>保持原样</td><td>MySQL 8 <code>only_full_group_by</code> 允许按主键函数依赖，无需改 SQL；但需在评审中确认不是偶发通过</td></tr>
+        <tr><td>14</td><td><code>LIMIT ? OFFSET ?</code></td><td>商品/订单/预约/售后分页（8 处）</td><td>保持原样</td><td><code>execute()</code> 支持占位符；若改 <code>query()</code> 则是客户端拼接，需确保已 <code>parseInt</code>（现状已做）</td></tr>
+        <tr><td>15</td><td>动态 <code>WHERE</code> 拼接 + 可变参数 <code>.all(...params)</code></td><td><code>products.js</code>、<code>orders.js</code>、<code>admin.js</code>、<code>boarding.js</code>、<code>afterSales.js</code></td><td><code>await tx.all(sql, [...params, limit, offset])</code></td><td>参数顺序错位是迁移期高发缺陷，建议补"筛选 + 分页 + 排序"组合用例</td></tr>
+        <tr><td>16</td><td><code>TEXT NOT NULL DEFAULT ''</code></td><td>全库约 30 列</td><td><code>VARCHAR(n) NOT NULL DEFAULT ''</code></td><td>见 §3.2.1；长文本改 <code>LONGTEXT NULL</code> 时需同步收敛空串</td></tr>
+        <tr><td>17</td><td>布尔列 <code>neutered INTEGER 0/1</code></td><td><code>pets</code></td><td><code>TINYINT(1)</code></td><td>mysql2 返回 0/1 number，前端 <code>=== 1</code> 判断不变</td></tr>
+        <tr><td>18</td><td>时间字符串比较 <code>pay_deadline_at &lt;= datetime('now')</code></td><td><code>services/boarding.js</code> 超时取消</td><td><code>pay_deadline_at &lt;= UTC_TIMESTAMP()</code></td><td>改为 DATETIME 原生比较；历史数据必须是 UTC，迁移脚本统一格式化，禁止写入带 <code>T</code>/<code>Z</code> 的 ISO 串</td></tr>
+        <tr><td>19</td><td>表名/列名大小写不敏感</td><td>全库</td><td>Linux 下 <code>lower_case_table_names=0</code> 时表名区分大小写</td><td>统一小写；禁止在 SQL 中出现 <code>Users</code>/<code>Orders</code> 之类写法</td></tr>
+        <tr><td>20</td><td><code>SUM</code>/<code>COUNT</code>/<code>MIN</code> 与子查询</td><td><code>admin.js</code> 门店/房型/订单列表</td><td>保持原样</td><td>MySQL 返回 <code>DECIMAL</code> 时可能是字符串，统计类查询需显式 <code>Number()</code></td></tr>
+      </tbody>
+    </table>
+
+    <div class="note warn"><strong>迁移期最容易出错的不是语法，而是"事务内的连接"。</strong>现状 <code>releaseBookingInventory()</code>、<code>restoreStock()</code>、<code>syncInventoryForCageDelta()</code>、<code>releaseCageAssignments()</code> 等服务函数在事务回调内直接使用全局 <code>db</code>。改成连接池后，这些函数若仍用全局连接，会<strong>在事务外执行</strong>：主流程回滚了，释放/回补却已提交。规则只有一条：<strong>事务内的所有 SQL 必须显式接收并使用 <code>tx</code></strong>；评审时用"搜索 <code>db.</code> 出现在 transaction 回调内"作为阻断性检查项。</div>
+
+    <h3 id="s3-4">3.4 事务与并发</h3>
+    <table>
+      <thead><tr><th>场景</th><th>现有保障（SQLite）</th><th>MySQL 方案</th><th>验收关注</th></tr></thead>
+      <tbody>
+        <tr><td>下单扣库存</td><td>事务 + <code>UPDATE ... WHERE stock &gt;= ?</code>，<code>changes</code> 判定</td><td>原样保留；<code>affectedRows</code> 判定；同一事务内写订单/明细/清购物车</td><td>20 次并发只成功 1 单（AC-O-01 扩展为多进程）</td></tr>
+        <tr><td>创建预约占房态</td><td>事务内逐晚 <code>available_count - 1 WHERE available_count &gt;= 1</code></td><td>原样保留；行级锁由 InnoDB 提供，冲突时后者等待或超时</td><td>不超卖；失败整体回滚，不残留部分占用</td></tr>
+        <tr><td>入住绑定笼位</td><td><code>UNIQUE(cage_id, stay_date)</code> 逐晚插入，冲突抛错</td><td>唯一键不变，<code>ER_DUP_ENTRY</code> 映射为 409</td><td>并发绑同一笼位仅 1 次成功；无重复逐晚行</td></tr>
+        <tr><td>换笼 / 超期延长</td><td>事务内先校验再写占用，异常整体回滚</td><td>原样保留；必要时对 <code>boarding_cage_assignments</code> 行加 <code>SELECT ... FOR UPDATE</code> 防并发改同一单</td><td>不产生部分占用；409 后预约状态不变</td></tr>
+        <tr><td>状态流转</td><td><code>UPDATE ... WHERE id=? AND status=?</code> 乐观判定</td><td>原样保留（优于先读后写）</td><td>重复提交返回 409 而非重复副作用</td></tr>
+        <tr><td>售后同订单行唯一</td><td>部分唯一索引</td><td>生成列唯一键（§3.3-10）</td><td>并发申请仅 1 条成功</td></tr>
+        <tr><td>批量超时取消</td><td>单事务全量循环</td><td>改为分批（每批 ≤200）提交，避免长事务与锁等待</td><td>大批量待支付单不阻塞正常下单</td></tr>
+      </tbody>
+    </table>
+    <h4>3.4.1 并发纪律（写入团队约定）</h4>
+    <ol>
+      <li><strong>连接池</strong>：<code>connectionLimit = 10</code>（默认），<code>maxIdle</code>/<code>idleTimeout</code> 显式配置；MySQL <code>max_connections</code> ≥ 进程数 × 10 + 5。多进程部署前先做连接数核算，不引入连接池中间件。</li>
+      <li><strong>事务边界</strong>：只包住"必须原子"的写操作；<strong>事务内禁止</strong>发起 HTTP 调用、读写文件、长循环、<code>setTimeout</code> 等待。</li>
+      <li><strong>隔离级别</strong>：保持默认 <code>REPEATABLE READ</code>，不靠提高隔离级别解决业务问题；正确性由条件更新与唯一键保证。</li>
+      <li><strong>死锁与锁等待</strong>：捕获 <code>ER_LOCK_DEADLOCK</code>(1213) 与 <code>ER_LOCK_WAIT_TIMEOUT</code>(1205)，对<strong>幂等事务</strong>最多重试 2 次（指数退避 50ms/150ms）；非幂等场景直接返回 409"操作冲突，请重试"。</li>
+      <li><strong>统一入口</strong>：所有多语句写操作必须走 <code>withTransaction</code>；禁止在路由里手动 <code>beginTransaction</code>，避免连接泄漏。</li>
+      <li><strong>金额与比例</strong>：库内整数分 + 服务层整数运算；<code>DECIMAL</code> 读回统一 <code>Number()</code>；分摊余数用"最大余额法"，保证各项之和等于总额。</li>
+      <li><strong>时间</strong>：写库统一 UTC；业务判断（今天、48 小时档、7 天时限）继续在应用层用 Asia/Shanghai 计算，沿用现有 <code>shanghaiToday()</code>，不允许改由 SQL 计算。</li>
+    </ol>
+
+    <h3 id="s3-5">3.5 数据迁移与种子数据</h3>
+    <h4>3.5.1 迁移流程（一次性脚本 + 维护窗口）</h4>
+    <table>
+      <thead><tr><th>步骤</th><th>动作</th><th>产出 / 校验</th></tr></thead>
+      <tbody>
+        <tr><td>1 冻结</td><td>停止后端写入（演示环境可直接停服）；记录 <code>shop.db</code> 与 WAL 文件时间戳</td><td>迁移窗口说明</td></tr>
+        <tr><td>2 备份</td><td>复制 <code>shop.db</code>、<code>shop.db-wal</code>、<code>shop.db-shm</code> 到备份目录并计算校验和</td><td>可回滚的原始数据快照</td></tr>
+        <tr><td>3 建库</td><td>创建 MySQL schema（<code>utf8mb4</code>），执行版本化 DDL</td><td><code>schema_migrations</code> 记录版本</td></tr>
+        <tr><td>4 迁移</td><td><code>scripts/migrate-sqlite-to-mysql.js</code>：按外键顺序读 SQLite → 转换 → 批量插入（每批 500 行）；保留原 ID；结束后重建 <code>AUTO_INCREMENT</code></td><td>迁移日志（表名、行数、耗时、转换告警）</td></tr>
+        <tr><td>5 校验</td><td>行数比对、金额合计比对、抽样字段比对、外键孤儿检查、唯一键冲突检查</td><td>校验报告（见 3.5.3）</td></tr>
+        <tr><td>6 切换</td><td>部署新版本，指向 MySQL；<code>seed</code> 幂等补数据；跑 30 个既有用例</td><td>回归全绿 + 演示脚本走通</td></tr>
+      </tbody>
+    </table>
+
+    <h4>3.5.2 转换规则</h4>
+    <table>
+      <thead><tr><th>对象</th><th>转换</th><th>注意</th></tr></thead>
+      <tbody>
+        <tr><td>金额 <code>REAL</code> → <code>*_cents</code></td><td><code>Math.round(Number(v) * 100)</code></td><td>输出"小数位 &gt;2"的告警清单，由业务确认是否四舍五入；<code>null</code> 保持 <code>null</code></td></tr>
+        <tr><td>日期 <code>TEXT</code> → <code>DATE</code></td><td>取前 10 位并校验 <code>YYYY-MM-DD</code> 合法</td><td>非法值（如空串）写入 <code>NULL</code> 并列入告警，不静默丢弃</td></tr>
+        <tr><td>时间 <code>TEXT</code> → <code>DATETIME</code></td><td>统一 <code>YYYY-MM-DD HH:MM:SS</code>，按 UTC 解释</td><td>若历史值含 <code>T</code>/<code>Z</code>/毫秒，先归一化再入库</td></tr>
+        <tr><td>比例 <code>REAL</code> → <code>DECIMAL(5,4)</code></td><td>保留 4 位（0.3 → 0.3000）</td><td>读取处需 <code>Number()</code></td></tr>
+        <tr><td>JSON 快照</td><td>字符串原样搬运（<code>LONGTEXT</code>）</td><td>迁移后抽样 <code>JSON.parse</code> 成功</td></tr>
+        <tr><td>布尔 0/1</td><td>原样</td><td><code>null</code> 归一为 0</td></tr>
+        <tr><td>自增序列</td><td><code>ALTER TABLE ... AUTO_INCREMENT = max(id)+1</code></td><td>避免旧 ID 复用造成快照串号</td></tr>
+      </tbody>
+    </table>
+
+    <h4>3.5.3 校验清单（脚本输出，人工签字）</h4>
+    <ul>
+      <li>16 张表行数逐一相等（迁移前后对账表）；</li>
+      <li><code>orders.total_cents</code> 合计 = 原 <code>SUM(total_amount)*100</code>；<code>order_items</code> 与 <code>boarding_bookings</code> 金额同理；</li>
+      <li>每表随机抽样 20 行，逐字段比对（脚本自动 diff）；</li>
+      <li>孤儿检查：<code>order_items.order_id</code>、<code>cart_items.user_id</code>、<code>boarding_*</code> 外键无悬空；</li>
+      <li>唯一键冲突预检：<code>boarding_cage_occupancy(cage_id, stay_date)</code>、<code>after_sales</code> 同订单行活跃重复、<code>users.username/email</code>（含大小写归一后重复）；</li>
+      <li>索引与生成列存在性（<code>SHOW INDEX</code> 对照清单）；</li>
+      <li>种子幂等：连续启动两次，<code>seed_meta</code> 与商品/门店/房型数量不变。</li>
+    </ul>
+
+    <h4>3.5.4 种子数据改造</h4>
+    <ul>
+      <li>删除 <code>PRAGMA table_info</code> 式补列，改为迁移脚本顺序执行；<code>seed.js</code> 只负责数据，不再承担建表。</li>
+      <li>所有 <code>INSERT</code> 改为 <code>INSERT ... ON DUPLICATE KEY UPDATE</code> 或"先查后插"，保持现有<strong>幂等</strong>语义（重启不覆盖管理员删除意图）。</li>
+      <li><code>seed_meta</code> 的 key 语义不变（如房态日历只开一次）；房态开历沿用"仅补齐缺失日期"的策略。</li>
+      <li>演示账号保持不变：<code>admin/admin123</code>、<code>demo/demo123</code>、<code>staff/staff123</code>；密码哈希沿用 bcrypt。</li>
+      <li>不新增演示数据规模（仍为 2 门店、6 房型、未来 60 天房态、12 类目），避免迁移校验噪声。</li>
+    </ul>
+
+    <h3 id="s3-6">3.6 开发与 CI 环境</h3>
+    <table>
+      <thead><tr><th>项</th><th>方案</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>本地数据库</td><td><code>docker-compose.yml</code>：<code>mysql:8.0</code>，<code>utf8mb4</code>，端口 3306，命名卷持久化，健康检查 <code>mysqladmin ping</code></td><td>不引入 Dockerfile 与生产编排（本期不做生产托管）</td></tr>
+        <tr><td>脚本</td><td><code>npm run db:up</code> / <code>db:migrate</code> / <code>db:seed</code> / <code>db:reset</code> / <code>db:migrate:sqlite</code></td><td><code>db:reset</code> = 删库重建 + 迁移 + 种子，替代"删 shop.db"</td></tr>
+        <tr><td>配置</td><td><code>.env.example</code>：<code>DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME/DB_POOL_SIZE/DB_TIMEZONE</code>、<code>JWT_SECRET</code>、<code>PORT</code>、<code>CORS_ORIGIN</code></td><td>沿用现有 <code>JWT_SECRET</code> 生产强校验逻辑；<code>.env</code> 不入库</td></tr>
+        <tr><td>测试库</td><td>每个测试文件独立 schema：<code>cc_shop_test_&lt;pid&gt;_&lt;seq&gt;</code>；<code>before</code> 建 schema + 迁移 + 种子，<code>after</code> <code>DROP DATABASE</code></td><td>替代现有 <code>DB_PATH</code> 临时文件；多进程用例各自独立 schema，避免互相清库</td></tr>
+        <tr><td>CI 后端</td><td>GitHub Actions <code>services.mysql</code>（8.0，health-check），先 <code>db:migrate</code> 再 <code>npm test</code></td><td>测试仍用 <code>node:test</code> + supertest，不换框架</td></tr>
+        <tr><td>CI 并发 job</td><td>单独 job 跑多进程并发用例（2 个进程 × 20 次），独立 schema</td><td>与主用例串行隔离，避免锁等待放大 flake</td></tr>
+        <tr><td>CI 前端</td><td><code>npm ci &amp;&amp; npm run build</code> + 新增 <code>npm run test</code>（Vitest + @vue/test-utils）</td><td>对应 T-07 的"前端自动化"；不引入 Playwright（列为 P2）</td></tr>
+        <tr><td>前端运行时</td><td>不变：Vite 代理 <code>/api → localhost:3000</code>；<code>client/src/api/index.js</code> 的 baseURL 仍为 <code>/api</code></td><td>迁移不改前端网络层</td></tr>
+        <tr><td>生产托管</td><td>仍不在本期范围（Express 未配置静态托管、dist 无服务提供）</td><td>仅提供"本地/CI 可复现"</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s3-7">3.7 回滚预案与验收</h3>
+    <table>
+      <thead><tr><th>级别</th><th>触发条件</th><th>动作</th><th>窗口</th></tr></thead>
+      <tbody>
+        <tr><td>R1 代码回滚</td><td>迁移后尚未产生新业务数据</td><td>回退到 <code>05fb0a6</code> 镜像/分支，恢复备份的 <code>shop.db*</code>，重启</td><td>切换后 24 小时内</td></tr>
+        <tr><td>R2 数据回滚</td><td>迁移后已产生少量数据，但必须退回 SQLite</td><td>执行反向导出脚本（MySQL → SQLite，尽力而为），并与备份做差异报告；人工确认丢失范围</td><td>24 小时内，需业务签字</td></tr>
+        <tr><td>R3 前滚修复</td><td>超过 24 小时或数据量大</td><td>不再回 SQLite，按缺陷修复 + 数据订正脚本前滚；每次订正留审计记录</td><td>长期</td></tr>
+      </tbody>
+    </table>
+    <p>不采用"双驱动并存"作为回滚手段（MIG-P3）：同时维护两套 SQL 与两套测试的缺陷率高于收益，且会在后续 SKU/批次等改造中持续放大。</p>
+
+    <h4>3.7.1 迁移验收标准</h4>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-DB-01</td><td>MySQL 8.0 实例，已迁移并种子</td><td>执行 <code>cd server &amp;&amp; npm test</code></td><td>7 个文件、30 个用例全部通过，无 skip；不写仓库内任何 db 文件</td></tr>
+        <tr><td>AC-DB-02</td><td>迁移前抓取 12 个核心接口响应快照</td><td>迁移后同参数重放</td><td>字段名、层级、状态码、错误文案完全一致；仅金额相关字段按 E-01 变更为整数分</td></tr>
+        <tr><td>AC-DB-03</td><td>商品价 189、39.9 元，订单 2 件</td><td>下单并查询订单</td><td>库内 <code>price_cents</code>=18900/3990，<code>total_cents</code> 精确等于明细之和；无 0.0000001 误差</td></tr>
+        <tr><td>AC-DB-04</td><td>库存 1</td><td>两个进程各并发 20 次下单</td><td>仅 1 单成功，其余返回库存不足；<code>stock</code> 最终为 0，任何时刻不为负</td></tr>
+        <tr><td>AC-DB-05</td><td>某房型某晚仅剩 1 个笼位</td><td>两个进程并发创建同一区间预约</td><td>仅 1 单成功；另一单 409"所选日期已满"；<code>available_count</code> 归 0</td></tr>
+        <tr><td>AC-DB-06</td><td>笼位 C1 在 12-20 已有占用</td><td>并发对 C1 12-20 写入第二条占用</td><td>第二次写库失败并映射为 409"该笼位在 12-20 已被占用"；无重复逐晚行</td></tr>
+        <tr><td>AC-DB-07</td><td>同一订单行已有 applied 售后</td><td>并发再申请一次</td><td>仅 1 条成功，另一条 409"该商品售后处理中"；生成列唯一键生效</td></tr>
+        <tr><td>AC-DB-08</td><td>全新 schema</td><td>连续启动后端两次</td><td>种子幂等：账号/类目/商品/门店/房型/房态数量不变，<code>seed_meta</code> 不重复</td></tr>
+        <tr><td>AC-DB-09</td><td>Asia/Shanghai 为 2026-12-16 23:30，UTC 为 15:30</td><td>查询"今天"、创建当日取消的预约</td><td>业务日仍为 12-16；当日取消退 0%；<code>created_at</code> 存 15:30 且展示换算正确</td></tr>
+        <tr><td>AC-DB-10</td><td>SQLite 样本库（含 16 表数据）</td><td>运行迁移脚本</td><td>行数、金额合计、抽样 20 行全部一致；冲突/非法值进入告警清单而非静默丢失</td></tr>
+        <tr><td>AC-DB-11</td><td>已完成迁移且无新数据</td><td>执行 R1 回滚</td><td>30 分钟内恢复 SQLite 版本并可正常下单；数据与备份一致</td></tr>
+        <tr><td>AC-DB-12</td><td>管理员在后台修改门店地址为 200 字</td><td>保存并回读</td><td>不截断（<code>VARCHAR(200)</code> 足够）；201 字返回 400 而非数据库报错</td></tr>
+      </tbody>
+    </table>
+
+    <h3>3.8 迁移与本阶段其他需求的先后关系</h3>
+    <table>
+      <thead><tr><th>顺序</th><th>内容</th><th>理由</th></tr></thead>
+      <tbody>
+        <tr><td>①</td><td>E-01 金额整数分 + 门店地址口径 + 全部 DDL 设计</td><td>表结构一次改到位，避免"先迁后改"两次 DDL 与两次数据迁移</td></tr>
+        <tr><td>②</td><td>MIG：驱动/方言/事务/测试夹具/CI</td><td>其余所有功能都依赖它；先让 30 个用例在 MySQL 下等价通过</td></tr>
+        <tr><td>③</td><td>E-02~E-05 工程收尾</td><td>小改动、可并行；E-05 的测试基建为后续功能提供回归网</td></tr>
+        <tr><td>④</td><td>P1 业务功能（B-16~B-19、P-08/P-11/P-12、G-06）</td><td>通知、地址、售后都依赖新表与分单位金额</td></tr>
+        <tr><td>⑤</td><td>P2 / P3</td><td>SKU 是用品侧多数 P2 项的前置；看板依赖券/退款后的净额口径</td></tr>
+      </tbody>
+    </table>
+
+    <!--MORE2-->
+  </main>
+</div>
+
+<footer>
+  cc-shop-plan 下一阶段需求分析 · v1.0 · 2026-12-16 · 基线 main @ 05fb0a6 · 配套任务清单见 <code>docs/next-stage-task-breakdown.html</code>
+</footer>
+
+</body>
+</html>
