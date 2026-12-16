@@ -231,8 +231,20 @@ router.post('/bookings', async (req, res) => {
   const bookingId = await db.withTransaction(async (tx) => {
     await B.expirePendingBookings(tx);
 
+    // S2S3-D4：先对门店行加共享锁，与门店停用的 FOR UPDATE 串行。
+    // 停用已提交时这里会读到最新 status（锁读不做快照），从而 400；
+    // 预约先持锁时停用会等待，随后守卫看到本单并 409。
+    const roomTypeRef = await tx.get('SELECT store_id FROM boarding_room_types WHERE id = ?', [
+      roomTypeId,
+    ]);
+    if (!roomTypeRef) throw new HttpError(404, '房型不存在');
+    const store = await tx.get('SELECT id, status FROM stores WHERE id = ? FOR SHARE', [
+      roomTypeRef.store_id,
+    ]);
+    if (!store) throw new HttpError(404, '房型不存在');
+
     const roomType = await loadRoomType(roomTypeId, tx);
-    if (roomType.status !== 'active' || roomType.store_status !== 'active') {
+    if (roomType.status !== 'active' || store.status !== 'active') {
       throw new HttpError(400, '该房型当前不可预约');
     }
     const pet = await loadOwnPet(petId, req.user.id, tx);

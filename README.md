@@ -88,7 +88,7 @@ npm run dev
 | `npm run db:seed` | 迁移后写入幂等种子数据 |
 | `npm run db:reset -- --yes` | 删库重建 + 迁移 + 种子（破坏性操作，必须显式确认） |
 | `npm run db:migrate:sqlite` | 旧 SQLite 数据迁移 / `--verify` 只读对账（见下节） |
-| `npm test` | API、迁移对账与部署守卫用例（10 个文件、48 个用例），每个测试文件独立 schema |
+| `npm test` | API、迁移对账与部署守卫用例（10 个文件、50 个用例），每个测试文件独立 schema |
 
 #### 测试前置（M-07）
 

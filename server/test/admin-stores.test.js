@@ -1,8 +1,10 @@
 // 不变量：门店删除守卫（房型/店员）、门店图片 URL 协议白名单
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const mysql = require('mysql2/promise');
 const { db } = require('./helpers/env');
 const api = require('./helpers/api');
+const { baseConfig, databaseName } = require('../src/db-config');
 
 const { request, app, auth, today, addDays } = api;
 
@@ -220,4 +222,107 @@ test('门店存在未来预约时不可停用，返回 conflict_dates（S2S3-D3�
     .send({ status: 'inactive' });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.data.status, 'inactive');
+});
+
+test('停用与新预约并发：串行为「停用成功+预约400」或「预约成功+停用409」（S2S3-D4）', async () => {
+  const admin = await api.login('admin', 'admin123');
+
+  const created = await request(app)
+    .post('/api/admin/stores')
+    .set(auth(admin))
+    .send({ name: storeName(), address: '上海市测试路 11 号' });
+  assert.equal(created.status, 200);
+  const storeId = created.body.data.id;
+
+  const room = await api.createRoomType(admin, { storeId, cageCount: 1, openDays: 10 });
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+
+  // 同时发起「新建预约」与「停用门店」，由 stores 行锁串行化
+  const [booking, deactivate] = await Promise.all([
+    api.createBooking(user.token, {
+      roomTypeId: room.id,
+      petId: pet.id,
+      checkIn: today(),
+      checkOut: addDays(today(), 1),
+    }),
+    request(app)
+      .put(`/api/admin/stores/${storeId}`)
+      .set(auth(admin))
+      .send({ status: 'inactive' }),
+  ]);
+
+  const store = await db.get('SELECT status FROM stores WHERE id = ?', [storeId]);
+  const active = await db.get(
+    `SELECT COUNT(*) AS n FROM boarding_bookings
+     WHERE store_id = ? AND status IN ('pending_payment', 'confirmed', 'checked_in')
+       AND check_out_date > ?`,
+    [storeId, today()]
+  );
+
+  if (booking.status === 200) {
+    // 预约先成功：停用必须被守卫拦下，门店仍营业
+    assert.equal(deactivate.status, 409, `预约成功时停用应为 409，实际 ${deactivate.status}`);
+    assert.equal(store.status, 'active');
+    assert.equal(active.n, 1);
+  } else {
+    // 停用先成功：预约必须读到 inactive 并 400
+    assert.equal(booking.status, 400, `并发下预约只能是 200 或 400，实际 ${booking.status}`);
+    assert.match(booking.body.message, /不可预约/);
+    assert.equal(deactivate.status, 200, `预约失败时停用应为 200，实际 ${deactivate.status}`);
+    assert.equal(store.status, 'inactive');
+    assert.equal(active.n, 0);
+  }
+
+  // 不变量：绝不出现「门店已停用 + 仍存在未来有效预约」
+  assert.ok(
+    !(store.status === 'inactive' && active.n > 0),
+    '不得出现「门店 inactive + 新预约成功」'
+  );
+});
+
+test('停用先提交时，在途新预约被行锁挡住并读到 inactive（S2S3-D4）', async () => {
+  const admin = await api.login('admin', 'admin123');
+
+  const created = await request(app)
+    .post('/api/admin/stores')
+    .set(auth(admin))
+    .send({ name: storeName(), address: '上海市测试路 12 号' });
+  const storeId = created.body.data.id;
+  const room = await api.createRoomType(admin, { storeId, cageCount: 1, openDays: 10 });
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+
+  // 用独立连接模拟「停用事务」：先锁 stores 行，再更新并提交，期间新预约在 FOR SHARE 上等待
+  const lockConn = await mysql.createConnection({ ...baseConfig, database: databaseName });
+  try {
+    await lockConn.beginTransaction();
+    await lockConn.query('SELECT id FROM stores WHERE id = ? FOR UPDATE', [storeId]);
+
+    const bookingPromise = api
+      .createBooking(user.token, {
+        roomTypeId: room.id,
+        petId: pet.id,
+        checkIn: today(),
+        checkOut: addDays(today(), 1),
+      })
+      .then((result) => result);
+
+    // 给预约请求留出进入锁等待的时间
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    await lockConn.query("UPDATE stores SET status = 'inactive' WHERE id = ?", [storeId]);
+    await lockConn.commit();
+
+    const booking = await bookingPromise;
+    assert.equal(booking.status, 400, '停用先提交时新预约必须 400');
+    assert.match(booking.body.message, /不可预约/);
+  } finally {
+    await lockConn.end();
+  }
+
+  const bookingCount = await db.get('SELECT COUNT(*) AS n FROM boarding_bookings WHERE store_id = ?', [
+    storeId,
+  ]);
+  assert.equal(bookingCount.n, 0, '失败预约不得落库');
 });
