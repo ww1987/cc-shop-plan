@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { cancelAfterSale, getAfterSale } from '../api/afterSales';
 import { afterSaleStatusMap, formatCents } from '../utils/afterSale';
+import { formatDateTime } from '../utils/datetime';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -74,7 +75,7 @@ onMounted(fetchRecord);
         <div>
           <p class="eyebrow">售后单号</p>
           <h1 class="as-no">{{ record.after_sale_no }}</h1>
-          <p class="as-time">申请时间：{{ record.applied_at }}</p>
+          <p class="as-time">申请时间：{{ formatDateTime(record.applied_at) }}</p>
         </div>
         <StatusTag :status="record.status" :map="afterSaleStatusMap" />
       </header>
@@ -137,19 +138,19 @@ onMounted(fetchRecord);
           </div>
           <div class="info-item">
             <dt>审批人</dt>
-            <dd>{{ record.reviewed_by || '—' }}</dd>
+            <dd>{{ record.approver_name || '—' }}</dd>
           </div>
           <div v-if="record.reviewed_at" class="info-item">
             <dt>审批时间</dt>
-            <dd>{{ record.reviewed_at }}</dd>
+            <dd>{{ formatDateTime(record.reviewed_at) }}</dd>
           </div>
           <div v-if="record.refunded_at" class="info-item">
             <dt>退款时间</dt>
-            <dd>{{ record.refunded_at }}</dd>
+            <dd>{{ formatDateTime(record.refunded_at) }}</dd>
           </div>
           <div v-if="record.cancelled_at" class="info-item">
             <dt>撤销时间</dt>
-            <dd>{{ record.cancelled_at }}</dd>
+            <dd>{{ formatDateTime(record.cancelled_at) }}</dd>
           </div>
         </dl>
 

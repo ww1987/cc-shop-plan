@@ -1,5 +1,6 @@
 // 售后（P0 切片 4）展示映射与资格判断，与寄养、用品订单状态分开维护
 import { addDays, toISODate } from './boarding';
+import { formatLocalDate } from './datetime';
 
 export const afterSaleStatusMap = {
   applied: { label: '待处理', tone: 'warn' },
@@ -41,7 +42,10 @@ export function itemAmountCents(item) {
 
 export function afterSaleDeadline(order) {
   if (!order?.completed_at) return null;
-  return addDays(String(order.completed_at).slice(0, 10), 7);
+  // completed_at 为 UTC，先转本地自然日再 +7 天（与后端 Asia/Shanghai 口径一致）
+  const localDate = formatLocalDate(order.completed_at);
+  if (!localDate) return null;
+  return addDays(localDate, 7);
 }
 
 // 申请资格的前端预判：后端仍会做最终校验（400/409）

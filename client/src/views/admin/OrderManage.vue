@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import api from '../../api';
 import { formatPrice, statusLabel } from '../../utils';
+import { formatDateTime } from '../../utils/datetime';
 import StatusTag from '../../components/StatusTag.vue';
 
 const orders = ref([]);
@@ -104,7 +105,7 @@ onMounted(fetchOrders);
       </el-table-column>
       <el-table-column prop="created_at" label="下单时间" width="155">
         <template #default="{ row }">
-          <span class="cell-time">{{ row.created_at }}</span>
+          <span class="cell-time">{{ formatDateTime(row.created_at) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="操作" width="168" align="right">

@@ -9,6 +9,7 @@ import {
   shortDate,
   weekdayLabel,
 } from '../../utils/boarding';
+import { formatDateTime } from '../../utils/datetime';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -125,7 +126,7 @@ onMounted(fetchBookings);
         <header class="card-head">
           <div class="head-left">
             <span class="booking-no">{{ item.booking_no }}</span>
-            <span class="created">{{ item.created_at }}</span>
+            <span class="created">{{ formatDateTime(item.created_at) }}</span>
           </div>
           <StatusTag :status="item.status" :map="boardingStatusMap" />
         </header>

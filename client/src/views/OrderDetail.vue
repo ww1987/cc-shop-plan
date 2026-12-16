@@ -13,6 +13,7 @@ import {
   formatCents,
   itemAmountCents,
 } from '../utils/afterSale';
+import { formatDateTime } from '../utils/datetime';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -132,7 +133,7 @@ onMounted(fetchOrder);
         <div>
           <p class="eyebrow">订单号</p>
           <h1 class="order-no">{{ order.order_no }}</h1>
-          <p class="order-time">下单时间：{{ order.created_at }}</p>
+          <p class="order-time">下单时间：{{ formatDateTime(order.created_at) }}</p>
         </div>
         <StatusTag :status="order.status" />
       </header>
@@ -172,7 +173,9 @@ onMounted(fetchOrder);
                 <span class="as-type">{{ item.after_sale.type_label }}</span>
                 <span v-if="item.after_sale.refund_cents" class="as-refund">
                   退款 {{ formatCents(item.after_sale.refund_cents) }}
-                  <template v-if="item.after_sale.refunded_at"> · {{ item.after_sale.refunded_at }}</template>
+                  <template v-if="item.after_sale.refunded_at">
+                    · {{ formatDateTime(item.after_sale.refunded_at) }}
+                  </template>
                 </span>
                 <router-link :to="`/after-sales/${item.after_sale.id}`" class="as-link">
                   查看售后

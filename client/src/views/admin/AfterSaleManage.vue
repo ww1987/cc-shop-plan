@@ -8,6 +8,7 @@ import {
   rejectAfterSale,
 } from '../../api/afterSales';
 import { AFTER_SALE_FILTERS, afterSaleStatusMap, formatCents } from '../../utils/afterSale';
+import { formatDateTime, formatMonthDayTime } from '../../utils/datetime';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -208,7 +209,7 @@ onMounted(fetchRecords);
               >
                 {{ row.after_sale_no }}
               </button>
-              <span class="cell-meta">{{ row.username }} · {{ row.applied_at.slice(5, 16) }}</span>
+              <span class="cell-meta">{{ row.username }} · {{ formatMonthDayTime(row.applied_at) }}</span>
             </div>
           </template>
         </el-table-column>
@@ -338,15 +339,18 @@ onMounted(fetchRecords);
           </div>
           <div>
             <dt>申请时间</dt>
-            <dd>{{ detailRecord.applied_at }}</dd>
+            <dd>{{ formatDateTime(detailRecord.applied_at) }}</dd>
           </div>
           <div v-if="detailRecord.reviewed_at">
             <dt>审批</dt>
-            <dd>{{ detailRecord.reviewed_by }} · {{ detailRecord.reviewed_at }}</dd>
+            <dd>
+              {{ detailRecord.approver_name || '—' }} ·
+              {{ formatDateTime(detailRecord.reviewed_at) }}
+            </dd>
           </div>
           <div v-if="detailRecord.refunded_at">
             <dt>退款时间</dt>
-            <dd>{{ detailRecord.refunded_at }}</dd>
+            <dd>{{ formatDateTime(detailRecord.refunded_at) }}</dd>
           </div>
         </dl>
         <p class="detail-label">申请原因</p>

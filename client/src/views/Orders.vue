@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../api';
 import { formatPrice } from '../utils';
+import { formatDateTime } from '../utils/datetime';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -80,7 +81,7 @@ onMounted(fetchOrders);
         <header class="order-head">
           <div class="order-id">
             <span class="order-no">{{ order.order_no }}</span>
-            <span class="order-time">{{ order.created_at }}</span>
+            <span class="order-time">{{ formatDateTime(order.created_at) }}</span>
           </div>
           <StatusTag :status="order.status" />
         </header>

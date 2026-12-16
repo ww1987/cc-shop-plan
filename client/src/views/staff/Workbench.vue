@@ -11,6 +11,7 @@ import {
   weekdayLabel,
   WORKBENCH_TABS,
 } from '../../utils/boarding';
+import { parseUtc } from '../../utils/datetime';
 import { useAuthStore } from '../../stores/auth';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
@@ -59,7 +60,8 @@ async function fetchBookings() {
 
 function isPayOverdue(item) {
   if (item.status !== 'pending_payment' || !item.pay_deadline_at) return false;
-  return String(item.pay_deadline_at).replace(' ', 'T') < new Date().toISOString().slice(0, 19);
+  const deadline = parseUtc(item.pay_deadline_at);
+  return Boolean(deadline) && deadline.getTime() <= Date.now();
 }
 
 function balanceDue(item) {
