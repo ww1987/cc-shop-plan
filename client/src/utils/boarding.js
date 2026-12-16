@@ -22,7 +22,12 @@ export const BOARDING_FILTERS = [
   { value: '', label: '全部' },
   { value: 'pending_payment', label: '待支付' },
   { value: 'confirmed', label: '已确认' },
+  { value: 'checked_in', label: '已入住' },
+  { value: 'checked_out', label: '已离店' },
+  { value: 'completed', label: '已完成' },
   { value: 'cancelled', label: '已取消' },
+  { value: 'rejected', label: '已拒单' },
+  { value: 'no_show', label: '未到店' },
 ];
 
 export const DEPOSIT_RATE = 0.3;
@@ -135,7 +140,15 @@ export const ADMIN_BOARDING_FILTERS = [
 ];
 
 export function todayISO() {
-  return toISODate(new Date());
+  // 统一按门店所在时区（Asia/Shanghai）计算“今天”，避免浏览器时区不同造成偏差
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const pick = (type) => parts.find((part) => part.type === type)?.value || '';
+  return `${pick('year')}-${pick('month')}-${pick('day')}`;
 }
 
 // 超期单价：下单快照最后一晚价格，缺失时回退房型日价

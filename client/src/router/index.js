@@ -88,6 +88,11 @@ const routes = [
       { path: 'categories', name: 'admin-categories', component: () => import('../views/admin/CategoryManage.vue') },
       { path: 'orders', name: 'admin-orders', component: () => import('../views/admin/OrderManage.vue') },
       {
+        path: 'stores',
+        name: 'admin-stores',
+        component: () => import('../views/admin/StoreManage.vue'),
+      },
+      {
         path: 'after-sales',
         name: 'admin-after-sales',
         component: () => import('../views/admin/AfterSaleManage.vue'),

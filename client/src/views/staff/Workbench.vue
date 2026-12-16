@@ -22,6 +22,12 @@ const auth = useAuthStore();
 
 const today = todayISO();
 const store = ref(null);
+// 登录信息可能不含 storeId：退化为从预约数据里取门店名
+const storeLabel = computed(() => {
+  if (store.value?.name) return store.value.name;
+  const list = Object.values(groups.value).flat();
+  return list.find((item) => item.store_name)?.store_name || '本门店';
+});
 const groups = ref({ confirmed: [], checked_in: [], checked_out: [], pending_payment: [] });
 const loading = ref(false);
 const loadError = ref(false);
@@ -148,7 +154,7 @@ onMounted(() => {
         <p class="eyebrow">Store Workbench</p>
         <h1 class="page-title">门店工作台</h1>
         <p class="page-sub">
-          {{ store?.name || '本门店' }} · {{ today }} {{ weekdayLabel(today) }}
+          {{ storeLabel }} · {{ today }} {{ weekdayLabel(today) }}
           <template v-if="auth.isAdmin"> · 管理员视角可查看全部门店</template>
         </p>
       </div>

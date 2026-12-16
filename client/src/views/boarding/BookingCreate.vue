@@ -9,7 +9,7 @@ import {
   nightsBetween,
   shortDate,
   speciesLabelOf,
-  toISODate,
+  todayISO,
   weekdayLabel,
 } from '../../utils/boarding';
 import { petSpeciesLabel } from '../../utils/pet';
@@ -136,8 +136,8 @@ async function fetchRoom() {
   try {
     room.value = await getRoomType(route.params.roomTypeId);
     const data = await getRoomCalendar(route.params.roomTypeId, {
-      from: toISODate(new Date()),
-      to: addDays(toISODate(new Date()), 29),
+      from: todayISO(),
+      to: addDays(todayISO(), 59),
     });
     days.value = data.days || [];
   } catch (e) {

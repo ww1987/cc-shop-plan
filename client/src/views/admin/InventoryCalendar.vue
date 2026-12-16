@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { getAdminInventory, updateAdminInventory } from '../../api/adminBoarding';
+import { getAdminInventory, listAdminRoomTypes, updateAdminInventory } from '../../api/adminBoarding';
 import { addDays, formatMoney, todayISO, weekdayLabel } from '../../utils/boarding';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -27,7 +27,22 @@ const bulk = reactive({
 });
 
 const cageCount = computed(() => room.value?.cage_count ?? 0);
+const cageCountReady = computed(() => Number.isFinite(Number(room.value?.cage_count)));
 const openedCount = computed(() => days.value.filter((day) => day.opened).length);
+
+// 价格日历接口可能不返回 cage_count，回退到房型管理接口取可用笼位数
+async function resolveCageCount(roomInfo) {
+  if (roomInfo?.cage_count !== undefined && roomInfo?.cage_count !== null) return roomInfo.cage_count;
+  try {
+    const data = await listAdminRoomTypes();
+    const list = Array.isArray(data) ? data : data.list || [];
+    const matched = list.find((item) => item.id === Number(route.params.id));
+    if (matched?.cage_count !== undefined) return matched.cage_count;
+  } catch (e) {
+    // 取不到时保持未知，提交前会提示
+  }
+  return null;
+}
 
 async function fetchInventory() {
   loading.value = true;
@@ -38,10 +53,11 @@ async function fetchInventory() {
       from: from.value,
       to: to.value,
     });
-    room.value = data.room_type;
+    const cageCountValue = await resolveCageCount(data.room_type || {});
+    room.value = { ...(data.room_type || {}), cage_count: cageCountValue };
     days.value = data.days || [];
-    if (bulk.totalCount > data.room_type.cage_count) {
-      bulk.totalCount = data.room_type.cage_count;
+    if (cageCountValue !== null && bulk.totalCount > cageCountValue) {
+      bulk.totalCount = cageCountValue;
     }
     bulk.startDate = data.from;
     bulk.endDate = addDays(data.from, Math.min(6, data.days.length - 1));
@@ -64,6 +80,10 @@ async function submit() {
   }
   if (bulk.totalCount === null || bulk.totalCount === undefined) {
     ElMessage.warning('请填写可售总数');
+    return;
+  }
+  if (!cageCountReady.value || cageCount.value <= 0) {
+    ElMessage.warning('未获取到该房型的可用笼位数，请先在笼位管理中确认笼位状态');
     return;
   }
   if (bulk.totalCount > cageCount.value) {

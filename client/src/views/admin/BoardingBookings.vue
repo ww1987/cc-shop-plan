@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { expirePendingBoardings, listAdminBoardings } from '../../api/adminBoarding';
-import { listStores } from '../../api/boarding';
+import { listStoresForAdmin } from '../../api/adminStores';
 import {
   ADMIN_BOARDING_FILTERS,
   boardingStatusMap,
@@ -53,7 +53,7 @@ async function fetchBookings() {
 
 async function fetchStores() {
   try {
-    stores.value = await listStores();
+    stores.value = await listStoresForAdmin();
   } catch (e) {
     stores.value = [];
   }

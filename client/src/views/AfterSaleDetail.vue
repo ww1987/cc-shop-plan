@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { cancelAfterSale, getAfterSale } from '../api/afterSales';
 import { afterSaleStatusMap, formatCents } from '../utils/afterSale';
 import { formatDateTime } from '../utils/datetime';
+import { safeExternalUrl } from '../utils/url';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -18,6 +19,8 @@ const loadError = ref(false);
 const cancelling = ref(false);
 
 const closed = computed(() => ['rejected', 'cancelled'].includes(record.value?.status));
+// 凭证只允许 http/https，避免 javascript: 等伪协议被渲染成可点击链接
+const evidenceUrl = computed(() => safeExternalUrl(record.value?.evidence_url));
 const stepActive = computed(() => {
   const map = { applied: 0, approved: 1, refunded: 3 };
   return map[record.value?.status] ?? 0;
@@ -161,9 +164,18 @@ onMounted(fetchRecord);
 
         <div v-if="record.evidence_url" class="evidence">
           <span class="reason-label">凭证</span>
-          <a :href="record.evidence_url" target="_blank" rel="noopener noreferrer">
+          <a
+            v-if="evidenceUrl"
+            :href="evidenceUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            referrerpolicy="no-referrer"
+          >
             {{ record.evidence_url }}
           </a>
+          <span v-else class="evidence-unsafe">
+            链接不可访问（仅支持 http/https）：{{ record.evidence_url }}
+          </span>
         </div>
       </section>
 
@@ -392,6 +404,11 @@ onMounted(fetchRecord);
 .evidence a {
   color: var(--brand-700);
   border-bottom: 1px solid var(--brand-100);
+  overflow-wrap: anywhere;
+}
+
+.evidence-unsafe {
+  color: var(--danger);
   overflow-wrap: anywhere;
 }
 

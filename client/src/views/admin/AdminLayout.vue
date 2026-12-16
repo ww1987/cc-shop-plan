@@ -1,11 +1,45 @@
 <script setup>
-import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 
 const route = useRoute();
-const roomActive = computed(() =>
-  ['admin-boarding-room-types', 'admin-boarding-cages', 'admin-boarding-inventory'].includes(route.name)
-);
+
+// 分组配置：商品 / 服务 / 售后 / 设置，菜单与编号由配置生成
+const navGroups = [
+  {
+    title: '商品',
+    links: [
+      { no: '01', label: '商品管理', to: '/admin/products', names: ['admin-products'] },
+      { no: '02', label: '分类管理', to: '/admin/categories', names: ['admin-categories'] },
+    ],
+  },
+  {
+    title: '服务',
+    links: [
+      {
+        no: '03',
+        label: '寄养房型',
+        to: '/admin/boarding/room-types',
+        names: ['admin-boarding-room-types', 'admin-boarding-cages', 'admin-boarding-inventory'],
+      },
+      { no: '04', label: '寄养预约', to: '/admin/boarding/bookings', names: ['admin-boarding-bookings'] },
+    ],
+  },
+  {
+    title: '售后',
+    links: [
+      { no: '05', label: '订单管理', to: '/admin/orders', names: ['admin-orders'] },
+      { no: '06', label: '售后管理', to: '/admin/after-sales', names: ['admin-after-sales'] },
+    ],
+  },
+  {
+    title: '设置',
+    links: [{ no: '07', label: '门店管理', to: '/admin/stores', names: ['admin-stores'] }],
+  },
+];
+
+function isActive(link) {
+  return link.names.includes(route.name);
+}
 </script>
 
 <template>
@@ -20,54 +54,19 @@ const roomActive = computed(() =>
       </div>
 
       <nav class="side-nav" aria-label="后台导航">
-        <router-link
-          to="/admin/products"
-          class="side-link"
-          :class="{ active: route.name === 'admin-products' }"
-        >
-          <span class="side-no">01</span>
-          商品管理
-        </router-link>
-        <router-link
-          to="/admin/categories"
-          class="side-link"
-          :class="{ active: route.name === 'admin-categories' }"
-        >
-          <span class="side-no">02</span>
-          分类管理
-        </router-link>
-        <router-link
-          to="/admin/orders"
-          class="side-link"
-          :class="{ active: route.name === 'admin-orders' }"
-        >
-          <span class="side-no">03</span>
-          订单管理
-        </router-link>
-        <router-link
-          to="/admin/boarding/room-types"
-          class="side-link"
-          :class="{ active: roomActive }"
-        >
-          <span class="side-no">04</span>
-          寄养房型
-        </router-link>
-        <router-link
-          to="/admin/boarding/bookings"
-          class="side-link"
-          :class="{ active: route.name === 'admin-boarding-bookings' }"
-        >
-          <span class="side-no">05</span>
-          寄养预约
-        </router-link>
-        <router-link
-          to="/admin/after-sales"
-          class="side-link"
-          :class="{ active: route.name === 'admin-after-sales' }"
-        >
-          <span class="side-no">06</span>
-          售后管理
-        </router-link>
+        <div v-for="group in navGroups" :key="group.title" class="side-group">
+          <p class="side-group-title">{{ group.title }}</p>
+          <router-link
+            v-for="link in group.links"
+            :key="link.to"
+            :to="link.to"
+            class="side-link"
+            :class="{ active: isActive(link) }"
+          >
+            <span class="side-no">{{ link.no }}</span>
+            {{ link.label }}
+          </router-link>
+        </div>
       </nav>
 
       <div class="side-foot">
@@ -139,8 +138,22 @@ const roomActive = computed(() =>
 .side-nav {
   display: flex;
   flex-direction: column;
-  padding: 18px 0;
+  padding: 12px 0;
+  gap: 10px;
+}
+
+.side-group {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
+}
+
+.side-group-title {
+  padding: 8px 22px 4px;
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--on-ink-faint);
 }
 
 .side-link {
@@ -245,9 +258,28 @@ const roomActive = computed(() =>
 
   .side-nav {
     flex-direction: row;
+    align-items: center;
     padding: 10px 14px;
     gap: 6px;
     overflow-x: auto;
+  }
+
+  .side-group {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .side-group + .side-group::before {
+    content: '';
+    width: 1px;
+    height: 18px;
+    margin: 0 4px;
+    background: var(--on-ink-line);
+  }
+
+  .side-group-title {
+    display: none;
   }
 
   .side-link {

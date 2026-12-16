@@ -1,5 +1,5 @@
 // 售后（P0 切片 4）展示映射与资格判断，与寄养、用品订单状态分开维护
-import { addDays, toISODate } from './boarding';
+import { addDays, todayISO } from './boarding';
 import { formatLocalDate } from './datetime';
 
 export const afterSaleStatusMap = {
@@ -63,7 +63,7 @@ export function canApplyAfterSale(order, item) {
   }
   if (order.status === 'completed') {
     const deadline = afterSaleDeadline(order);
-    if (deadline && toISODate(new Date()) > deadline) {
+    if (deadline && todayISO() > deadline) {
       return { ok: false, reason: `已超过 ${deadline} 的售后时限` };
     }
   }
