@@ -1,20 +1,29 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../api';
 import { formatPrice, statusLabel, statusType } from '../utils';
 
 const router = useRouter();
 const orders = ref([]);
+const total = ref(0);
 const loading = ref(false);
+const query = reactive({ page: 1, pageSize: 10 });
 
 async function fetchOrders() {
   loading.value = true;
   try {
-    orders.value = await api.get('/orders');
+    const data = await api.get('/orders', { params: query });
+    orders.value = data.list;
+    total.value = data.total;
   } finally {
     loading.value = false;
   }
+}
+
+function changePage(page) {
+  query.page = page;
+  fetchOrders();
 }
 
 onMounted(fetchOrders);
@@ -47,6 +56,16 @@ onMounted(fetchOrders);
         </div>
       </div>
     </el-card>
+
+    <el-pagination
+      v-if="total > query.pageSize"
+      class="pagination"
+      layout="prev, pager, next"
+      :current-page="query.page"
+      :page-size="query.pageSize"
+      :total="total"
+      @current-change="changePage"
+    />
   </div>
 </template>
 
@@ -93,5 +112,9 @@ onMounted(fetchOrders);
 }
 .order-total {
   margin-bottom: 8px;
+}
+.pagination {
+  justify-content: center;
+  margin-top: 8px;
 }
 </style>

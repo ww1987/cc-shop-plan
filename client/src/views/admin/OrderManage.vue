@@ -1,11 +1,22 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import api from '../../api';
 import { formatPrice, statusLabel, statusType } from '../../utils';
 
 const orders = ref([]);
+const total = ref(0);
 const loading = ref(false);
+const query = reactive({ page: 1, pageSize: 20, status: '' });
+
+const statusOptions = [
+  { value: '', label: '全部状态' },
+  { value: 'pending', label: '待支付' },
+  { value: 'paid', label: '已支付' },
+  { value: 'shipped', label: '已发货' },
+  { value: 'completed', label: '已完成' },
+  { value: 'cancelled', label: '已取消' },
+];
 
 const nextStatusMap = {
   pending: ['paid', 'cancelled'],
@@ -18,10 +29,22 @@ const nextStatusMap = {
 async function fetchOrders() {
   loading.value = true;
   try {
-    orders.value = await api.get('/admin/orders');
+    const data = await api.get('/admin/orders', { params: query });
+    orders.value = data.list;
+    total.value = data.total;
   } finally {
     loading.value = false;
   }
+}
+
+function changePage(page) {
+  query.page = page;
+  fetchOrders();
+}
+
+function changeFilter() {
+  query.page = 1;
+  fetchOrders();
 }
 
 async function changeStatus(order, status) {
@@ -37,7 +60,12 @@ onMounted(fetchOrders);
   <div>
     <div class="toolbar">
       <h2>订单管理</h2>
-      <el-button @click="fetchOrders">刷新</el-button>
+      <div class="toolbar-actions">
+        <el-select v-model="query.status" style="width: 140px" @change="changeFilter">
+          <el-option v-for="item in statusOptions" :key="item.value" :label="item.label" :value="item.value" />
+        </el-select>
+        <el-button @click="fetchOrders">刷新</el-button>
+      </div>
     </div>
 
     <el-table v-loading="loading" :data="orders" row-key="id">
@@ -78,6 +106,16 @@ onMounted(fetchOrders);
         </template>
       </el-table-column>
     </el-table>
+
+    <el-pagination
+      v-if="total > query.pageSize"
+      class="pagination"
+      layout="total, prev, pager, next"
+      :current-page="query.page"
+      :page-size="query.pageSize"
+      :total="total"
+      @current-change="changePage"
+    />
   </div>
 </template>
 
@@ -87,6 +125,14 @@ onMounted(fetchOrders);
   justify-content: space-between;
   align-items: center;
   margin-bottom: 16px;
+}
+.toolbar-actions {
+  display: flex;
+  gap: 8px;
+}
+.pagination {
+  justify-content: flex-end;
+  margin-top: 16px;
 }
 .toolbar h2 {
   margin: 0;

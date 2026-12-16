@@ -1,6 +1,17 @@
 const jwt = require('jsonwebtoken');
+const db = require('../db');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
+const DEFAULT_SECRET = 'dev-secret';
+const JWT_SECRET = process.env.JWT_SECRET || DEFAULT_SECRET;
+const isProduction = process.env.NODE_ENV === 'production';
+
+// 默认密钥等同于无鉴权：生产环境必须显式配置，否则拒绝启动
+if (isProduction && (!process.env.JWT_SECRET || JWT_SECRET === DEFAULT_SECRET)) {
+  throw new Error('生产环境必须通过环境变量 JWT_SECRET 配置独立的 JWT 密钥');
+}
+if (!isProduction && JWT_SECRET === DEFAULT_SECRET) {
+  console.warn('[auth] 正在使用默认 JWT_SECRET，仅限本地开发，请勿用于生产环境');
+}
 
 function sign(payload) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
@@ -10,13 +21,20 @@ function authRequired(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return res.status(401).json({ code: 401, message: '请先登录' });
+
+  let payload;
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
-    req.user = { id: payload.id, username: payload.username, role: payload.role };
-    next();
+    payload = jwt.verify(token, JWT_SECRET);
   } catch (e) {
-    res.status(401).json({ code: 401, message: '登录已过期，请重新登录' });
+    return res.status(401).json({ code: 401, message: '登录已过期，请重新登录' });
   }
+
+  // 角色与账号状态以数据库为准，避免降权或删号后旧 token 仍生效
+  const user = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(payload.id);
+  if (!user) return res.status(401).json({ code: 401, message: '登录状态已失效，请重新登录' });
+
+  req.user = user;
+  next();
 }
 
 function adminRequired(req, res, next) {
