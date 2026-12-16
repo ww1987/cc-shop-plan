@@ -83,3 +83,35 @@
 | 寄养主链路 | 预约 #6 入住 → 离店 `balance_cents=17920` → 结清 → `completed` |
 
 S2S3-D1、D3 已修复并复验通过；D2 属契约口径说明，不列为缺陷。未实测清单同第 6 节（Docker/nginx 环境限制未变）。
+
+## 8. 最终回归（18521c3 / d9b9640）
+
+- 合并：后端 `p1/s2s3-backend@18521c3` → merge **`6e5c187`**；前端 `p1/s2-frontend@d9b9640` → merge **`5da7794`**
+
+| 项目 | 结果 |
+| --- | --- |
+| 后端 `npm test` | **48/48 通过** |
+| 前端 `npm test` | **18/18 通过** |
+| 前端 `npm run build` | 成功（7.35s） |
+| SEC-01 空密钥 / `dev-secret` / `dev-only-change-me-please-replace` | 生产启动均 **exit 1**，文案「生产环境必须配置 JWT_SECRET…」 |
+| SEC-01 合法随机密钥 | `openssl rand -hex 32` 启动正常，`/api/health` 200 |
+| `MIGRATE_RETRIES=abc/0/-1/1.5` | 均启动即 **exit 1**「必须是正整数」 |
+| `conflict_total` | 笼位停用/删除、门店停用均 `conflict_total=15`，`conflict_dates` 10 项，文案含「等 15 天」；前端 `conflictTotalOf` 优先取该字段、缺失回退数组长度（Vitest 覆盖） |
+| 非 root 库账号 | `cc_app` 仅授权 `cc_shop_app`：`db:migrate` 应用 001/002，`db:seed` 成功（24 商品、2 门店） |
+| compose/nginx 静态 | 3 服务；仅 web `8080:8080`；`nginxinc/nginx-unprivileged` 监听 8080；api `USER node`；`MYSQL_USER=${DB_USER}` 非 root；`bash -n` 3 脚本通过 |
+| 购物主链路 | 订单 3980 分 → 审批 19.9 元 → `refund_cents=1990` |
+| 寄养主链路 | 支付 → 入住 → 离店 → 结清 → `completed` |
+| **门店停用 vs 新增预约并发** | **FAIL**：3/3 出现「停用 200 + 新预约 200 + 最终门店 inactive」；顺序执行时新预约 400 |
+
+### 新增缺陷
+
+| 编号 | 级别 | 问题 | 复现 |
+| --- | --- | --- | --- |
+| S2S3-D4 | P2 | 门店停用与新预约未串行：停用事务锁 `stores` 行并检查未来预约，但下单事务读取 `room_type JOIN stores` 未加锁，两者并发可产生「已停用门店下的新预约」 | 新建门店+房型后并发 `PUT /admin/stores/:id {status:'inactive'}` 与 `POST /boarding/bookings`，3 次均复现；先停用再下单则 400「该房型当前不可预约」 |
+
+### 未实测（环境限制，未变）
+
+- `docker compose config/up`、镜像构建、容器健康转 healthy（本机无 Docker）。
+- `nginx -t` 与 Nginx 下深链刷新（本机无 nginx）。
+- 容器内迁移等待 MySQL 的真实重试时序（仅本机模拟）。
+- `backup.sh` / `restore.sh` 实际执行（缺 mysqldump 与容器库）。
