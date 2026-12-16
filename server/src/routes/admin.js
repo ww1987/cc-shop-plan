@@ -26,22 +26,24 @@ function normalizeText(value, { field, max, required = false }) {
   return text;
 }
 
-// 请求体金额仍以「元」提交，最多两位小数；返回整数分
-function normalizePriceCents(value, { required = false } = {}) {
+// 请求体金额仍以「元」提交，最多两位小数；返回整数分。
+// field 用于区分「价格」（商品/房型/房态）与「金额」（退款等），保证文案准确（S1-D4）
+function normalizePriceCents(value, { required = false, field = '价格' } = {}) {
+  const message = `${field}最多两位小数且不能为负`;
   if (value === undefined || value === null || value === '') {
     if (!required) return undefined;
     // 空值、负数、超过两位小数统一文案（契约 v2 §5）
-    throw new HttpError(400, '价格最多两位小数且不能为负');
+    throw new HttpError(400, message);
   }
   const price = Number(value);
   if (!Number.isFinite(price) || price < 0) {
-    throw new HttpError(400, '价格最多两位小数且不能为负');
+    throw new HttpError(400, message);
   }
   const cents = Math.round(price * 100);
   if (Math.abs(price * 100 - cents) > 1e-6) {
-    throw new HttpError(400, '价格最多两位小数且不能为负');
+    throw new HttpError(400, message);
   }
-  if (price > 9999999) throw new HttpError(400, '价格不能超过 9999999 元');
+  if (price > 9999999) throw new HttpError(400, `${field}不能超过 9999999 元`);
   return cents;
 }
 
@@ -1059,7 +1061,7 @@ router.get('/after-sales', async (req, res) => {
 
 router.post('/after-sales/:id/approve', async (req, res) => {
   const body = req.body || {};
-  const refundCents = normalizePriceCents(body.refundAmount, { required: true });
+  const refundCents = normalizePriceCents(body.refundAmount, { required: true, field: '金额' });
 
   const afterSaleId = await db.withTransaction(async (tx) => {
     const afterSale = await getAfterSaleOr404(req.params.id, tx);
