@@ -55,6 +55,7 @@ function logout() {
 
         <nav class="nav" aria-label="主导航">
           <router-link to="/" class="nav-link">首页</router-link>
+          <router-link to="/boarding" class="nav-link">寄养</router-link>
           <router-link to="/pets" class="nav-link">我的宠物</router-link>
           <router-link to="/cart" class="nav-link">
             购物车
@@ -76,6 +77,7 @@ function logout() {
                 <el-dropdown-menu>
                   <el-dropdown-item @click="router.push('/pets')">我的宠物</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/orders')">我的订单</el-dropdown-item>
+                  <el-dropdown-item @click="router.push('/boarding/bookings')">我的预约</el-dropdown-item>
                   <el-dropdown-item v-if="isAdmin" @click="router.push('/admin')">管理后台</el-dropdown-item>
                   <el-dropdown-item divided @click="logout">退出登录</el-dropdown-item>
                 </el-dropdown-menu>
@@ -106,13 +108,15 @@ function logout() {
           <span class="brand-mark">CC</span>
           <div>
             <p class="footer-slogan">为毛孩子挑选安心的好东西</p>
-            <p class="footer-desc">Vue 3 · Express · SQLite 构建的宠物用品演示商店，覆盖宠物档案、商品、购物车与订单全流程。</p>
+            <p class="footer-desc">Vue 3 · Express · SQLite 构建的宠物用品演示商店，覆盖宠物档案、寄养预约、商品、购物车与订单全流程。</p>
           </div>
         </div>
         <div class="footer-cols">
           <div class="footer-col">
             <h4>逛逛</h4>
             <router-link to="/">全部商品</router-link>
+            <router-link to="/boarding">寄养门店</router-link>
+            <router-link to="/boarding/bookings">我的预约</router-link>
             <router-link to="/pets">我的宠物</router-link>
             <router-link to="/cart">购物车</router-link>
             <router-link to="/orders">我的订单</router-link>

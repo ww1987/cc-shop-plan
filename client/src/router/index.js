@@ -9,6 +9,39 @@ const routes = [
   { path: '/cart', name: 'cart', component: () => import('../views/Cart.vue'), meta: { requiresAuth: true } },
   { path: '/pets', name: 'pets', component: () => import('../views/Pets.vue'), meta: { requiresAuth: true } },
   {
+    path: '/boarding',
+    name: 'boarding-stores',
+    component: () => import('../views/boarding/StoreList.vue'),
+  },
+  {
+    path: '/boarding/stores/:id',
+    name: 'boarding-store',
+    component: () => import('../views/boarding/StoreDetail.vue'),
+  },
+  {
+    path: '/boarding/rooms/:id',
+    name: 'boarding-room',
+    component: () => import('../views/boarding/RoomDetail.vue'),
+  },
+  {
+    path: '/boarding/book/:roomTypeId',
+    name: 'boarding-book',
+    component: () => import('../views/boarding/BookingCreate.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/boarding/bookings',
+    name: 'boarding-bookings',
+    component: () => import('../views/boarding/MyBookings.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/boarding/bookings/:id',
+    name: 'boarding-booking-detail',
+    component: () => import('../views/boarding/BookingDetail.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/checkout',
     name: 'checkout',
     component: () => import('../views/Checkout.vue'),

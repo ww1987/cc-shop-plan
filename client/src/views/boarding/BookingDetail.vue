@@ -1,0 +1,826 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { cancelBooking, getBooking, getCancelQuote, payBooking } from '../../api/boarding';
+import {
+  BOARDING_STEPS,
+  boardingStatusMap,
+  boardingStep,
+  formatMoney,
+  refundTierHint,
+  weekdayLabel,
+} from '../../utils/boarding';
+import { petSpeciesLabel } from '../../utils/pet';
+import StatusTag from '../../components/StatusTag.vue';
+import EmptyState from '../../components/EmptyState.vue';
+import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
+
+const route = useRoute();
+const router = useRouter();
+
+const booking = ref(null);
+const loading = ref(false);
+const notFound = ref(false);
+const loadError = ref(false);
+const paying = ref(false);
+const now = ref(Date.now());
+let timer = null;
+
+const activeStep = computed(() => Math.max(boardingStep(booking.value?.status), 0));
+const isTerminal = computed(() =>
+  ['cancelled', 'rejected', 'no_show'].includes(booking.value?.status)
+);
+const canPay = computed(() => booking.value?.status === 'pending_payment');
+const canCancel = computed(() => ['pending_payment', 'confirmed'].includes(booking.value?.status));
+
+const deadline = computed(() => {
+  const raw = booking.value?.pay_deadline_at;
+  if (!raw) return null;
+  const date = new Date(String(raw).replace(' ', 'T'));
+  return Number.isNaN(date.getTime()) ? null : date;
+});
+
+const payExpired = computed(() => Boolean(deadline.value) && deadline.value.getTime() <= now.value);
+
+const remainingText = computed(() => {
+  if (!deadline.value) return '';
+  const diff = deadline.value.getTime() - now.value;
+  if (diff <= 0) return '支付窗口已结束';
+  const minutes = Math.floor(diff / 60000);
+  const seconds = Math.floor((diff % 60000) / 1000);
+  return `支付剩余 ${minutes}:${String(seconds).padStart(2, '0')}`;
+});
+
+const refundText = computed(() => {
+  const value = booking.value;
+  if (value?.refund_cents === null || value?.refund_cents === undefined) return '';
+  const rate = Math.round(Number(value.refund_rate || 0) * 100);
+  return `已退 ${formatMoney(value.refund_cents)}（${rate}%）`;
+});
+
+async function fetchBooking() {
+  loading.value = true;
+  loadError.value = false;
+  notFound.value = false;
+  try {
+    booking.value = await getBooking(route.params.id);
+    document.title = `${booking.value.booking_no} · 预约详情 · CC Shop`;
+  } catch (e) {
+    booking.value = null;
+    if (e.response?.status === 404) notFound.value = true;
+    else loadError.value = true;
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function pay() {
+  const confirmed = await ElMessageBox.confirm(
+    `需支付定金 ${formatMoney(booking.value.deposit_cents)}，支付成功后房态锁定。`,
+    '支付定金',
+    { type: 'warning', confirmButtonText: '确认支付', cancelButtonText: '稍后支付' }
+  ).catch(() => false);
+  if (!confirmed) return;
+  paying.value = true;
+  try {
+    booking.value = await payBooking(booking.value.id);
+    ElMessage.success('定金支付成功，预约已确认');
+  } catch (e) {
+    await fetchBooking();
+  } finally {
+    paying.value = false;
+  }
+}
+
+// ---- 取消预约 ----
+const cancelVisible = ref(false);
+const quote = ref(null);
+const quoteLoading = ref(false);
+const reason = ref('');
+const ackNoRefund = ref(false);
+const cancelling = ref(false);
+
+const tierHint = computed(() => refundTierHint(quote.value?.tier));
+const needAck = computed(() => quote.value?.cancelable && Number(quote.value?.refund_rate) === 0);
+
+async function openCancel() {
+  cancelVisible.value = true;
+  quote.value = null;
+  reason.value = '';
+  ackNoRefund.value = false;
+  quoteLoading.value = true;
+  try {
+    quote.value = await getCancelQuote(booking.value.id);
+  } catch (e) {
+    quote.value = null;
+  } finally {
+    quoteLoading.value = false;
+  }
+}
+
+async function confirmCancel() {
+  if (!quote.value?.cancelable) return;
+  if (needAck.value && !ackNoRefund.value) {
+    ElMessage.warning('请先确认已了解当日取消不退款');
+    return;
+  }
+  cancelling.value = true;
+  try {
+    await cancelBooking(booking.value.id, reason.value.trim());
+    cancelVisible.value = false;
+    ElMessage.success('预约已取消，房态已释放');
+    await fetchBooking();
+  } catch (e) {
+    // 错误提示由请求拦截器统一处理
+  } finally {
+    cancelling.value = false;
+  }
+}
+
+onMounted(async () => {
+  await fetchBooking();
+  timer = setInterval(() => {
+    now.value = Date.now();
+  }, 1000);
+});
+
+onBeforeUnmount(() => clearInterval(timer));
+</script>
+
+<template>
+  <div class="booking-detail">
+    <router-link to="/boarding/bookings" class="back-link">← 我的预约</router-link>
+
+    <LoadingSkeleton v-if="loading && !booking" variant="detail" />
+
+    <EmptyState
+      v-else-if="notFound"
+      mark="约"
+      title="预约不存在"
+      hint="该预约可能不属于当前账号，或已被删除。"
+    >
+      <el-button type="primary" @click="router.push('/boarding/bookings')">返回我的预约</el-button>
+    </EmptyState>
+
+    <EmptyState
+      v-else-if="loadError"
+      mark="!"
+      title="预约加载失败"
+      hint="网络开小差了，请检查网络后重试。"
+    >
+      <el-button type="primary" @click="fetchBooking">重新加载</el-button>
+    </EmptyState>
+
+    <template v-else-if="booking">
+      <header class="detail-head">
+        <div class="head-text">
+          <p class="eyebrow">Booking</p>
+          <div class="head-title-row">
+            <h1 class="page-title">预约详情</h1>
+            <StatusTag :status="booking.status" :map="boardingStatusMap" />
+          </div>
+          <p class="page-sub">
+            预约号 <span class="mono">{{ booking.booking_no }}</span> · 创建于 {{ booking.created_at }}
+          </p>
+        </div>
+        <div class="head-actions">
+          <el-button v-if="canPay" type="primary" :loading="paying" :disabled="payExpired" @click="pay">
+            {{ payExpired ? '支付窗口已结束' : '支付定金' }}
+          </el-button>
+          <el-button v-if="canCancel" @click="openCancel">取消预约</el-button>
+        </div>
+      </header>
+
+      <div v-if="isTerminal" class="status-banner" :class="`tone-${boardingStatusMap[booking.status]?.tone}`">
+        <div>
+          <strong>{{ boardingStatusMap[booking.status]?.label }}</strong>
+          <p v-if="booking.status === 'cancelled'">
+            取消时间 {{ booking.cancelled_at || '—' }}
+            <template v-if="booking.cancel_reason"> · 原因：{{ booking.cancel_reason }}</template>
+            <template v-if="refundText"> · {{ refundText }}</template>
+          </p>
+        </div>
+      </div>
+
+      <el-steps v-else :active="activeStep" finish-status="success" class="booking-steps" align-center>
+        <el-step v-for="step in BOARDING_STEPS" :key="step.key" :title="step.label" />
+      </el-steps>
+
+      <div class="detail-layout">
+        <div class="detail-main">
+          <section class="info-card">
+            <h2 class="card-title">入住信息</h2>
+            <dl class="info-grid">
+              <div>
+                <dt>门店</dt>
+                <dd>{{ booking.store_name }}</dd>
+              </div>
+              <div>
+                <dt>房型</dt>
+                <dd>{{ booking.room_type_name }}</dd>
+              </div>
+              <div>
+                <dt>入住日</dt>
+                <dd>{{ booking.check_in_date }} {{ weekdayLabel(booking.check_in_date) }}</dd>
+              </div>
+              <div>
+                <dt>离店日</dt>
+                <dd>{{ booking.check_out_date }} {{ weekdayLabel(booking.check_out_date) }}</dd>
+              </div>
+              <div>
+                <dt>入住晚数</dt>
+                <dd>{{ booking.nights }} 晚</dd>
+              </div>
+              <div>
+                <dt>入住宠物</dt>
+                <dd>{{ booking.pet_name }} · {{ petSpeciesLabel(booking.pet_species) }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="info-card">
+            <h2 class="card-title">费用明细</h2>
+            <ul class="nightly-list">
+              <li v-for="night in booking.nightly" :key="night.date">
+                <span>{{ night.date }} {{ weekdayLabel(night.date) }}</span>
+                <span>{{ formatMoney(night.price_cents) }}</span>
+              </li>
+            </ul>
+            <dl class="amount-list">
+              <div>
+                <dt>房费合计 · {{ booking.nights }} 晚</dt>
+                <dd>{{ formatMoney(booking.room_total_cents) }}</dd>
+              </div>
+              <div>
+                <dt>定金（{{ Math.round(Number(booking.deposit_rate || 0) * 100) }}%）</dt>
+                <dd>{{ formatMoney(booking.deposit_cents) }}</dd>
+              </div>
+              <div>
+                <dt>已支付</dt>
+                <dd>{{ formatMoney(booking.paid_cents) }}</dd>
+              </div>
+              <div v-if="booking.refund_cents !== null && booking.refund_cents !== undefined" class="refund-row">
+                <dt>已退定金</dt>
+                <dd>{{ formatMoney(booking.refund_cents) }}</dd>
+              </div>
+            </dl>
+            <p class="amount-note">金额为下单时快照，后续调价不影响本单。</p>
+          </section>
+
+          <section class="info-card">
+            <h2 class="card-title">到店与联系</h2>
+            <dl class="info-grid">
+              <div>
+                <dt>联系人</dt>
+                <dd>{{ booking.contact_name }}</dd>
+              </div>
+              <div>
+                <dt>联系电话</dt>
+                <dd>{{ booking.contact_phone }}</dd>
+              </div>
+              <div class="span-2">
+                <dt>备注</dt>
+                <dd>{{ booking.notes || '未填写' }}</dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+
+        <aside class="action-card">
+          <p class="eyebrow">Next Step</p>
+          <template v-if="canPay">
+            <p class="action-title">等待支付定金</p>
+            <p class="countdown" :class="{ expired: remainingText.includes('结束') }">{{ remainingText }}</p>
+            <p class="action-hint">
+              定金 {{ formatMoney(booking.deposit_cents) }}，支付成功后预约转为已确认；超时未支付会自动取消并释放房态。
+            </p>
+            <el-button
+              type="primary"
+              size="large"
+              class="block-btn"
+              :loading="paying"
+              :disabled="payExpired"
+              @click="pay"
+            >
+              {{ payExpired ? '支付窗口已结束' : '支付定金' }}
+            </el-button>
+            <p v-if="payExpired" class="action-hint">支付窗口已结束，取消预约后会释放房态，可重新选择日期预约。</p>
+          </template>
+
+          <template v-else-if="booking.status === 'confirmed'">
+            <p class="action-title">已支付定金</p>
+            <p class="action-hint">
+              到店后向门店出示预约号即可办理入住。如需取消，请先查看退款档位再确认。
+            </p>
+          </template>
+
+          <template v-else>
+            <p class="action-title">预约已结束</p>
+            <p class="action-hint">
+              <template v-if="refundText">{{ refundText }}，房态已释放。</template>
+              <template v-else>该预约已结束，无需进一步操作。</template>
+            </p>
+          </template>
+
+          <div v-if="canCancel" class="cancel-block">
+            <el-button class="block-btn" @click="openCancel">取消预约</el-button>
+            <p class="cancel-hint">取消前会展示退款金额与扣除项，需再次确认。</p>
+          </div>
+
+          <ul class="policy-list">
+            <li>距入住超过 48 小时：全额退定金</li>
+            <li>48 小时内且非入住当日：退 50%</li>
+            <li>入住当日取消：定金不退</li>
+          </ul>
+        </aside>
+      </div>
+    </template>
+
+    <el-dialog
+      v-model="cancelVisible"
+      title="取消预约"
+      width="520px"
+      :close-on-click-modal="false"
+    >
+      <div v-if="quoteLoading" class="quote-loading">正在计算退款金额…</div>
+
+      <template v-else-if="quote">
+        <div class="quote-head">
+          <div>
+            <p class="quote-label">本次取消预计退款</p>
+            <p class="quote-amount">{{ formatMoney(quote.refund_cents) }}</p>
+          </div>
+          <span class="quote-tier" :class="`tier-${tierHint.tone}`">{{ quote.tier_label }}</span>
+        </div>
+
+        <p class="quote-message">{{ quote.message }}</p>
+
+        <dl class="quote-facts">
+          <div>
+            <dt>定金</dt>
+            <dd>{{ formatMoney(quote.deposit_cents) }}</dd>
+          </div>
+          <div>
+            <dt>退款比例</dt>
+            <dd>{{ Math.round(Number(quote.refund_rate || 0) * 100) }}%</dd>
+          </div>
+          <div>
+            <dt>距入住</dt>
+            <dd>{{ Number(quote.hours_to_check_in) > 0 ? `${quote.hours_to_check_in} 小时` : '已到入住日' }}</dd>
+          </div>
+          <div>
+            <dt>扣除</dt>
+            <dd>{{ formatMoney(quote.deduct_cents) }}</dd>
+          </div>
+        </dl>
+
+        <div class="quote-rules">
+          <p>退款规则</p>
+          <ul>
+            <li v-for="rule in quote.rules" :key="rule">{{ rule }}</li>
+          </ul>
+        </div>
+
+        <el-input
+          v-model="reason"
+          type="textarea"
+          :rows="2"
+          maxlength="200"
+          show-word-limit
+          placeholder="取消原因（选填，最多 200 字）"
+          class="quote-reason"
+        />
+
+        <el-checkbox v-if="needAck" v-model="ackNoRefund" class="quote-ack">
+          我已了解：入住当日取消，定金不退还
+        </el-checkbox>
+
+        <p v-if="!quote.cancelable" class="quote-blocked">{{ quote.message }}</p>
+      </template>
+
+      <template #footer>
+        <el-button @click="cancelVisible = false">保留预约</el-button>
+        <el-button
+          type="danger"
+          :loading="cancelling"
+          :disabled="!quote?.cancelable || quoteLoading"
+          @click="confirmCancel"
+        >
+          确认取消
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.booking-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.back-link {
+  align-self: flex-start;
+  font-size: 13px;
+  color: var(--ink-soft);
+  padding-bottom: 2px;
+  border-bottom: 1px solid transparent;
+}
+
+.back-link:hover {
+  color: var(--brand-600);
+  border-color: var(--brand-600);
+}
+
+.detail-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.head-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.head-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.booking-steps {
+  padding: 22px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.status-banner {
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.status-banner strong {
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: var(--ink);
+}
+
+.status-banner p {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--ink-500);
+  line-height: 1.7;
+}
+
+.status-banner.tone-danger {
+  border-color: var(--el-color-danger-light-7);
+  background: var(--el-color-danger-light-9);
+}
+
+.status-banner.tone-neutral {
+  background: var(--el-fill-color-light);
+}
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 24px;
+  align-items: start;
+}
+
+.detail-main {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.info-card {
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.card-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--ink);
+  margin-bottom: 14px;
+}
+
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+
+.info-grid .span-2 {
+  grid-column: span 3;
+}
+
+.info-grid dt {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--muted-2);
+  margin-bottom: 4px;
+}
+
+.info-grid dd {
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.nightly-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--el-fill-color-light);
+  border-radius: var(--radius-control);
+  font-size: 12.5px;
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.nightly-list li {
+  display: flex;
+  justify-content: space-between;
+}
+
+.amount-list {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.amount-list div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.amount-list dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.amount-list .refund-row dd {
+  color: var(--el-color-success-dark-2);
+}
+
+.amount-note {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+
+.action-card {
+  position: sticky;
+  top: 100px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.action-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--ink);
+}
+
+.countdown {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--brand-700);
+  letter-spacing: 0.04em;
+}
+
+.countdown.expired {
+  color: var(--danger);
+}
+
+.action-hint {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+
+.block-btn {
+  width: 100%;
+}
+
+.cancel-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.cancel-hint {
+  font-size: 11px;
+  color: var(--muted-2);
+  line-height: 1.6;
+}
+
+.policy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+  font-size: 11.5px;
+  color: var(--muted-2);
+  line-height: 1.6;
+}
+
+.policy-list li::before {
+  content: '·';
+  margin-right: 5px;
+}
+
+.quote-loading {
+  padding: 30px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.quote-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.quote-label {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--muted-2);
+}
+
+.quote-amount {
+  font-family: var(--font-display);
+  font-size: 30px;
+  color: var(--brand-700);
+  line-height: 1.3;
+}
+
+.quote-tier {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.tier-green {
+  color: var(--el-color-success-dark-2);
+  background: var(--el-color-success-light-9);
+  border-color: var(--el-color-success-light-7);
+}
+
+.tier-warn {
+  color: var(--el-color-warning-dark-2);
+  background: var(--el-color-warning-light-9);
+  border-color: var(--el-color-warning-light-7);
+}
+
+.tier-danger {
+  color: var(--danger);
+  background: var(--el-color-danger-light-9);
+  border-color: var(--el-color-danger-light-7);
+}
+
+.tier-neutral {
+  color: var(--ink-500);
+  background: var(--el-fill-color);
+  border-color: var(--line);
+}
+
+.quote-message {
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--ink-soft);
+}
+
+.quote-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px dashed var(--line);
+  border-bottom: 1px dashed var(--line);
+}
+
+.quote-facts dt {
+  font-size: 10.5px;
+  color: var(--muted-2);
+  margin-bottom: 3px;
+}
+
+.quote-facts dd {
+  font-size: 13px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-rules {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.quote-rules p {
+  margin-bottom: 6px;
+  color: var(--ink-500);
+}
+
+.quote-rules ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quote-reason {
+  margin-top: 14px;
+}
+
+.quote-ack {
+  margin-top: 12px;
+  height: auto;
+  white-space: normal;
+  align-items: flex-start;
+}
+
+.quote-ack :deep(.el-checkbox__label) {
+  font-size: 12.5px;
+  color: var(--danger);
+  line-height: 1.6;
+  white-space: normal;
+}
+
+.quote-blocked {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+@media (max-width: 1024px) {
+  .detail-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .action-card {
+    position: static;
+  }
+}
+
+@media (max-width: 720px) {
+  .detail-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .info-grid .span-2 {
+    grid-column: span 2;
+  }
+
+  .quote-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

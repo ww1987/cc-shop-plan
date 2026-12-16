@@ -4,10 +4,13 @@ import { orderStatusMap, statusTone } from '../utils';
 
 const props = defineProps({
   status: { type: String, required: true },
+  // 寄养预约传入自己的映射，避免与用品订单状态语义混淆
+  map: { type: Object, default: null },
 });
 
-const tone = computed(() => statusTone(props.status));
-const label = computed(() => orderStatusMap[props.status]?.label || props.status);
+const dict = computed(() => props.map || orderStatusMap);
+const tone = computed(() => dict.value[props.status]?.tone || statusTone(props.status));
+const label = computed(() => dict.value[props.status]?.label || props.status);
 </script>
 
 <template>
