@@ -204,7 +204,7 @@ cd client && npm install && npm run dev                # http://localhost:5173�
 
 | 项 | 方式 | 结果 |
 | ---- | ---- | ---- |
-| 后端测试 | `cd server && npm test`（本机 MySQL 8.0.43） | 48/48 通过（含部署守卫：缺/占位 JWT_SECRET 退出、`MIGRATE_RETRIES` 非法退出、迁移重试） |
+| 后端测试 | `cd server && npm test`（本机 MySQL 8.0.43） | 50/50 通过（含部署守卫：缺/占位 JWT_SECRET 退出、`MIGRATE_RETRIES` 非法退出、迁移重试） |
 | 前端构建 | `cd client && npm ci && npm run build` | 成功，产出带 hash 的 `/assets/*.js` |
 | compose 静态解析 | PyYAML 解析 + 断言（三服务、仅 web 暴露端口、healthcheck、named volume、`shop-net`、日志轮转、变量插值） | 通过 |
 | Dockerfile 静态核对 | 逐行核对 `FROM/COPY/--from/USER/HEALTHCHECK`、构建上下文文件存在性、`.dockerignore` 排除项 | 通过 |
