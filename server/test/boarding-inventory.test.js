@@ -193,6 +193,8 @@ test('同一笼位同一晚只能一人：重复选笼返回 409', async () => {
   const conflict = await staffCheckIn(staff, second.id, cageA.id);
   assert.equal(conflict.status, 409);
   assert.match(conflict.body.message, /已被占用/);
+  // S2S3-D2：入住/换笼只提示第一冲突晚，不返回 conflict_dates（该字段仅用于停用/删除笼位与门店停用）
+  assert.equal(conflict.body.data, undefined);
 
   const ok = await staffCheckIn(staff, second.id, cageB.id);
   assert.equal(ok.status, 200);
@@ -208,6 +210,50 @@ test('同一笼位同一晚只能一人：重复选笼返回 409', async () => {
     .get(`/api/staff/boarding/bookings/${first.id}`)
     .set(auth(staff));
   assert.equal(detail.body.data.cage_history.length, 1);
+});
+
+test('提前离店回补未住夜晚房态，房源不永久少卖（S2S3-D1）', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const staff = await api.login('staff', 'staff123');
+  const room = await api.createRoomType(admin, { cageCount: 2, openDays: 10 });
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+
+  const booking = await api.createPaidBooking(user.token, {
+    roomTypeId: room.id,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+
+  let byDate = api.inventoryByDate(await api.inventory(admin, room.id, today(), addDays(today(), 2)));
+  assert.equal(byDate.get(today()).available_count, 1);
+  assert.equal(byDate.get(addDays(today(), 1)).available_count, 1);
+
+  const [cage] = await api.listCages(admin, room.id);
+  assert.equal((await staffCheckIn(staff, booking.id, cage.id)).status, 200);
+
+  // 原计划住 2 晚，实际当天离店：应释放 [实际离店日, 原离店日) 的 2 晚房态
+  const checkOut = await staffCheckOut(staff, booking.id, today());
+  assert.equal(checkOut.status, 200);
+  assert.equal(checkOut.body.data.status, 'checked_out');
+  assert.equal(checkOut.body.data.overdue_nights, 0);
+
+  byDate = api.inventoryByDate(await api.inventory(admin, room.id, today(), addDays(today(), 2)));
+  for (const date of [today(), addDays(today(), 1)]) {
+    assert.equal(byDate.get(date).available_count, 2, `${date} 提前离店后应回补到原值`);
+  }
+
+  // 回补后同区间可再次售出，证明房源没有被永久占用
+  const user2 = await api.newUser();
+  const pet2 = await api.createPet(user2.token);
+  const resold = await api.createBooking(user2.token, {
+    roomTypeId: room.id,
+    petId: pet2.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+  assert.equal(resold.status, 200);
 });
 
 test('超期离店：按超期晚数加收房费，历史超期夜不重复扣减房态', async () => {

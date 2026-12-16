@@ -364,6 +364,11 @@ router.post('/bookings/:id/check-out', async (req, res) => {
       [actualDate, settlement.overdue_nights, settlement.surcharge_cents, settlement.balance_cents]
     );
     await B.releaseCageAssignments(booking.id, 'check_out', tx);
+    // S2S3-D1：提前离店需回补 [实际离店日, 原离店日) 未住夜晚的房态，
+    // 与笼位释放同事务，避免房源永久少卖；超期离店由 extendCageAssignment 扣减，不在此重复处理
+    if (actualDate < booking.check_out_date) {
+      await B.releaseBookingInventoryRange(booking, actualDate, tx);
+    }
     return booking.id;
   });
 

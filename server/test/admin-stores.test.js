@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { db } = require('./helpers/env');
 const api = require('./helpers/api');
 
-const { request, app, auth } = api;
+const { request, app, auth, today, addDays } = api;
 
 let storeSeq = 0;
 const storeName = () => `测试门店${Date.now()}${++storeSeq}`;
@@ -169,4 +169,54 @@ test('空地址门店不出现在公开列表且详情 404（AC-E-09 前台口�
 
   const roomTypes = await request(app).get(`/api/stores/${info.insertId}/room-types`);
   assert.equal(roomTypes.status, 404);
+});
+
+test('门店存在未来预约时不可停用，返回 conflict_dates（S2S3-D3）', async () => {
+  const admin = await api.login('admin', 'admin123');
+
+  const created = await request(app)
+    .post('/api/admin/stores')
+    .set(auth(admin))
+    .send({ name: storeName(), address: '上海市测试路 9 号' });
+  assert.equal(created.status, 200);
+  const storeId = created.body.data.id;
+
+  const room = await api.createRoomType(admin, { storeId, cageCount: 1, openDays: 30 });
+  const user = await api.newUser();
+  const pet = await api.createPet(user.token);
+  const booking = await api.createBooking(user.token, {
+    roomTypeId: room.id,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 12),
+  });
+  assert.equal(booking.status, 200);
+
+  const blocked = await request(app)
+    .put(`/api/admin/stores/${storeId}`)
+    .set(auth(admin))
+    .send({ status: 'inactive' });
+  assert.equal(blocked.status, 409);
+  assert.match(blocked.body.message, /未来仍有 12 天预约/);
+  assert.match(blocked.body.message, /等 12 天/);
+  assert.equal(blocked.body.data.conflict_dates.length, 10, 'conflict_dates 最多 10 个');
+  assert.equal(blocked.body.data.conflict_dates[0], today(), '首项为最近占用日');
+
+  // 拦截后门店仍为营业中
+  const list = await request(app).get('/api/admin/stores').set(auth(admin));
+  assert.equal(list.body.data.find((store) => store.id === storeId).status, 'active');
+
+  // 取消未来预约后可正常停用
+  const cancelled = await request(app)
+    .post(`/api/boarding/bookings/${booking.body.data.id}/cancel`)
+    .set(auth(user.token))
+    .send({ reason: '行程有变' });
+  assert.equal(cancelled.status, 200);
+
+  const ok = await request(app)
+    .put(`/api/admin/stores/${storeId}`)
+    .set(auth(admin))
+    .send({ status: 'inactive' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.data.status, 'inactive');
 });

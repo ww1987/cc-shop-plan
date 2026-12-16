@@ -284,6 +284,31 @@ function formatConflictDates(dates, total = dates.length) {
   return `${dates.slice(0, 3).join('、')} 等 ${total} 天`;
 }
 
+/**
+ * 门店停用前的未来预约占用日期（S2S3-D3）：
+ * 只统计未结束（待支付 / 已确认 / 在住）且离店日晚于今天的预约，按逐晚去重升序；
+ * data 最多返回 limit 个，total 为未来被占用的总天数。
+ */
+async function listFutureStoreBookingDates(storeId, tx = db, limit = 10) {
+  const today = shanghaiToday();
+  const rows = await tx.all(
+    `SELECT check_in_date, check_out_date FROM boarding_bookings
+     WHERE store_id = ? AND status IN ('pending_payment', 'confirmed', 'checked_in')
+       AND check_out_date > ?
+     ORDER BY check_in_date`,
+    [storeId, today]
+  );
+
+  const occupied = new Set();
+  for (const row of rows) {
+    const from = row.check_in_date > today ? row.check_in_date : today;
+    for (const date of enumerateStayDates(from, row.check_out_date)) occupied.add(date);
+  }
+
+  const dates = [...occupied].sort();
+  return { dates: dates.slice(0, limit), total: dates.length };
+}
+
 // 注：入住必须显式指定笼位（AC-B-19），前端通过选笼接口获取空闲笼位
 
 // 写入逐晚占用：UNIQUE(cage_id, stay_date) 冲突即视为该笼位已被占用（BR-11 数据库兜底）
@@ -468,7 +493,13 @@ async function listCageHistory(bookingId, tx = db) {
 
 // 释放该单占用的每一晚房态；不超过 total_count，避免管理员调小总数后置为超卖
 async function releaseBookingInventory(booking, tx = db) {
-  const dates = enumerateStayDates(booking.check_in_date, booking.check_out_date);
+  return releaseBookingInventoryRange(booking, booking.check_in_date, tx);
+}
+
+// 提前离店（S2S3-D1）：只回补 [实际离店日, 原离店日) 未住的夜晚，
+// 与取消/超时释放同源，逐晚 +1 且不超过 total_count
+async function releaseBookingInventoryRange(booking, fromDate, tx = db) {
+  const dates = enumerateStayDates(fromDate, booking.check_out_date);
   for (const date of dates) {
     await tx.run(
       `UPDATE boarding_inventory SET available_count = available_count + 1
@@ -476,6 +507,7 @@ async function releaseBookingInventory(booking, tx = db) {
       [booking.room_type_id, date]
     );
   }
+  return dates.length;
 }
 
 async function expirePendingWith(tx) {
@@ -529,12 +561,14 @@ module.exports = {
   serializeBooking,
   getBooking,
   releaseBookingInventory,
+  releaseBookingInventoryRange,
   expirePendingBookings,
   activeCageCount,
   cageHasOverlap,
   findCageConflictDate,
   cageConflictMessage,
   listFutureCageOccupiedDates,
+  listFutureStoreBookingDates,
   formatConflictDates,
   insertCageAssignment,
   extendCageAssignment,
