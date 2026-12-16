@@ -3,7 +3,9 @@ const request = require('supertest');
 const app = require('../../src/app');
 const B = require('../../src/services/boarding');
 
-const today = () => B.shanghaiToday();
+// T-08：整轮测试共用同一个「今天」，配合 env.js 冻结的 Date.now 消除跨午夜 flake
+const TODAY = B.shanghaiToday();
+const today = () => TODAY;
 const addDays = (date, days) => B.addDays(date, days);
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
 

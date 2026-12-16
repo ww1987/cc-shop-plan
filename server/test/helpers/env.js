@@ -8,6 +8,11 @@ process.env.DB_PATH = path.join(dir, 'test.db');
 process.env.JWT_SECRET = 'test-secret';
 process.env.NODE_ENV = 'test';
 
+// T-08：固定进程内「今天」为加载时刻，避免用例跨午夜时前后取到不同日期。
+// 路由与断言同进程，冻结后双方看到的 Asia/Shanghai 自然日完全一致。
+const FIXED_NOW = Date.now();
+Date.now = () => FIXED_NOW;
+
 // 注意：db/seed 必须在设置 DB_PATH 之后再 require
 const db = require('../../src/db');
 require('../../src/seed')();

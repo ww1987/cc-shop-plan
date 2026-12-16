@@ -4,7 +4,10 @@ const assert = require('node:assert/strict');
 const { db } = require('./helpers/env');
 const api = require('./helpers/api');
 
-const { request, app, auth } = api;
+const { request, app, auth, today, addDays } = api;
+
+// T-08：完成时间用固定日期写入，避免 SQLite datetime('now') 与冻结的「今天」跨午夜错位
+const completedAt = (daysAgo) => `${addDays(today(), -daysAgo)} 04:00:00`;
 
 let productSeq = 0;
 
@@ -69,9 +72,7 @@ test('售后 7 天窗口：完成当日可申请，第 7 天可申请，第 8 �
   assert.match(duplicate.body.message, /处理中/);
 
   const boundary = await completedOrder(admin, user.token);
-  db.prepare("UPDATE orders SET completed_at = datetime('now', '-7 days') WHERE id = ?").run(
-    boundary.orderId
-  );
+  db.prepare('UPDATE orders SET completed_at = ? WHERE id = ?').run(completedAt(7), boundary.orderId);
   assert.equal(
     (
       await applyAfterSale(user.token, {
@@ -84,9 +85,7 @@ test('售后 7 天窗口：完成当日可申请，第 7 天可申请，第 8 �
   );
 
   const expired = await completedOrder(admin, user.token);
-  db.prepare("UPDATE orders SET completed_at = datetime('now', '-8 days') WHERE id = ?").run(
-    expired.orderId
-  );
+  db.prepare('UPDATE orders SET completed_at = ? WHERE id = ?').run(completedAt(8), expired.orderId);
   const tooLate = await applyAfterSale(user.token, {
     orderItemId: expired.item.id,
     type: 'refund_only',

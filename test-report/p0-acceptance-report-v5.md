@@ -2,15 +2,15 @@
 
 - 日期：2026-12-16
 - 分支：`test/p0-integration`
-- 合并范围：后端 `trae/agent-6dfb844e79515dbd` @ `11547ec`（前端 `17ac046` 已于前轮合并，无新提交）
-- 结论：**全部通过**。自动化测试 28/28、P0 主验收 85/85、审计修复复验 53/53、前端构建成功
+- 合并范围：后端 `trae/agent-6dfb844e79515dbd` @ `b963b4b`；前端 `trae/agent-e9793af406e5bdda` @ `7e9578c`（含前轮 `7cbfb8a` excludeBookingId 口径）
+- 结论：**全部通过**。自动化测试 30/30、P0 主验收 85/85、审计修复复验 53/53、前端构建成功
 
 ## 1. 本轮交付
 
 | 项 | 内容 |
 | --- | --- |
 | 测试框架 | `node:test` + `supertest`，每个测试文件独立进程 + 独立临时 SQLite（`DB_PATH`），不写仓库内 `shop.db` |
-| 测试文件 | `server/test/` 下 6 个 `.test.js` 与 2 个 helper，共 28 个用例 |
+| 测试文件 | `server/test/` 下 7 个 `.test.js` 与 2 个 helper，共 30 个用例 |
 | 脚本 | `server/package.json` 新增 `"test": "node --test test/*.test.js"` |
 | CI | `.github/workflows/ci.yml`：Node 20，后端 `npm ci && npm test`、前端 `npm ci && npm run build` |
 
@@ -19,7 +19,7 @@
 | 文件 | 用例数 | 覆盖不变量 |
 | --- | --- | --- |
 | `orders-inventory.test.js` | 5 | 下单扣库存、取消回补、库存不足不超卖、并发抢购仅一单成功、管理端库存绝对值语义（未传不改 / null 400 / 显式覆盖）、订单状态机与 `completed_at` |
-| `boarding-inventory.test.js` | 8 | 房态逐晚扣减与取消回补、售满 400 + `DATE_SOLD_OUT`、价格日历 `cage_count`、可售总数上限、笼位逐晚唯一（重复选笼 409）、超期离店加收与占用延长、超期延长同步扣减房态 / 售满 409 / 未开放日期跳过、离店日期不得晚于今天、支付超时释放房态 |
+| `boarding-inventory.test.js` | 10 | 房态逐晚扣减与取消回补、售满 400 + `DATE_SOLD_OUT`、价格日历 `cage_count`、可售总数上限、笼位逐晚唯一（重复选笼 409）、超期离店加收与占用延长、历史夜售满不阻断离店（API 级 200）、服务层同步扣减历史夜房态、今天/未来售满 409 且事务整体回滚、离店日期不得晚于今天、支付超时释放房态 |
 | `authorization.test.js` | 3 | 订单/购物车/宠物/预约/售后越权一律 404、管理与门店接口 403、未登录 401、staff 跨门店预约/笼位/入住 404 |
 | `boarding-state.test.js` | 4 | 定金 30%、尾款口径、结清后才能完成、取消退款三档（>48h / ≤48h / 当日）、入住与离店状态守卫、拒单全额退款并释放房态、未到店不退且不可提前标记 |
 | `after-sale.test.js` | 5 | 7 天窗口（当日/第 7 天/第 8 天）、重复申请 409、`completed_at` 缺失拒绝、凭证仅 http/https、审批金额上限、审批人落库、审批/退款状态机、撤销后可重新申请 |
@@ -33,7 +33,7 @@
 ```
 $ cd server && npm test
 # tests 28
-# pass 28
+# pass 30
 # fail 0
 ```
 
@@ -76,7 +76,7 @@ $ cd client && npm run build
 
 | 修复项 | 固化用例 |
 | --- | --- |
-| 超期延长同步房态（N-01） | `boarding-inventory.test.js`「超期延长占用：同步扣减房态、售满 409、未开放日期跳过」 |
+| 超期延长同步房态（N-01/T-01） | `boarding-inventory.test.js`「历史夜售满不阻断离店（API 级）」「服务层超期延长：同步扣减历史夜房态，未开放日期跳过」「今天/未来售满：超期延长 409 且事务整体回滚」 |
 | 售满 409 | 同上（服务层断言消息「后续日期笼位不足」且占用区间不变）；另有预约创建售满 400 用例 |
 | 门店删除守卫 | `admin-stores.test.js`「有房型或店员归属的门店不可删除…」 |
 | 凭证协议白名单 | `after-sale.test.js`「凭证地址仅允许 http/https…」 |
@@ -87,9 +87,11 @@ $ cd client && npm run build
 
 ## 4. 观察与说明（非缺陷）
 
-1. **超期延长扣减房态分支在 API 路径下不可达**：因 N-03 限制「实际离店日期不得晚于今天」，超期新增的夜晚必然早于今天，而房态日历自今天起开放（历史日期无 `boarding_inventory` 行），`extendCageAssignment` 会按设计跳过。该分支现由服务层用例覆盖（人工补开历史房态行后验证扣减与 409），逻辑正确但当前业务入口不会触发。
+1. **历史夜售满已不阻断离店（T-01）**：`extendCageAssignment` 对早于今天的日期只把 `available_count` 钳制到 0、不抛 409，已由 API 级用例覆盖（200 + `overdue_nights=1` + `surcharge>0` + 房态不为负）。**今天/未来的售满 409 分支在 API 路径下仍不可达**：N-03 限制实际离店日不晚于今天，超期新增夜晚必然早于今天；该分支由「服务层 + 路由同事务边界」用例覆盖（409 后状态、占用、房态均回滚）。
 2. 门店「存在预约」删除守卫同样难以从 API 触发：预约必然引用房型，房型守卫先行命中；已通过代码审阅确认，未单独设用例。
 3. 测试脚本 `/tmp/p0-regression5.mjs`、`/tmp/p0-audit5.mjs` 为临时回归脚本（不入库），仓库内以 `server/test/` 为回归基线。
+4. **T-08 跨午夜 flake**：测试进程在 `helpers/env.js` 固定 `Date.now` 为加载时刻，`helpers/api.js` 的 `today()` 同步取该固定日期；售后 7 天边界改用显式日期写入 `completed_at`，不再混用 SQLite `datetime('now')`，用例跨午夜运行结果稳定。
+5. **v5.1 修订（T-09）**：更正本文前端提交号（`7e9578c`，含 `7cbfb8a`）与测试文件数（7 个 `.test.js` / 30 个用例）。
 
 ## 5. 预览
 
