@@ -180,6 +180,14 @@ test('审批退款金额不得超过订单行实付，审批人落库，状态�
     .send({ refundAmount: 0 });
   assert.equal(zero.status, 400);
 
+  // S1-D4：金额类字段超过两位小数文案为「金额…」，不再复用「价格…」
+  const tooPrecise = await request(app)
+    .post(`/api/admin/after-sales/${afterSaleId}/approve`)
+    .set(auth(admin))
+    .send({ refundAmount: 10.005 });
+  assert.equal(tooPrecise.status, 400);
+  assert.match(tooPrecise.body.message, /金额最多两位小数且不能为负/);
+
   // 未审批不可直接退款
   assert.equal(
     (await request(app).post(`/api/admin/after-sales/${afterSaleId}/refund`).set(auth(admin))).status,

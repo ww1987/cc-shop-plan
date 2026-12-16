@@ -90,6 +90,8 @@ npm test
 
 常见错误：`ECONNREFUSED` 表示 MySQL 未启动；`Access denied` 表示 `DB_USER/DB_PASSWORD` 无建库权限；`Unknown database` 只会在手工执行迁移脚本时出现，测试会自行建库。
 
+注意：`npm test` 使用独立 schema，**不会升级开发库 `cc_shop`**。拉取包含新迁移文件的代码后（例如 `002_money_unsigned_checks`），必须先对已有库执行 `npm run db:migrate`，否则库结构仍是旧的（如 `order_items.unit_price_cents` 保持有符号）。
+
 ### 环境变量
 
 | 变量 | 默认值 | 说明 |

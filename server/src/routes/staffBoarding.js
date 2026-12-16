@@ -36,15 +36,15 @@ function normalizeWeight(value) {
   return Math.round(weight * 100) / 100;
 }
 
-// 元 → 分：最多两位小数且非负（M-08，与商品价格/退款金额口径一致）
-function normalizeYuanCents(value, field) {
+// 元 → 分：最多两位小数且非负（S1-D4，金额类字段统一文案）
+function normalizeYuanCents(value) {
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0) {
-    throw new HttpError(400, `${field}最多两位小数且不能为负`);
+    throw new HttpError(400, '金额最多两位小数且不能为负');
   }
   const cents = Math.round(amount * 100);
   if (Math.abs(amount * 100 - cents) > 1e-6) {
-    throw new HttpError(400, `${field}最多两位小数且不能为负`);
+    throw new HttpError(400, '金额最多两位小数且不能为负');
   }
   return cents;
 }
@@ -377,7 +377,7 @@ router.post('/bookings/:id/settle-balance', async (req, res) => {
     const dueCents = booking.balance_cents - booking.balance_paid_cents;
 
     if (body.amount !== undefined && body.amount !== null && body.amount !== '') {
-      const amountCents = normalizeYuanCents(body.amount, '尾款金额');
+      const amountCents = normalizeYuanCents(body.amount);
       if (amountCents !== dueCents) {
         throw new HttpError(400, `尾款金额为 ¥${B.toYuan(dueCents).toFixed(2)}，请一次性结清`);
       }

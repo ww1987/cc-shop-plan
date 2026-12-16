@@ -271,6 +271,14 @@ test('超期离店：按超期晚数加收房费，历史超期夜不重复扣�
   assert.equal(wrongAmount.status, 400);
   assert.match(wrongAmount.body.message, /尾款金额/);
 
+  // S1-D4：尾款金额超过两位小数返回「金额…」文案
+  const tooPreciseAmount = await request(app)
+    .post(`/api/staff/boarding/bookings/${main.id}/settle-balance`)
+    .set(auth(staff))
+    .send({ amount: 1.005 });
+  assert.equal(tooPreciseAmount.status, 400);
+  assert.match(tooPreciseAmount.body.message, /金额最多两位小数且不能为负/);
+
   const settled = await request(app)
     .post(`/api/staff/boarding/bookings/${main.id}/settle-balance`)
     .set(auth(staff))

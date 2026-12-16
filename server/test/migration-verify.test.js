@@ -147,3 +147,69 @@ test('对账能检出金额差异并返回 FAIL', { skip }, async () => {
     });
   }
 });
+
+test('已有库仅记录 001 时，db:migrate 会补应用 002 并改为无符号（回归）', { skip }, async () => {
+  const upgradeSchema = `${schema}_upgrade`;
+  await ensureDatabase(upgradeSchema);
+
+  // 模拟「在 1289d2c 建库、只记录 001_init」的历史库
+  const setup = await mysql.createConnection({
+    ...baseConfig,
+    charset: 'utf8mb4',
+    timezone,
+    dateStrings: true,
+    multipleStatements: true,
+  });
+  try {
+    await setup.query(`USE \`${upgradeSchema}\``);
+    await setup.query(fs.readFileSync(path.join(__dirname, '..', 'migrations', '001_init.sql'), 'utf8'));
+    await setup.query(
+      `CREATE TABLE schema_migrations (
+         version VARCHAR(64) NOT NULL,
+         applied_at DATETIME NOT NULL DEFAULT (UTC_TIMESTAMP()),
+         PRIMARY KEY (version)
+       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`
+    );
+    await setup.query("INSERT INTO schema_migrations (version) VALUES ('001_init')");
+  } finally {
+    await setup.end();
+  }
+
+  await runMigrations({ database: upgradeSchema, logger: silent });
+
+  const check = await mysql.createConnection({
+    ...baseConfig,
+    database: upgradeSchema,
+    charset: 'utf8mb4',
+    timezone,
+    dateStrings: true,
+  });
+  try {
+    const [versions] = await check.query('SELECT version FROM schema_migrations ORDER BY version');
+    assert.deepEqual(
+      versions.map((row) => row.version),
+      ['001_init', '002_money_unsigned_checks']
+    );
+
+    const [columns] = await check.query(
+      `SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'order_items' AND COLUMN_NAME = 'unit_price_cents'`,
+      [upgradeSchema]
+    );
+    assert.equal(columns[0].COLUMN_TYPE, 'bigint unsigned');
+
+    const [constraints] = await check.query(
+      `SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'order_items' AND CONSTRAINT_TYPE = 'CHECK'
+       ORDER BY CONSTRAINT_NAME`,
+      [upgradeSchema]
+    );
+    assert.deepEqual(
+      constraints.map((row) => row.CONSTRAINT_NAME),
+      ['chk_order_items_price', 'chk_order_items_quantity']
+    );
+  } finally {
+    await check.end();
+    await dropDatabase(upgradeSchema);
+  }
+});
