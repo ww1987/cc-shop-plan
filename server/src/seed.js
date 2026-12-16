@@ -164,18 +164,35 @@ function seedBoarding() {
     if (info.changes) console.log(`Assigned ${info.changes} staff account(s) to store #${firstStore.id}`);
   }
 
-  // 房态日历：为所有房型开放「今天 ~ 今天 +59 天」，已有行不覆盖（保留占用状态）
+  // 房态日历：仅对「种子创建的房型」且完全没有房态记录时开放「今天 ~ 今天 +59 天」，
+  // 总数取该房型真实可用笼位数。后台新建房型（含 openDays=0）不会被重启重新打开（A-03/切片 2 §10）
   const today = shanghaiToday();
   const upsertInventory = db.prepare(
     `INSERT INTO boarding_inventory (room_type_id, stay_date, total_count, available_count, price_cents)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(room_type_id, stay_date) DO NOTHING`
   );
-  const roomTypes = db.prepare('SELECT id, name, daily_price_cents FROM boarding_room_types').all();
+  const seededRoomKeys = new Set();
+  for (const store of seedStores) {
+    for (const room of store.rooms) seededRoomKeys.add(`${store.name}|${room.name}`);
+  }
+  const roomTypes = db
+    .prepare(
+      `SELECT rt.id, rt.name, rt.daily_price_cents, s.name AS store_name
+       FROM boarding_room_types rt JOIN stores s ON s.id = rt.store_id`
+    )
+    .all();
+  const countInventory = db.prepare('SELECT COUNT(*) AS n FROM boarding_inventory WHERE room_type_id = ?');
+  const countActiveCages = db.prepare(
+    "SELECT COUNT(*) AS n FROM boarding_cages WHERE room_type_id = ? AND status = 'active'"
+  );
   let openedDays = 0;
   const openCalendar = db.transaction(() => {
     for (const roomType of roomTypes) {
-      const total = seedRoomCounts[roomType.name] || 1;
+      if (!seededRoomKeys.has(`${roomType.store_name}|${roomType.name}`)) continue;
+      if (countInventory.get(roomType.id).n > 0) continue;
+      const total = countActiveCages.get(roomType.id).n;
+      if (total < 1) continue;
       for (let offset = 0; offset < CALENDAR_DAYS; offset += 1) {
         const date = addDays(today, offset);
         const priceCents = isWeekendNight(date)

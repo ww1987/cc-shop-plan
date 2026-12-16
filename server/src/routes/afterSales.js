@@ -28,6 +28,22 @@ function normalizeText(value, { field, max, required = false }) {
   return text;
 }
 
+// 凭证仅允许 http/https 外链，避免 javascript:/data: 等协议进入前端 href（存储型 XSS）
+function normalizeEvidenceUrl(value) {
+  const text = normalizeText(value, { field: '凭证地址', max: 500 });
+  if (!text) return '';
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch (e) {
+    throw new HttpError(400, '凭证地址必须是合法的 http/https 链接');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new HttpError(400, '凭证地址必须是合法的 http/https 链接');
+  }
+  return text;
+}
+
 function detailOf(row) {
   const order = db.prepare('SELECT order_no FROM orders WHERE id = ?').get(row.order_id);
   return { ...A.serializeAfterSale(row), order_no: order ? order.order_no : null };
@@ -42,7 +58,7 @@ router.post('/', (req, res) => {
     throw new HttpError(400, `售后类型不合法，可选：${A.AFTER_SALE_TYPES.join(' / ')}`);
   }
   const reason = normalizeText(body.reason, { field: '申请原因', max: 500, required: true });
-  const evidenceUrl = normalizeText(body.evidenceUrl, { field: '凭证地址', max: 500 });
+  const evidenceUrl = normalizeEvidenceUrl(body.evidenceUrl);
 
   const run = db.transaction(() => {
     const item = db
@@ -59,8 +75,14 @@ router.post('/', (req, res) => {
     if (!SELLABLE_ORDER_STATUSES.includes(item.order_status)) {
       throw new HttpError(400, '该订单状态不可申请售后');
     }
-    if (item.order_status === 'completed' && !A.isWithinRefundWindow(item)) {
-      throw new HttpError(400, '已超过订单完成后的 7 天售后时限');
+    if (item.order_status === 'completed') {
+      // 完成时间缺失（旧库/异常数据）不放行，避免无限期售后（AC-AS-01）
+      if (!A.refundDeadline(item.completed_at)) {
+        throw new HttpError(400, '订单完成时间缺失，暂不可申请售后，请联系客服');
+      }
+      if (!A.isWithinRefundWindow(item)) {
+        throw new HttpError(400, '已超过订单完成后的 7 天售后时限');
+      }
     }
     if (A.findActiveAfterSale(item.id)) {
       throw new HttpError(409, '该商品售后处理中');

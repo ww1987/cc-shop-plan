@@ -34,10 +34,10 @@ function refundDeadline(completedAt) {
   return completedDate ? addDays(completedDate, REFUND_WINDOW_DAYS) : null;
 }
 
-// 7 天为自然日，含第 7 天：今天 <= 完成日 + 7
+// 7 天为自然日，含第 7 天：今天 <= 完成日 + 7；完成时间缺失时保守拒绝，不放行无限期申请
 function isWithinRefundWindow(order, today = shanghaiToday()) {
   const deadline = refundDeadline(order.completed_at);
-  if (!deadline) return true;
+  if (!deadline) return false;
   return today <= deadline;
 }
 

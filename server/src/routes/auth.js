@@ -9,7 +9,14 @@ const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,20}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function publicUser(u) {
-  return { id: u.id, username: u.username, email: u.email, role: u.role };
+  return {
+    id: u.id,
+    username: u.username,
+    email: u.email,
+    role: u.role,
+    // staff 需要知道归属门店用于门店工作台展示（A-09/G-04）
+    store_id: u.store_id === undefined ? null : u.store_id,
+  };
 }
 
 router.post('/register', (req, res) => {
