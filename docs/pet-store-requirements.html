@@ -52,7 +52,7 @@
 
 <header class="topbar">
   <h1>宠物商城（寄养 + 用品）需求分析</h1>
-  <div class="sub">cc-shop-plan · 宠物品类（寄养 + 用品） · 需求分析文档 v0.3（含美术风格需求） · 编制日期 2026-12-16</div>
+  <div class="sub">cc-shop-plan · 宠物品类（寄养 + 用品） · 需求分析文档 v0.4（房态细化到笼位） · 编制日期 2026-12-16</div>
 </header>
 
 <div class="layout">
@@ -79,7 +79,7 @@
 <th>内容</th>
 </tr></thead>
 <tbody>
-<tr><td>文档版本</td><td>v0.3（新增美术风格需求章节；7 项关键业务规则已确认，决策记录见 §11）</td></tr>
+<tr><td>文档版本</td><td>v0.4（房态细化到具体笼位；7 项关键业务规则已确认，决策记录见 §11）</td></tr>
 <tr><td>编写日期</td><td>2026-12-16</td></tr>
 <tr><td>输入依据</td><td>仓库 <code>cc-shop-plan</code> 的 <code>README.md</code>、<code>server/</code>、<code>client/</code> 源码；《cc-shop-plan 需求知识库》</td></tr>
 <tr><td>覆盖范围</td><td>目标用户与场景、范围与边界、核心业务流程、功能清单与优先级、验收标准、待确认问题、复用与新增能力、前端美术风格需求与 design tokens</td></tr>
@@ -87,7 +87,7 @@
 </tbody></table>
     <div class="note info">本文只做需求层结论，不涉及实现方案。所有涉及金额、时限、比例、规则的数值均为<strong>建议值</strong>，标注 <code>Q-xx</code> 的条目确认后才能写入验收基线。v0.2 起 7 项关键规则已由业务方确认，并固化到 §3.3 业务规则、§4 流程说明与 §6 验收标准，决策记录见 §11。</div>
     <h2 id="s1">1. 结论摘要</h2>
-    <ol><li><strong>定位变化</strong>：从"全品类演示商城"转为"宠物垂类商城"，业务由一条（用品零售）变为两条（<strong>寄养服务</strong> + <strong>用品零售</strong>），两条线共享账号、宠物档案与后台，但<strong>订单模型、状态机、履约方式不同，必须分开建模与结算</strong>。</li><li><strong>可复用面较大</strong>：账号与 JWT 鉴权、商品浏览/搜索/筛选/分页、购物车、用品下单与模拟支付、后台商品/分类/订单管理，现有代码均可直接或小改造复用（详见 §8）。</li><li><strong>真正的新增集中在三块</strong>：①宠物档案（寄养的前置条件）；②房型 × 日期的房态与预约单（含入住/离店/尾款）；③用品售后单。</li><li><strong>现有实现有一个必须修复的隐患</strong>：下单库存"先查后扣"且扣减无下限条件（<code>server/src/routes/orders.js</code>），并发下会超卖。寄养的"房态占用"是同类问题，且后果更直接（同一笼位被订两次），必须在需求层把"互斥"写成硬性验收标准。</li><li><strong>关键业务规则已于 v0.2 确认</strong>：按晚计费（离店日不计）、取消退款分档（48 小时外全退 / 48 小时内扣 50% / 入住当日不退款）、仅疫苗硬校验、售后完成后 7 天内、v1 不做 SKU、寄养独立表与独立状态机、房态与库存严格不超卖。相关规则已写入验收标准，P0 可按"算得对"验收；仍未关闭的阻塞项仅剩房态粒度（Q-B-01），见 §7。</li></ol>
+    <ol><li><strong>定位变化</strong>：从"全品类演示商城"转为"宠物垂类商城"，业务由一条（用品零售）变为两条（<strong>寄养服务</strong> + <strong>用品零售</strong>），两条线共享账号、宠物档案与后台，但<strong>订单模型、状态机、履约方式不同，必须分开建模与结算</strong>。</li><li><strong>可复用面较大</strong>：账号与 JWT 鉴权、商品浏览/搜索/筛选/分页、购物车、用品下单与模拟支付、后台商品/分类/订单管理，现有代码均可直接或小改造复用（详见 §8）。</li><li><strong>真正的新增集中在三块</strong>：①宠物档案（寄养的前置条件）；②房型 × 日期的房态与预约单（含入住/离店/尾款）；③用品售后单。</li><li><strong>现有实现有一个必须修复的隐患</strong>：下单库存"先查后扣"且扣减无下限条件（<code>server/src/routes/orders.js</code>），并发下会超卖。寄养的"房态占用"是同类问题，且后果更直接（同一笼位被订两次），必须在需求层把"互斥"写成硬性验收标准。</li><li><strong>关键业务规则已于 v0.2 确认</strong>：按晚计费（离店日不计）、取消退款分档（48 小时外全退 / 48 小时内扣 50% / 入住当日不退款）、仅疫苗硬校验、售后完成后 7 天内、v1 不做 SKU、寄养独立表与独立状态机、房态与库存严格不超卖。相关规则已写入验收标准，P0 可按"算得对"验收；原剩余阻塞项 Q-B-01 已于 v0.4 关闭（房态落到具体笼位），当前无阻塞级待确认项。</li></ol>
     <h2 id="s2">2. 目标用户与场景</h2>
     <h3>2.1 产品定位</h3>
     <p>面向养宠人群的<strong>单品类"服务 + 商品"商城</strong>：用户在同一账号下既可为宠物预约门店寄养，也可购买宠物用品；门店侧通过工作台完成预约确认、入住登记、离店结算；平台侧维护商品、房型与售后。</p>
@@ -168,7 +168,7 @@
 </tr></thead>
 <tbody>
 <tr><td>BR-01</td><td>寄养与用品是否同单结算</td><td><strong>不支持混合下单</strong>：寄养走预约单（独立表、独立状态机），用品走购物车订单，两套单据分开结算</td><td><span class="tag t-doc">已确认</span> 随 Q-M-02（v0.2）</td></tr>
-<tr><td>BR-02</td><td>寄养"库存"的定义</td><td>房型 × 日期的<strong>可售笼位数</strong>，按天占用；与商品 <code>stock</code> 不是同一概念，不复用 <code>products.stock</code></td><td>建议，待确认 Q-B-01</td></tr>
+<tr><td>BR-02</td><td>寄养"库存"的定义</td><td><strong>笼位级占用</strong>：每个笼位按日期独立占用，房型日可售数 = 该房型当日空闲笼位数；与商品 <code>stock</code> 不是同一概念，不复用 <code>products.stock</code></td><td><span class="tag t-doc">已确认</span> Q-B-01（v0.4）</td></tr>
 <tr><td>BR-03</td><td>计费口径</td><td>按"晚"计费（入住日至离店日的夜数，<strong>离店日不计费</strong>），页面展示"N 晚"与总额；12-20 入住、12-22 离店 = 2 晚；另含取消退款分档（见 §4.1）</td><td><span class="tag t-doc">已确认</span> Q-B-02、Q-B-07（v0.2）</td></tr>
 <tr><td>BR-04</td><td>一个预约的宠物数</td><td>一个预约对应 1 只宠物、1 个房型；多宠需多次预约或按"多宠同房"加价（P2）</td><td>建议，待确认 Q-B-03</td></tr>
 <tr><td>BR-05</td><td>宠物准入</td><td>预约与入住时<strong>只做疫苗硬校验</strong>：疫苗到期日 ≥ 离店日；未绝育、未驱虫、年龄下限等不做系统拦截，由门店线下判定并在档案/预约备注中记录</td><td><span class="tag t-doc">已确认</span> Q-B-04（v0.2）</td></tr>
@@ -176,6 +176,9 @@
 <tr><td>BR-07</td><td>价格快照</td><td>预约与用品订单均需保存下单时的价格/名称快照，后续改价不影响历史单（现有 <code>order_items</code> 已用 <code>product_name</code>/<code>price</code> 快照，可沿用）</td><td><span class="tag t-doc">复用</span>模式</td></tr>
 <tr><td>BR-08</td><td>商品规格（SKU）</td><td><strong>v1 不做 SKU</strong>：一个商品只有一个规格、一个价格、一个库存；后台不提供规格/SKU 维护入口</td><td><span class="tag t-doc">已确认</span> Q-P-03（v0.2）</td></tr>
 <tr><td>BR-09</td><td>库存与房态的并发要求</td><td><strong>严格不超卖</strong>：用品库存与寄养房态均不得为负值或重复占用；并发提交只允许按可用量成功，其余明确失败</td><td><span class="tag t-doc">已确认</span> Q-N-02（v0.2）</td></tr>
+<tr><td>BR-10</td><td>笼位与房型的关系</td><td>房型是<strong>定价与展示</strong>单位，笼位是<strong>占用与分配</strong>单位：一个房型下挂 N 个启用笼位，房型日可售数 = 当日该房型空闲笼位数；笼位有编号，可单独停用</td><td><span class="tag t-doc">已确认</span> Q-B-01（v0.4）</td></tr>
+<tr><td>BR-11</td><td>同一笼位日期不可重叠</td><td>以 <code>(cage_id, stay_date)</code> 唯一约束兜底：同一笼位同一晚只能有一条有效占用；占用、换笼、延期写入必须同事务并做冲突校验</td><td><span class="tag t-doc">已确认</span> Q-B-01（v0.4）</td></tr>
+<tr><td>BR-12</td><td>换笼规则</td><td>仅 <code>checked_in</code> 可换笼；新笼位须同门店、同适用物种，且<strong>剩余每晚均空闲</strong>；换笼释放旧笼位未发生日期、占用新笼位，并留换笼日志（原因、操作人、时间、原/新笼位）；v1 仅支持同房型换笼</td><td><span class="tag t-doc">已确认</span> Q-B-01（v0.4），跨房型差价见 Q-B-12</td></tr>
 </tbody></table>
     <h2 id="s4">4. 核心业务流程</h2>
     <h3>4.1 寄养：预约 → 支付 → 入住 → 离店 → 完成</h3>
@@ -183,7 +186,7 @@
     <pre><code>[用户] 选门店 → 选房型 → 选日期区间 → 系统校验可订性 → 填宠物/附加服务
    → 生成预约单(待支付) + 占用房态
    → [用户] 支付定金 → 已确认
-   → [门店] 入住登记 → 已入住
+   → [门店] 入住登记（分配具体笼位） → 已入住
    → [门店] 离店登记 + 尾款结算 → 已离店 → 已完成</code></pre>
     <p><strong>状态机（建议）</strong></p>
     <table>
@@ -195,25 +198,28 @@
 <th>守卫与副作用</th>
 </tr></thead>
 <tbody>
-<tr><td><code>pending_payment</code></td><td>待支付</td><td>用户创建预约</td><td>→ <code>confirmed</code>（支付成功）、→ <code>cancelled</code>（用户取消/超时）</td><td>创建时即占用房态；建议 30 分钟支付窗口，超时释放（Q-B-05）</td></tr>
-<tr><td><code>confirmed</code></td><td>已确认</td><td>支付定金成功（系统）</td><td>→ <code>checked_in</code>、→ <code>cancelled</code>、→ <code>rejected</code>、→ <code>no_show</code></td><td>取消/拒单需按政策退定金并释放房态</td></tr>
-<tr><td><code>checked_in</code></td><td>已入住</td><td>门店入住登记</td><td>→ <code>checked_out</code></td><td>校验疫苗有效、登记实际入住时间/体重/健康/随身物品</td></tr>
-<tr><td><code>checked_out</code></td><td>已离店（待结算）</td><td>门店离店登记</td><td>→ <code>completed</code></td><td>生成尾款与超期加收；未结清不可完成</td></tr>
+<tr><td><code>pending_payment</code></td><td>待支付</td><td>用户创建预约</td><td>→ <code>confirmed</code>（支付成功）、→ <code>cancelled</code>（用户取消/超时）</td><td>创建时锁定房型可售量（不绑笼位）；建议 30 分钟支付窗口，超时释放（Q-B-05）</td></tr>
+<tr><td><code>confirmed</code></td><td>已确认</td><td>支付定金成功（系统）</td><td>→ <code>checked_in</code>、→ <code>cancelled</code>、→ <code>rejected</code>、→ <code>no_show</code></td><td>取消/拒单按政策退定金并释放可售量与已预分配笼位</td></tr>
+<tr><td><code>checked_in</code></td><td>已入住</td><td>门店入住登记并绑定笼位</td><td>→ <code>checked_out</code></td><td>必须分配具体笼位并写入该区间逐晚占用；校验疫苗有效；登记实际时间/体重/健康/随身物品</td></tr>
+<tr><td><code>checked_out</code></td><td>已离店（待结算）</td><td>门店离店登记</td><td>→ <code>completed</code></td><td>结束笼位占用（未发生日期一并释放）；生成尾款与超期加收；未结清不可完成</td></tr>
 <tr><td><code>completed</code></td><td>已完成</td><td>尾款支付成功/门店确认结清</td><td>终态</td><td>可评价（P1）</td></tr>
-<tr><td><code>cancelled</code></td><td>已取消</td><td>用户取消</td><td>终态</td><td>释放房态、按政策退款</td></tr>
-<tr><td><code>rejected</code></td><td>已拒单</td><td>门店拒单</td><td>终态</td><td>释放房态、全额退定金、必填原因</td></tr>
-<tr><td><code>no_show</code></td><td>未到店</td><td>门店标记</td><td>终态</td><td>房态不返还、定金按政策处理（Q-B-06）</td></tr>
+<tr><td><code>cancelled</code></td><td>已取消</td><td>用户取消</td><td>终态</td><td>释放房型可售量与未发生日期的笼位占用；按政策退款</td></tr>
+<tr><td><code>rejected</code></td><td>已拒单</td><td>门店拒单</td><td>终态</td><td>同上（释放 + 全额退定金），必填原因</td></tr>
+<tr><td><code>no_show</code></td><td>未到店</td><td>门店标记</td><td>终态</td><td>已发生日期不回收，未发生日期的占用释放；定金按 Q-B-06 处理（待确认）</td></tr>
 </tbody></table>
     <p><strong>关键规则与校验点</strong></p>
     <ol>
       <li><strong>计费口径（已确认）</strong>：按"晚"计费，入住日至离店日之间的夜数为计费单位，<strong>离店日不计费</strong>；页面展示"N 晚"与总额（建议同时给出逐晚明细）。例：12-20 入住、12-22 离店 = 2 晚，房态占用 12-20、12-21 两晚。</li>
-      <li><strong>可订校验（提交前必须完成，前后端双校验）</strong>：日期合法（≥ 今天、结束 &gt; 开始、不超过最大预约天数）、房型该区间每日可售数 ≥ 1、宠物属于本人且疫苗有效期覆盖入住日至离店日、宠物数与房型容量匹配。</li>
+      <li><strong>可订校验（提交前必须完成，前后端双校验）</strong>：日期合法（≥ 今天、结束 &gt; 开始、不超过最大预约天数）、房型该区间<strong>每晚空闲笼位数 ≥ 1</strong>、宠物属于本人且疫苗有效期覆盖入住日至离店日、宠物数与笼位容量匹配。</li>
       <li><strong>宠物准入（已确认）</strong>：系统<strong>只做疫苗硬校验</strong>（疫苗到期日 ≥ 离店日）；未绝育、未驱虫、年龄下限、发情期等不做系统拦截，由门店线下判定并在宠物档案或预约备注中记录。</li>
-      <li><strong>房态互斥（已确认：严格不超卖）</strong>：同一房型同一日期不得超卖；并发提交只允许按剩余可售量成功，其余明确失败（验收 AC-B-01）；占用与释放必须在同一事务内完成。</li>
+      <li><strong>房态互斥（已确认：笼位级，严格不超卖）</strong>：预约创建时按夜扣减房型可售量（<strong>不绑笼位</strong>）；入住登记时分配具体笼位并写入该区间逐晚占用；<strong>同一笼位同一晚不得有两条有效占用</strong>（验收 AC-B-01、AC-B-18）。占用与释放必须在同一事务内完成。</li>
       <li><strong>取消政策（已确认）</strong>：距入住 &gt; 48 小时取消，<strong>全额退还定金</strong>；≤ 48 小时且非入住当日取消，<strong>退还 50% 定金</strong>；<strong>入住当日取消不退还定金</strong>（0%）。任何取消都必须释放对应日期房态。</li>
       <li><strong>超期加收</strong>：实际离店日 &gt; 预约离店日，按超期晚数 × 房型日价加收，需在离店页展示明细（Q-B-08）。</li>
       <li><strong>附加服务</strong>：加餐、遛狗、洗澡、接送等按次/按天计价，作为预约子项保存价格快照（P1，Q-B-09）。</li>
       <li><strong>入住前置</strong>：仅 <code>confirmed</code> 可入住；未支付不可入住；入住登记需记录随身物品清单以界定责任。</li>
+      <li><strong>笼位分配（已确认）</strong>：入住时必须绑定一个具体笼位，系统按"同房型、同适用物种、区间全空闲"给出可选列表并推荐；未绑定笼位不得置为 <code>checked_in</code>；已预分配但未入住的预约在取消/拒单时释放笼位。</li>
+      <li><strong>换笼（已确认）</strong>：仅入住期间可换笼；新笼位须剩余每晚全空闲，换笼事务内释放旧笼位、占用新笼位并写日志；换笼不改变预约金额；v1 不允许跨房型换笼（跨房型差价见 Q-B-12）。</li>
+      <li><strong>占用释放</strong>：取消/拒单释放可售量与未发生日期的笼位占用；离店按实际离店日结束占用并释放剩余日期；未到店仅释放未发生日期（已发生日期不回收）。</li>
     </ol>
     <h3>4.2 用品：浏览 → 加购 → 下单 → 支付 → 发货 → 收货 → 售后</h3>
     <p><strong>主链路（沿用现有实现）</strong></p>
@@ -246,11 +252,12 @@
 </tr></thead>
 <tbody>
 <tr><td>每日待办</td><td>店员</td><td>今日待入住、今日待离店、待确认/待处理预约、超时未支付单</td></tr>
-<tr><td>预约确认与拒单</td><td>店员</td><td>拒单必须填原因并触发退款与房态释放</td></tr>
-<tr><td>入住登记</td><td>店员</td><td>核验宠物与疫苗、记录实际时间/体重/健康/随身物品</td></tr>
+<tr><td>预约确认与拒单</td><td>店员</td><td>拒单必须填原因并触发退款，释放房型可售量与已预分配的笼位</td></tr>
+<tr><td>入住登记</td><td>店员</td><td>核验宠物与疫苗、<strong>分配具体笼位</strong>、记录实际时间/体重/健康/随身物品</td></tr>
 <tr><td>在住记录</td><td>店员（P2）</td><td>喂食、遛狗、照片记录，供用户查看</td></tr>
-<tr><td>离店结算</td><td>店员</td><td>尾款 + 超期加收明细，结清后完成</td></tr>
-<tr><td>房型与价格日历</td><td>管理员</td><td>按日期维护可售数量与价格（节假日加价）</td></tr>
+<tr><td>换笼</td><td>店员</td><td>在住期间更换笼位：校验剩余日期全空闲，释放旧笼位、占用新笼位并留日志</td></tr>
+<tr><td>离店结算</td><td>店员</td><td>结束笼位占用并释放剩余日期；尾款 + 超期加收明细，结清后完成</td></tr>
+<tr><td>房型、笼位与价格日历</td><td>管理员</td><td>维护房型与笼位（增删、停用）、按日期维护可售量与价格（节假日加价）；有未来占用的笼位不可停用</td></tr>
 <tr><td>用品订单发货</td><td>管理员</td><td>状态流转 <code>paid → shipped → completed</code>（现有）</td></tr>
 <tr><td>售后处理</td><td>管理员</td><td>审批、退款金额、拒绝原因</td></tr>
 <tr><td>账号与门店</td><td>管理员（P1）</td><td>店员账号、门店归属、启停用</td></tr>
@@ -317,16 +324,18 @@
 <tbody>
 <tr><td>B-01</td><td>门店列表与详情</td><td>访客/用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>名称、地址、营业时间、电话、服务范围、图片</td></tr>
 <tr><td>B-02</td><td>房型列表与详情（猫舍/犬舍/豪华间）</td><td>访客/用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>日价、容量、面积、设施、适用物种</td></tr>
-<tr><td>B-03</td><td>按日期的房态与价格日历</td><td>系统/管理员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>房型 × 日期 → 可售数、价格</td></tr>
+<tr><td>B-03</td><td>按日期的房态与价格日历</td><td>系统/管理员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>房型 × 日期 → 空闲笼位数、价格</td></tr>
+<tr><td>B-03a</td><td>笼位管理（房型下增删笼位、编号、停用）</td><td>管理员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>笼位是占用单位；有未来占用不可停用/删除</td></tr>
 <tr><td>B-04</td><td>可订性校验（日期/房态/宠物/容量）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>提交前后端双校验</td></tr>
 <tr><td>B-05</td><td>创建预约单（含附加服务）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>保存价格快照，占用房态</td></tr>
 <tr><td>B-06</td><td>支付定金</td><td>用户</td><td>P0</td><td>【新增/模式复用】</td><td>复用"模拟支付"交互，独立接口</td></tr>
 <tr><td>B-07</td><td>取消预约（按政策退款、释放房态）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>48 小时分档退款（见 §4.1、BR-03）</td></tr>
 <tr><td>B-08</td><td>预约列表与详情（进度条）</td><td>用户</td><td>P0</td><td><span class="tag t-sug">改造</span></td><td>复用 <code>OrderDetail.vue</code> 的 <code>el-steps</code> 形态</td></tr>
 <tr><td>B-09</td><td>门店确认/拒单</td><td>店员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>拒单必填原因，触发退款与释放</td></tr>
-<tr><td>B-10</td><td>入住登记</td><td>店员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>实际时间、体重、健康、随身物品</td></tr>
+<tr><td>B-10</td><td>入住登记（含分配笼位）</td><td>店员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>必须绑定具体笼位；实际时间、体重、健康、随身物品</td></tr>
+<tr><td>B-10a</td><td>换笼（在住期间）</td><td>店员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>剩余日期全空闲；释放旧笼位、占用新笼位、留日志</td></tr>
 <tr><td>B-11</td><td>在住记录/日报</td><td>店员</td><td>P2</td><td><span class="tag t-sug">新增</span></td><td>文字 + 图片 URL</td></tr>
-<tr><td>B-12</td><td>离店结算（尾款、超期加收）</td><td>店员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>明细可追溯</td></tr>
+<tr><td>B-12</td><td>离店结算（尾款、超期加收）</td><td>店员</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>结束占用并释放剩余日期；明细可追溯</td></tr>
 <tr><td>B-13</td><td>候补/等待名单</td><td>用户</td><td>P2</td><td><span class="tag t-sug">新增</span></td><td>满房登记，释放时通知</td></tr>
 <tr><td>B-14</td><td>预约评价</td><td>用户</td><td>P1</td><td><span class="tag t-sug">新增</span></td><td>完成后可评，后台可回复（P2）</td></tr>
 <tr><td>B-15</td><td>门店工作台（今日待办）</td><td>店员</td><td>P1</td><td><span class="tag t-sug">新增</span></td><td>入住/离店/待确认聚合</td></tr>
@@ -409,7 +418,7 @@
 <tbody>
 <tr><td>A-01</td><td>商品 / 分类管理</td><td>P0</td><td><span class="tag t-doc">复用</span></td><td><code>admin.js</code> + <code>ProductManage.vue</code> / <code>CategoryManage.vue</code></td></tr>
 <tr><td>A-02</td><td>门店管理</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>基础信息与启停用</td></tr>
-<tr><td>A-03</td><td>房型与价格日历管理</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>批量设置日期区间可售数与价格</td></tr>
+<tr><td>A-03</td><td>房型、笼位与价格日历管理</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>批量设置日期区间可售数与价格；维护笼位编号与启停用</td></tr>
 <tr><td>A-04</td><td>预约单管理（确认/拒单/入住/离店）</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>门店工作台与后台共用状态流转</td></tr>
 <tr><td>A-05</td><td>用品订单管理与状态流转</td><td>P0</td><td><span class="tag t-doc">复用</span></td><td><code>OrderManage.vue</code>，需加筛选与分页</td></tr>
 <tr><td>A-06</td><td>售后管理</td><td>P0</td><td><span class="tag t-sug">新增</span></td><td>—</td></tr>
@@ -442,7 +451,7 @@
 <th>预期</th>
 </tr></thead>
 <tbody>
-<tr><td>AC-B-01</td><td>房型 A 在 D1–D3 只剩 1 个可售笼位</td><td>两个用户并发提交相同日期区间的预约</td><td>仅 1 单创建成功；另一单返回"所选日期已满"；房态剩余归 0；不产生负库存</td></tr>
+<tr><td>AC-B-01</td><td>房型 A 在 D1–D3 区间只剩 1 个空闲笼位</td><td>两个用户并发提交相同日期区间的预约</td><td>仅 1 单创建成功；另一单返回"所选日期已满"；房型可售数归 0；不产生负库存（笼位级，Q-B-01）</td></tr>
 <tr><td>AC-B-02</td><td>—</td><td>提交开始日期早于今天 / 结束日期 ≤ 开始日期 / 超出最大可预约天数</td><td>三类情况均被拒绝，提示对应具体原因；不产生预约单、不占房态</td></tr>
 <tr><td>AC-B-03</td><td>宠物疫苗到期日早于离店日</td><td>选择该宠物提交预约</td><td>该宠物不可选或提交被拒，提示"疫苗有效期需覆盖整个寄养期间"</td></tr>
 <tr><td>AC-B-04</td><td>预约处于 <code>pending_payment</code></td><td>尝试办理入住</td><td>拒绝，提示需先完成定金支付；状态不变</td></tr>
@@ -452,8 +461,8 @@
 <tr><td>AC-B-06b</td><td>预约 <code>confirmed</code>，当前为入住当日</td><td>用户取消</td><td>状态置 <code>cancelled</code>，房态释放，<strong>定金不退还（0%）</strong>，取消前需二次确认并明示"当日取消不退款"</td></tr>
 <tr><td>AC-B-07</td><td>预约 <code>pending_payment</code> 超过支付窗口</td><td>系统/人工触发超时处理</td><td>状态置 <code>cancelled</code>，房态释放（Q-B-05）</td></tr>
 <tr><td>AC-B-08</td><td>预约 <code>confirmed</code></td><td>门店拒单（未填原因）</td><td>拒绝提交；填写原因后可拒单，状态置 <code>rejected</code>，房态释放并全额退定金</td></tr>
-<tr><td>AC-B-09</td><td>预约 <code>confirmed</code> 且宠物疫苗有效</td><td>门店入住登记</td><td>状态置 <code>checked_in</code>，记录实际入住时间、体重、健康备注、随身物品清单；用户详情可见</td></tr>
-<tr><td>AC-B-10</td><td>预约 <code>checked_in</code>，实际离店晚于预约离店 2 晚</td><td>门店离店登记</td><td>尾款 = 尾款基数 + 2 × 房型日价；明细可见；状态置 <code>checked_out</code></td></tr>
+<tr><td>AC-B-09</td><td>预约 <code>confirmed</code> 且宠物疫苗有效</td><td>门店入住登记并分配笼位</td><td>状态置 <code>checked_in</code>；记录实际入住时间、体重、健康备注、随身物品清单；绑定笼位后该区间逐晚占用生效；用户详情可见</td></tr>
+<tr><td>AC-B-10</td><td>预约 <code>checked_in</code>，实际离店晚于预约离店 2 晚</td><td>门店离店登记</td><td>尾款 = 尾款基数 + 2 × 房型日价；占用延长至实际离店日、剩余日期释放；明细可见；状态置 <code>checked_out</code></td></tr>
 <tr><td>AC-B-11</td><td>预约 <code>checked_out</code>，尾款未结清</td><td>直接置 <code>completed</code></td><td>拒绝，提示需先结清尾款</td></tr>
 <tr><td>AC-B-12</td><td>预约已 <code>completed</code> / <code>cancelled</code> / <code>rejected</code></td><td>再次变更状态</td><td>拒绝，状态不变（终态不可流转）</td></tr>
 <tr><td>AC-B-13</td><td>用户 A 登录</td><td>访问用户 B 的预约详情/取消接口</td><td>返回无权限或不存在；不得返回 B 的宠物与联系方式</td></tr>
@@ -461,6 +470,14 @@
 <tr><td>AC-B-15</td><td>房型日价 ¥100</td><td>选择 2026-12-20 入住、2026-12-22 离店</td><td>页面显示"共 2 晚"，预约总额 ¥200；离店日 12-22 不计费；房态仅占用 12-20、12-21</td></tr>
 <tr><td>AC-B-16</td><td>宠物未绝育、未驱虫、年龄偏小，但疫苗在有效期内</td><td>提交预约</td><td>系统不做拦截，预约正常创建；只有疫苗到期日早于离店日时被拒（与 AC-B-03 一致）</td></tr>
 <tr><td>AC-B-17</td><td>用户同时存在寄养预约与用品订单</td><td>分别查看"我的预约"与"我的订单"，并调用各自列表接口</td><td>两类单据互不混入：预约不出现在用品订单列表，用品订单不占用房态，状态互不影响</td></tr>
+<tr><td>AC-B-18</td><td>笼位 C1 在 12-20 至 12-22 已被预约 O1 在住占用</td><td>对同一笼位 C1 的相同日期再次绑定（并发两个入住登记同时选 C1）</td><td>仅 1 次绑定成功；另一请求返回"该笼位已被占用"；<code>UNIQUE(cage_id, stay_date)</code> 不被破坏，逐晚占用无重复</td></tr>
+<tr><td>AC-B-19</td><td>预约 <code>confirmed</code>，门店办理入住但未选择笼位</td><td>提交入住登记</td><td>拒绝并提示"请先分配笼位"；状态仍为 <code>confirmed</code>；分配成功后状态置 <code>checked_in</code>，笼位对应每晚变为占用</td></tr>
+<tr><td>AC-B-20</td><td>预约在住，笼位 C1，剩余 2 晚；C2 同房型且剩余 2 晚空闲</td><td>换笼至 C2</td><td>旧笼位 C1 剩余 2 晚释放、C2 对应 2 晚占用；预约金额不变；换笼日志含原/新笼位、操作人、原因、时间</td></tr>
+<tr><td>AC-B-21</td><td>预约在住，剩余 2 晚；目标笼位 C3 其中 1 晚已被占用</td><td>换笼至 C3</td><td>拒绝并提示具体冲突日期；不产生部分占用或脏数据</td></tr>
+<tr><td>AC-B-22</td><td>预约 <code>pending_payment</code> / <code>confirmed</code>（未入住，已预分配笼位）</td><td>用户取消或门店拒单</td><td>房型可售量恢复；已预分配笼位的未发生日期占用全部释放；已入住订单不可直接取消</td></tr>
+<tr><td>AC-B-23</td><td>预约 <code>checked_in</code>，实际离店晚于预约离店 2 晚且后续笼位可用</td><td>离店登记</td><td>占用延长至实际离店日；尾款含 2 晚加收；离店后无未释放占用</td></tr>
+<tr><td>AC-B-24</td><td>预约 <code>checked_in</code>，实际离店晚 2 晚但后续笼位已被占用</td><td>离店登记</td><td>提示"后续日期笼位不足，请先换笼或调整离店日期"；不得完成离店结算；不得覆盖他人占用</td></tr>
+<tr><td>AC-B-25</td><td>笼位 C1 在未来日期存在有效占用</td><td>管理员停用或删除 C1</td><td>拒绝并提示存在的占用日期；无未来占用的笼位可正常停用，停用后不出现在可分配列表</td></tr>
 </tbody></table>
     <h3>6.2 宠物档案</h3>
     <table>
@@ -549,7 +566,7 @@
 <th>阻塞度</th>
 </tr></thead>
 <tbody>
-<tr><td>Q-B-01</td><td>房态最小粒度：按"房型 × 日"计数，还是按"具体笼位"分配？</td><td>按房型 × 日计数，入住时分配具体笼位</td><td>阻塞</td></tr>
+<tr><td>Q-B-01</td><td>房态最小粒度：按"房型 × 日"计数，还是按"具体笼位"分配？</td><td>按具体笼位：预约锁房型可售量，入住绑定笼位，同笼位同日期不可重叠</td><td><span class="tag t-doc">已关闭</span> v0.4</td></tr>
 <tr><td>Q-B-02</td><td>计费口径：按晚（离店日不计）还是按天（含离店日）？</td><td>按晚计费，离店日不计费</td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
 <tr><td>Q-B-03</td><td>一个预约能否含多只宠物同房？</td><td>v1 一单一宠</td><td>高</td></tr>
 <tr><td>Q-B-04</td><td>准入规则：除疫苗外，是否系统强制"绝育/驱虫/年龄下限"？</td><td>仅疫苗有效期硬校验，其余线下判定并备注</td><td><span class="tag t-doc">已关闭</span> v0.2</td></tr>
@@ -560,6 +577,7 @@
 <tr><td>Q-B-09</td><td>附加服务清单与计价方式（按次/按天）</td><td>加餐/遛狗/洗澡/接送，按次</td><td>中</td></tr>
 <tr><td>Q-B-10</td><td>提前入住 / 延后到店是否允许、是否计费</td><td>允许同日提前，延时到店不影响房态</td><td>中</td></tr>
 <tr><td>Q-B-11</td><td>是否需要押金（与定金区分）与损坏赔偿</td><td>v1 不做押金</td><td>中</td></tr>
+<tr><td>Q-B-12</td><td>换笼是否允许跨房型、是否补差价？</td><td>v1 仅同房型换笼且不改价；跨房型按差价多退少补</td><td>中</td></tr>
 </tbody></table>
     <h3>7.2 范围与模型</h3>
     <table>
@@ -676,10 +694,10 @@
 </tr></thead>
 <tbody>
 <tr><td>宠物档案表与接口</td><td><code>pets</code>（user_id、物种、品种、体重、绝育、疫苗到期日、备注）</td><td>PET-01 ~ PET-05</td></tr>
-<tr><td>门店与房型表</td><td><code>stores</code>、<code>boarding_room_types</code>（日价、容量、适用物种）</td><td>B-01、B-02、A-02</td></tr>
-<tr><td>房态/价格日历</td><td><code>boarding_room_inventory</code>（房型 × 日期 → 可售数、价格）或等价占用表</td><td>B-03、A-03</td></tr>
-<tr><td>预约单与子项</td><td><code>boarding_orders</code>、<code>boarding_order_items</code>（附加服务与价格快照）</td><td>B-05 ~ B-12</td></tr>
-<tr><td>预约状态机接口</td><td>创建/支付/取消/确认/拒单/入住/离店/结算/完成，含守卫</td><td>B-04 ~ B-12、A-04</td></tr>
+<tr><td>门店与房型表</td><td><code>stores</code>、<code>boarding_room_types</code>（日价、容量、适用物种）、<code>boarding_cages</code>（笼位编号、所属房型、启停用状态）</td><td>B-01、B-02、B-03a、A-02</td></tr>
+<tr><td>笼位占用与价格日历</td><td><code>boarding_cage_occupancy</code>（<code>cage_id</code> × <code>stay_date</code> 逐晚占用，<code>UNIQUE(cage_id, stay_date)</code> 兜底）+ 房型 × 日期价格表（节假日加价）</td><td>B-03、A-03</td></tr>
+<tr><td>预约单与子项</td><td><code>boarding_orders</code>（含 <code>room_type_id</code>、<code>assigned_cage_id</code>、价格快照）、<code>boarding_order_items</code>（附加服务）、<code>boarding_cage_changes</code>（换笼日志）</td><td>B-05 ~ B-12</td></tr>
+<tr><td>预约状态机接口</td><td>创建/支付/取消/确认/拒单/入住（分配笼位）/换笼/离店（释放）/结算/完成，含守卫</td><td>B-04 ~ B-12、A-04</td></tr>
 <tr><td>门店工作台</td><td>今日待办聚合页 + 入住/离店表单</td><td>B-09 ~ B-12、B-15</td></tr>
 <tr><td>售后表与接口</td><td><code>after_sales</code>（订单行、类型、原因、凭证、金额、状态、审批记录）</td><td>AS-01 ~ AS-07</td></tr>
 <tr><td>站内消息</td><td>消息表 + 顶部入口（P1）</td><td>N-01</td></tr>
@@ -712,8 +730,8 @@
 </tr></thead>
 <tbody>
 <tr><td>切片 1：垂类化 + 宠物档案</td><td>宠物类目/商品种子、商品属性扩展（无 SKU）、上下架、宠物档案 CRUD、staff 角色骨架；修复现有用品下单的库存并发缺陷</td><td>可注册登录、建档、按宠物类目浏览与购买用品且严格不超卖；AC-PET-01/02、AC-O-01/02/04/06/07、AC-AUTH-02/03 通过</td></tr>
-<tr><td>切片 2：寄养可订与预约</td><td>依赖切片 1：门店/房型、房态日历、可订校验、按晚计费、创建预约、定金支付、分档取消退款</td><td>同一房型同日期不可超卖；按晚计价正确；三档取消退款正确；AC-B-01/02/03/05/06/06a/06b/07/15/16/17 通过</td></tr>
-<tr><td>切片 3：履约与结算</td><td>依赖切片 2：确认/拒单、入住登记、离店结算与超期加收、预约进度展示</td><td>状态按 §4.1 推进、金额可追溯且使用下单快照；AC-B-04/08/09/10/11/12/13/14 通过</td></tr>
+<tr><td>切片 2：寄养可订与预约</td><td>依赖切片 1：门店/房型、笼位表与逐晚占用唯一约束、可订校验（按空闲笼位数）、按晚计费、创建预约、定金支付、分档取消退款</td><td>同一笼位同日期不可重叠、房型不超卖；按晚计价正确；三档取消退款正确；AC-B-01/02/03/05/06/06a/06b/07/15/16/17/18 通过</td></tr>
+<tr><td>切片 3：履约与结算</td><td>依赖切片 2：确认/拒单、入住分配笼位、换笼、离店释放与超期加收、预约进度展示</td><td>入住必绑笼位、换笼无重叠、离店释放完整；状态按 §4.1 推进、金额用下单快照；AC-B-04/08/09/10/11/12/13/14/19/20/21/22/23/24/25 通过</td></tr>
 <tr><td>切片 4：售后闭环</td><td>依赖切片 1 的用品订单：售后申请、7 天时限校验、审批、模拟退款、进度展示</td><td>完成一次完整售后，时限边界正确；AC-AS-01~05、AC-AS-07、AC-AS-08 通过</td></tr>
 </tbody></table>
     <div class="note info">切片顺序的理由：寄养的前置是宠物档案，用品售后依赖订单完成态；先把"能订且不超卖"做实，再补履约与售后，可保证每个切片都能独立演示。</div>
@@ -981,8 +999,9 @@
 <tr><td>D-05</td><td>商品规格</td><td>v1 不做 SKU：一商品一规格、一价格、一库存，后台无 SKU 维护</td><td>BR-08、AC-O-07</td></tr>
 <tr><td>D-06</td><td>寄养数据模型</td><td>寄养使用独立表与独立状态机，不复用 <code>orders</code>；与用品单据分开建模与结算</td><td>BR-01、§8.3、AC-B-17</td></tr>
 <tr><td>D-07</td><td>并发与超卖</td><td>房态与库存严格不超卖：禁止"先查后扣"，并发提交按可用量成功、其余失败</td><td>BR-09、§4.1、AC-B-01、AC-O-01</td></tr>
+<tr><td>D-08</td><td>房态粒度与小笼位模型</td><td>房态落到<strong>具体笼位</strong>：预约只锁房型可售量，入住时绑定笼位；同一笼位同一晚不可重叠；在住可换笼（同房型）；取消/拒单/离店按规则释放占用</td><td>BR-02、BR-10~12、§4.1、§4.3、§5.3、§8.3、AC-B-18~25</td></tr>
 </tbody></table>
-    <div class="note">仍未关闭的阻塞项仅剩 <strong>Q-B-01（房态最小粒度：按房型 × 日计数，还是分配到具体笼位）</strong>；该问题不影响切片 2 的"按房型 × 日计数"实现路线，可在入住登记设计前确认。</div>
+    <div class="note">当前无阻塞级待确认项。影响笼位模型落地的剩余问题为 <strong>Q-B-05（支付窗口与超时取消）、Q-B-06（未到店定金与占用处理）、Q-B-08（超期加收上限）、Q-B-12（是否允许跨房型换笼）</strong>，均不阻塞切片 2/3 的主链路实现。</div>
     <h2 id="s12">12. 变更记录</h2>
     <table>
 <thead><tr>
@@ -994,12 +1013,13 @@
 <tr><td>v0.1</td><td>2026-12-16</td><td>首版：基于 README 与现有代码输出宠物垂类（寄养 + 用品）需求分析；待评审确认 §7 中阻塞级问题</td></tr>
 <tr><td>v0.2</td><td>2026-12-16</td><td>业务方确认 7 项关键规则（按晚计费、分档取消退款、仅疫苗硬校验、售后 7 天、不做 SKU、寄养独立表与状态机、严格不超卖）：更新 BR-01/03/05、新增 BR-08/09，重写 §4.1 规则、§4.2 售后时限，新增 AC-B-06a/06b/15/16/17、AC-O-07、AC-AS-08 并修订 AC-B-06、AC-O-01、AC-AS-01，关闭 Q-B-02/04/07、Q-M-01/02、Q-P-03、Q-AS-02、Q-N-02，新增 §10 已确认决策（v0.3 起为 §11）</td></tr>
 <tr><td>v0.3</td><td>2026-12-16</td><td>新增 §10「前端美术风格需求分析」：风格定位与关键词、用户情绪目标、色彩/字体/圆角/图标/插画/图片原则、7 类关键页面的视觉与文案语气、空/加载/错误状态、可访问性与响应式、13 条可验收风格标准（AC-UI-01~13）与 design tokens 建议；原 §10/§11 顺延为 §11/§12</td></tr>
+<tr><td>v0.4</td><td>2026-12-16</td><td>Q-B-01 确认房态落到具体笼位：更新 BR-02/BR-10~12，重写 §4.1 状态机守卫与关键规则（笼位分配、换笼、占用释放），补 §4.3 换笼与笼位维护、§5.3 B-03a/B-10a、§5.8 A-03、§8.3 笼位与占用表、AC-B-18~25，新增 Q-B-12（跨房型换笼），关闭 Q-B-01，新增决策 D-08</td></tr>
 </tbody></table>
   </main>
 </div>
 
 <footer>
-  宠物商城（寄养 + 用品）需求分析 · v0.3 · 2026-12-16 · 依据 <code>cc-shop-plan</code> 的 README 与 server/、client/ 源码编写；7 项关键规则已确认，含前端美术风格基线。
+  宠物商城（寄养 + 用品）需求分析 · v0.4 · 2026-12-16 · 依据 <code>cc-shop-plan</code> 的 README 与 server/、client/ 源码编写；7 项关键规则已确认，房态细化到笼位。
 </footer>
 
 </body>
