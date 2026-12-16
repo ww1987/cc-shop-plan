@@ -1,7 +1,9 @@
 const path = require('path');
 const Database = require('better-sqlite3');
 
-const db = new Database(path.join(__dirname, '..', 'shop.db'));
+// 数据库路径可注入（测试用独立库 / :memory:），默认仍为 server/shop.db
+const dbFile = process.env.DB_PATH || path.join(__dirname, '..', 'shop.db');
+const db = new Database(dbFile);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -94,6 +96,13 @@ for (const [column, ddl] of productMigrations) {
 }
 
 db.exec(`
+-- 种子迁移标记：避免重启时重复补数据 / 覆盖管理员的删除意图
+CREATE TABLE IF NOT EXISTS seed_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS stores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE,
@@ -312,15 +321,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_after_sales_active_item ON after_sales(ord
   WHERE status IN ('applied', 'approved', 'refunded');
 `);
 
-// 旧库一次性回填：为已存在的 active 笼位占用补齐逐晚行，保证唯一约束真正生效
-const occupancyCount = db.prepare('SELECT COUNT(*) AS n FROM boarding_cage_occupancy').get().n;
-if (occupancyCount === 0) {
-  const activeAssignments = db
-    .prepare(
-      `SELECT id, booking_id, cage_id, check_in_date, check_out_date
-       FROM boarding_cage_assignments WHERE status = 'active'`
-    )
-    .all();
+// 每次启动为 active 笼位占用幂等补齐逐晚行：兼容「部分已回填」的历史库，保证唯一约束始终生效
+const activeAssignments = db
+  .prepare(
+    `SELECT id, booking_id, cage_id, check_in_date, check_out_date
+     FROM boarding_cage_assignments WHERE status = 'active'`
+  )
+  .all();
+if (activeAssignments.length) {
   const insertOccupancy = db.prepare(
     `INSERT OR IGNORE INTO boarding_cage_occupancy (cage_id, stay_date, booking_id, assignment_id)
      VALUES (?, ?, ?, ?)`

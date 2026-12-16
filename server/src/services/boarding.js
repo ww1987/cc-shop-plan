@@ -269,8 +269,8 @@ function insertCageAssignment(booking, cage) {
 
 /**
  * 超期离店：把当前 active 占用的区间延长到实际离店日。
- * 新增日期逐晚写入占用，若与其它预约冲突则由唯一约束抛 409（AC-B-23/24），
- * 冲突时不改变预约状态，由调用方事务整体回滚。
+ * 新增日期逐晚写入笼位占用，并同步扣减房型可售数（保持「可售数 = 空闲笼位数」BR-11）。
+ * 任一晚笼位或房态不足都抛 409，由调用方事务整体回滚（AC-B-23/24）。
  */
 function extendCageAssignment(bookingId, newCheckOutDate) {
   const assignment = db
@@ -283,6 +283,8 @@ function extendCageAssignment(bookingId, newCheckOutDate) {
     throw new HttpError(409, '该预约没有在住笼位占用，无法登记超期离店，请先换笼');
   }
   if (newCheckOutDate <= assignment.check_out_date) return assignment;
+
+  const extensionDates = enumerateStayDates(assignment.check_out_date, newCheckOutDate);
   insertCageOccupancy(
     assignment.id,
     bookingId,
@@ -290,6 +292,24 @@ function extendCageAssignment(bookingId, newCheckOutDate) {
     assignment.check_out_date,
     newCheckOutDate
   );
+
+  const getInventory = db.prepare(
+    'SELECT available_count FROM boarding_inventory WHERE room_type_id = ? AND stay_date = ?'
+  );
+  const decInventory = db.prepare(
+    `UPDATE boarding_inventory SET available_count = available_count - 1
+     WHERE room_type_id = ? AND stay_date = ? AND available_count >= 1`
+  );
+  for (const date of extensionDates) {
+    const row = getInventory.get(assignment.room_type_id, date);
+    // 该晚未开放房态（历史日期已不可再售）时无需扣减；已开放但已售满则拒绝超期
+    if (!row) continue;
+    if (row.available_count < 1) {
+      throw new HttpError(409, `后续日期笼位不足（${date}），请先换笼或调整离店日期`);
+    }
+    decInventory.run(assignment.room_type_id, date);
+  }
+
   db.prepare('UPDATE boarding_cage_assignments SET check_out_date = ? WHERE id = ?').run(
     newCheckOutDate,
     assignment.id

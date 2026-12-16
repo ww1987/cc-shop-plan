@@ -91,7 +91,8 @@ router.get('/cages', (req, res) => {
     throw new HttpError(404, '房型不存在');
   }
 
-  // 换笼场景排除当前预约自身的占用，避免把「自己住的笼位」判为冲突
+  // 换笼场景排除当前预约自身的占用，避免把「自己住的笼位」判为冲突；
+  // 前端换笼选笼时应显式传入 excludeBookingId，入住选笼不传（契约切片 3 §14）
   const excludeBookingId =
     req.query.excludeBookingId === undefined || req.query.excludeBookingId === ''
       ? null
@@ -324,6 +325,10 @@ router.post('/bookings/:id/check-out', (req, res) => {
     if (booking.status !== 'checked_in') throw new HttpError(400, '当前预约状态不可办理离店');
     if (actualDate < booking.check_in_date) {
       throw new HttpError(400, '实际离店日期不能早于入住日期');
+    }
+    // 不能提前登记未来离店：否则会提前释放笼位与房态（N-03）
+    if (actualDate > B.shanghaiToday()) {
+      throw new HttpError(400, '实际离店日期不能晚于今天');
     }
 
     const settlement = B.computeSettlement(booking, actualDate);
