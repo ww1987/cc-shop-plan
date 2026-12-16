@@ -110,6 +110,27 @@ test('管理端库存按绝对值设置：未传不改、null 拒绝、显式覆
   assert.equal(absolute.body.data.stock, 50);
 });
 
+test('并发加购同一新商品不返回 500，数量合并成功（M-03）', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const product = await api.createProduct(admin, { name: '并发加购商品', price: 10, stock: 100 });
+
+  const results = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      api.request(app).post('/api/cart').set(auth(user.token)).send({ productId: product.id, quantity: 1 })
+    )
+  );
+  assert.deepEqual(
+    results.map((res) => res.status),
+    [200, 200, 200, 200, 200],
+    `并发加购不应出现 500：${results.map((res) => res.status).join(',')}`
+  );
+
+  const cart = await api.request(app).get('/api/cart').set(auth(user.token));
+  assert.equal(cart.body.data.length, 1);
+  assert.equal(cart.body.data[0].quantity, 5, '并发加购应合并到同一行');
+});
+
 test('订单状态机：只能按 待支付→已支付→已发货→已完成 流转，完成时间落库', async () => {
   const admin = await api.login('admin', 'admin123');
   const user = await api.newUser();

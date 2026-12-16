@@ -66,7 +66,8 @@ router.post('/', async (req, res) => {
     const cart = await tx.all(
       `SELECT ci.product_id, ci.quantity, p.name, p.price_cents, p.stock, p.status
        FROM cart_items ci JOIN products p ON p.id = ci.product_id
-       WHERE ci.user_id = ?`,
+       WHERE ci.user_id = ?
+       ORDER BY ci.product_id`,
       [req.user.id]
     );
     if (!cart.length) throw new HttpError(400, '购物车为空');

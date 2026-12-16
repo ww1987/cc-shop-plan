@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
- * SQLite → MySQL 一次性数据迁移脚本（BE-35 / MIG §3.5）
+ * SQLite → MySQL 一次性数据迁移 + 只读对账（BE-35 / MIG §3.5 / M-02）
  *
  * 用法：
  *   node scripts/migrate-sqlite-to-mysql.js --sqlite ../shop.db --dry-run
  *   node scripts/migrate-sqlite-to-mysql.js --sqlite ../shop.db
  *   node scripts/migrate-sqlite-to-mysql.js --sqlite ../shop.db --verify
  *
- * 约定：
- *   - 目标库必须先建表（脚本会自动执行版本化迁移）；
- *   - 默认要求目标库为空；确认可覆盖时加 --force（会清空 16 张表）；
- *   - 金额 REAL 元 → *_cents 整数分，日期/时间归一化为 MySQL 格式；
- *   - 非法日期置 NULL、金额超两位小数等写入告警清单，不静默丢弃。
+ * 模式：
+ *   --dry-run  只读预检：输出源表行数与转换告警，不连目标库、不写数据；
+ *   --verify   只读对账：对「已迁移」的目标库做 16 表行数 + 关键金额逐行 + 孤儿/负值校验，
+ *              不建库、不写库、不要求目标库为空；可与 import 分开单独执行；
+ *   --force    仅用于导入：确认覆盖非空目标库（会先清空 16 张表）；
+ *   --verify 不允许与 --force / --dry-run 组合（S1-D1）。
+ *
+ * 退出码：校验失败返回 1，CI 可直接使用。
  */
 const fs = require('fs');
 const path = require('path');
@@ -20,9 +23,15 @@ const { baseConfig, databaseName, ensureDatabase } = require('../src/db-config')
 const { runMigrations } = require('../src/migrate');
 
 const BATCH_SIZE = 500;
+const MAX_DETAILS = 10;
 
 function parseArgs(argv) {
-  const options = { sqlite: path.join(__dirname, '..', 'shop.db'), dryRun: false, verify: false, force: false };
+  const options = {
+    sqlite: path.join(__dirname, '..', 'shop.db'),
+    dryRun: false,
+    verify: false,
+    force: false,
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--sqlite') {
@@ -286,31 +295,273 @@ const TABLES = [
   },
 ];
 
-function sumBy(rows, field, transform = Number) {
-  return rows.reduce((sum, row) => sum + (transform(row[field]) || 0), 0);
+// 逐行金额对账规则：yuan=true 表示源字段是「元」需 ×100，否则源字段已是分
+const MONEY_RULES = [
+  { table: 'products', key: ['id'], fields: [{ column: 'price_cents', source: 'price', yuan: true }] },
+  { table: 'orders', key: ['id'], fields: [{ column: 'total_cents', source: 'total_amount', yuan: true }] },
+  { table: 'order_items', key: ['id'], fields: [{ column: 'unit_price_cents', source: 'price', yuan: true }] },
+  {
+    table: 'boarding_room_types',
+    key: ['id'],
+    fields: [{ column: 'daily_price_cents', source: 'daily_price_cents' }],
+  },
+  {
+    table: 'boarding_inventory',
+    key: ['room_type_id', 'stay_date'],
+    fields: [{ column: 'price_cents', source: 'price_cents' }],
+  },
+  {
+    table: 'after_sales',
+    key: ['id'],
+    fields: [
+      { column: 'item_amount_cents', source: 'item_amount_cents' },
+      { column: 'refund_cents', source: 'refund_cents' },
+    ],
+  },
+  {
+    table: 'boarding_bookings',
+    key: ['id'],
+    fields: [
+      { column: 'room_total_cents', source: 'room_total_cents' },
+      { column: 'deposit_cents', source: 'deposit_cents' },
+      { column: 'paid_cents', source: 'paid_cents' },
+      { column: 'refund_cents', source: 'refund_cents' },
+      { column: 'surcharge_cents', source: 'surcharge_cents' },
+      { column: 'balance_cents', source: 'balance_cents' },
+      { column: 'balance_paid_cents', source: 'balance_paid_cents' },
+    ],
+  },
+];
+
+// 孤儿外键检查（MySQL 外键理论上不允许，但对账仍显式校验）
+const ORPHAN_CHECKS = [
+  ['users.store_id', 'SELECT COUNT(*) AS n FROM users u LEFT JOIN stores s ON s.id = u.store_id WHERE u.store_id IS NOT NULL AND s.id IS NULL'],
+  ['products.category_id', 'SELECT COUNT(*) AS n FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.category_id IS NOT NULL AND c.id IS NULL'],
+  ['cart_items.user_id', 'SELECT COUNT(*) AS n FROM cart_items c LEFT JOIN users u ON u.id = c.user_id WHERE u.id IS NULL'],
+  ['cart_items.product_id', 'SELECT COUNT(*) AS n FROM cart_items c LEFT JOIN products p ON p.id = c.product_id WHERE p.id IS NULL'],
+  ['orders.user_id', 'SELECT COUNT(*) AS n FROM orders o LEFT JOIN users u ON u.id = o.user_id WHERE u.id IS NULL'],
+  ['order_items.order_id', 'SELECT COUNT(*) AS n FROM order_items i LEFT JOIN orders o ON o.id = i.order_id WHERE o.id IS NULL'],
+  ['order_items.product_id', 'SELECT COUNT(*) AS n FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.product_id IS NOT NULL AND p.id IS NULL'],
+  ['pets.user_id', 'SELECT COUNT(*) AS n FROM pets p LEFT JOIN users u ON u.id = p.user_id WHERE u.id IS NULL'],
+  ['boarding_room_types.store_id', 'SELECT COUNT(*) AS n FROM boarding_room_types rt LEFT JOIN stores s ON s.id = rt.store_id WHERE s.id IS NULL'],
+  ['boarding_inventory.room_type_id', 'SELECT COUNT(*) AS n FROM boarding_inventory i LEFT JOIN boarding_room_types rt ON rt.id = i.room_type_id WHERE rt.id IS NULL'],
+  ['boarding_cages.room_type_id', 'SELECT COUNT(*) AS n FROM boarding_cages c LEFT JOIN boarding_room_types rt ON rt.id = c.room_type_id WHERE rt.id IS NULL'],
+  ['boarding_bookings.user_id', 'SELECT COUNT(*) AS n FROM boarding_bookings b LEFT JOIN users u ON u.id = b.user_id WHERE u.id IS NULL'],
+  ['boarding_bookings.pet_id', 'SELECT COUNT(*) AS n FROM boarding_bookings b LEFT JOIN pets p ON p.id = b.pet_id WHERE b.pet_id IS NOT NULL AND p.id IS NULL'],
+  ['boarding_bookings.store_id', 'SELECT COUNT(*) AS n FROM boarding_bookings b LEFT JOIN stores s ON s.id = b.store_id WHERE s.id IS NULL'],
+  ['boarding_bookings.room_type_id', 'SELECT COUNT(*) AS n FROM boarding_bookings b LEFT JOIN boarding_room_types rt ON rt.id = b.room_type_id WHERE rt.id IS NULL'],
+  ['boarding_cage_assignments.booking_id', 'SELECT COUNT(*) AS n FROM boarding_cage_assignments a LEFT JOIN boarding_bookings b ON b.id = a.booking_id WHERE b.id IS NULL'],
+  ['boarding_cage_assignments.cage_id', 'SELECT COUNT(*) AS n FROM boarding_cage_assignments a LEFT JOIN boarding_cages c ON c.id = a.cage_id WHERE c.id IS NULL'],
+  ['boarding_cage_occupancy.booking_id', 'SELECT COUNT(*) AS n FROM boarding_cage_occupancy o LEFT JOIN boarding_bookings b ON b.id = o.booking_id WHERE b.id IS NULL'],
+  ['boarding_cage_occupancy.assignment_id', 'SELECT COUNT(*) AS n FROM boarding_cage_occupancy o LEFT JOIN boarding_cage_assignments a ON a.id = o.assignment_id WHERE a.id IS NULL'],
+  ['boarding_cage_occupancy.cage_id', 'SELECT COUNT(*) AS n FROM boarding_cage_occupancy o LEFT JOIN boarding_cages c ON c.id = o.cage_id WHERE c.id IS NULL'],
+  ['after_sales.order_id', 'SELECT COUNT(*) AS n FROM after_sales a LEFT JOIN orders o ON o.id = a.order_id WHERE o.id IS NULL'],
+  ['after_sales.order_item_id', 'SELECT COUNT(*) AS n FROM after_sales a LEFT JOIN order_items i ON i.id = a.order_item_id WHERE i.id IS NULL'],
+  ['after_sales.user_id', 'SELECT COUNT(*) AS n FROM after_sales a LEFT JOIN users u ON u.id = a.user_id WHERE u.id IS NULL'],
+  ['after_sales.product_id', 'SELECT COUNT(*) AS n FROM after_sales a LEFT JOIN products p ON p.id = a.product_id WHERE a.product_id IS NOT NULL AND p.id IS NULL'],
+];
+
+// 负值检查（期望全部为 0 行）
+const NON_NEGATIVE_CHECKS = [
+  ['products.stock', 'SELECT COUNT(*) AS n FROM products WHERE stock < 0'],
+  ['cart_items.quantity', 'SELECT COUNT(*) AS n FROM cart_items WHERE quantity <= 0'],
+  ['orders.total_cents', 'SELECT COUNT(*) AS n FROM orders WHERE total_cents < 0'],
+  ['order_items.quantity', 'SELECT COUNT(*) AS n FROM order_items WHERE quantity <= 0'],
+  ['order_items.unit_price_cents', 'SELECT COUNT(*) AS n FROM order_items WHERE unit_price_cents < 0'],
+  ['after_sales.item_amount_cents', 'SELECT COUNT(*) AS n FROM after_sales WHERE item_amount_cents < 0'],
+  ['after_sales.refund_cents', 'SELECT COUNT(*) AS n FROM after_sales WHERE refund_cents < 0'],
+  ['boarding_inventory.price_cents', 'SELECT COUNT(*) AS n FROM boarding_inventory WHERE price_cents < 0'],
+];
+
+function readSource(sqlitePath) {
+  const warnings = [];
+  const sqlite = openSqlite(sqlitePath);
+  try {
+    const source = new Map();
+    for (const table of TABLES) {
+      source.set(table.name, readTable(sqlite, table.name, warnings));
+    }
+    return { source, warnings };
+  } finally {
+    if (typeof sqlite.close === 'function') sqlite.close();
+  }
 }
 
-async function main() {
-  const options = parseArgs(process.argv.slice(2));
-  const warnings = [];
-  const sqlite = openSqlite(options.sqlite);
-  const source = new Map();
+function quote(identifier) {
+  return `\`${identifier}\``;
+}
+
+function keyOf(row, keyColumns) {
+  return keyColumns.map((column) => String(row[column])).join('|');
+}
+
+function reportSource(source, logger) {
+  logger.log(`[migrate:sqlite] 源表行数：`);
   for (const table of TABLES) {
-    source.set(table.name, readTable(sqlite, table.name, warnings));
+    logger.log(`  ${table.name.padEnd(28)} ${source.get(table.name).length}`);
+  }
+}
+
+async function verifyData(connection, source, warnings, logger = console) {
+  const checks = [];
+  const add = (name, ok, detail = '') => checks.push({ name, ok: Boolean(ok), detail });
+
+  const [tableRows] = await connection.query(
+    'SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?',
+    [databaseName]
+  );
+  const existingTables = new Set(tableRows.map((row) => row.TABLE_NAME));
+
+  for (const table of TABLES) {
+    const expected = source.get(table.name)?.length ?? 0;
+    if (!existingTables.has(table.name)) {
+      add(`${table.name} 行数`, false, '目标表不存在');
+      continue;
+    }
+    const [rows] = await connection.query(`SELECT COUNT(*) AS n FROM ${quote(table.name)}`);
+    add(`${table.name} 行数`, rows[0].n === expected, `源=${expected} 目标=${rows[0].n}`);
   }
 
-  console.log(`[migrate:sqlite] 源文件：${options.sqlite}`);
-  for (const table of TABLES) {
-    console.log(`  源表 ${table.name.padEnd(28)} ${source.get(table.name).length} 行`);
+  // 关键金额逐行对账
+  for (const rule of MONEY_RULES) {
+    const sourceRows = source.get(rule.table) || [];
+    if (!existingTables.has(rule.table)) {
+      add(`${rule.table} 逐行金额`, false, '目标表不存在');
+      continue;
+    }
+    const columns = [...rule.key, ...rule.fields.map((field) => field.column)];
+    const [targetRows] = await connection.query(
+      `SELECT ${columns.map(quote).join(', ')} FROM ${quote(rule.table)}`
+    );
+    const targetByKey = new Map(targetRows.map((row) => [keyOf(row, rule.key), row]));
+
+    const details = [];
+    for (const row of sourceRows) {
+      const key = keyOf(row, rule.key);
+      const target = targetByKey.get(key);
+      if (!target) {
+        if (details.length < MAX_DETAILS) details.push(`${rule.table} 缺少目标行 ${key}`);
+        continue;
+      }
+      for (const field of rule.fields) {
+        const expected = field.yuan
+          ? moneyToCents(row[field.source], `${rule.table}.${field.source}`, key, warnings)
+          : row[field.source] === null || row[field.source] === undefined
+            ? null
+            : Number(row[field.source]);
+        const actual = target[field.column] === null || target[field.column] === undefined
+          ? null
+          : Number(target[field.column]);
+        if (expected !== actual) {
+          if (details.length < MAX_DETAILS) {
+            details.push(`${rule.table}.${field.column} ${key} 源=${expected} 目标=${actual}`);
+          }
+        }
+      }
+    }
+    add(`${rule.table} 逐行金额`, details.length === 0, details.join('；'));
   }
 
-  if (options.dryRun) {
+  // order_items.quantity 逐行一致（避免金额对但数量错）
+  if (existingTables.has('order_items')) {
+    const sourceRows = source.get('order_items') || [];
+    const [targetRows] = await connection.query('SELECT id, quantity FROM order_items');
+    const byId = new Map(targetRows.map((row) => [String(row.id), row]));
+    const details = [];
+    for (const row of sourceRows) {
+      const target = byId.get(String(row.id));
+      if (!target || Number(target.quantity) !== Number(row.quantity)) {
+        if (details.length < MAX_DETAILS) {
+          details.push(`order_items.id=${row.id} 源=${row.quantity} 目标=${target ? target.quantity : '缺失'}`);
+        }
+      }
+    }
+    add('order_items.quantity 逐行一致', details.length === 0, details.join('；'));
+  }
+
+  // 合计对账（逐行之外的兜底，便于快速定位）
+  const totals = [
+    ['orders.total_cents', 'SELECT COALESCE(SUM(total_cents), 0) AS total FROM orders',
+      (source.get('orders') || []).reduce((sum, row) => sum + Math.round(Number(row.total_amount || 0) * 100), 0)],
+    ['after_sales.item_amount_cents', 'SELECT COALESCE(SUM(item_amount_cents), 0) AS total FROM after_sales',
+      (source.get('after_sales') || []).reduce((sum, row) => sum + Number(row.item_amount_cents || 0), 0)],
+    ['boarding_bookings.room_total_cents', 'SELECT COALESCE(SUM(room_total_cents), 0) AS total FROM boarding_bookings',
+      (source.get('boarding_bookings') || []).reduce((sum, row) => sum + Number(row.room_total_cents || 0), 0)],
+  ];
+  for (const [name, sql, expected] of totals) {
+    const table = name.split('.')[0];
+    if (!existingTables.has(table)) {
+      add(`${name} 合计`, false, '目标表不存在');
+      continue;
+    }
+    const [rows] = await connection.query(sql);
+    add(`${name} 合计`, Number(rows[0].total) === expected, `源=${expected} 目标=${Number(rows[0].total)}`);
+  }
+
+  for (const [name, sql] of ORPHAN_CHECKS) {
+    const table = name.split('.')[0];
+    if (!existingTables.has(table)) continue;
+    const [rows] = await connection.query(sql);
+    add(`孤儿 ${name}`, rows[0].n === 0, `孤儿行=${rows[0].n}`);
+  }
+
+  for (const [name, sql] of NON_NEGATIVE_CHECKS) {
+    const table = name.split('.')[0];
+    if (!existingTables.has(table)) continue;
+    const [rows] = await connection.query(sql);
+    add(`非负 ${name}`, rows[0].n === 0, `违规行=${rows[0].n}`);
+  }
+
+  const ok = checks.every((check) => check.ok);
+  logger.log(`\n[migrate:sqlite] 对账项：${checks.length}，通过：${checks.filter((c) => c.ok).length}，失败：${checks.filter((c) => !c.ok).length}`);
+  for (const check of checks) {
+    logger.log(`  ${check.ok ? 'OK  ' : 'FAIL'} ${check.name}${check.ok || !check.detail ? '' : ` | ${check.detail}`}`);
+  }
+  return { ok, checks };
+}
+
+async function connectTarget() {
+  try {
+    return await mysql.createConnection({
+      ...baseConfig,
+      database: databaseName,
+      charset: 'utf8mb4',
+      timezone: process.env.DB_TIMEZONE || '+00:00',
+      dateStrings: true,
+    });
+  } catch (e) {
+    if (e.code === 'ER_BAD_DB_ERROR') {
+      throw new Error(`目标数据库 ${databaseName} 不存在，请先执行 npm run db:migrate`);
+    }
+    throw e;
+  }
+}
+
+async function verifyMigration({ sqlite, logger = console } = {}) {
+  const { source, warnings } = readSource(sqlite);
+  reportSource(source, logger);
+  logger.log(`[migrate:sqlite] 只读对账目标库：${databaseName}`);
+  const connection = await connectTarget();
+  try {
+    const result = await verifyData(connection, source, warnings, logger);
+    if (warnings.length) printWarnings(warnings, logger);
+    return result;
+  } finally {
+    await connection.end();
+  }
+}
+
+async function migrateFromSqlite({ sqlite, force = false, dryRun = false, logger = console } = {}) {
+  const { source, warnings } = readSource(sqlite);
+  reportSource(source, logger);
+
+  if (dryRun) {
     for (const table of TABLES) {
       for (const row of source.get(table.name)) table.map(row, warnings);
     }
-    printWarnings(warnings);
-    console.log('[migrate:sqlite] --dry-run 完成：未写入任何数据');
-    return;
+    printWarnings(warnings, logger);
+    logger.log('[migrate:sqlite] --dry-run 完成：未连接目标库、未写入任何数据');
+    return { dryRun: true, ok: true };
   }
 
   await ensureDatabase();
@@ -320,24 +571,28 @@ async function main() {
     ...baseConfig,
     database: databaseName,
     charset: 'utf8mb4',
-    timezone: '+00:00',
+    timezone: process.env.DB_TIMEZONE || '+00:00',
     dateStrings: true,
   });
 
   try {
-    await connection.query("SET time_zone = '+00:00'");
     await connection.query('SET FOREIGN_KEY_CHECKS = 0');
 
-    if (!options.force) {
-      for (const table of TABLES) {
-        const [rows] = await connection.query(`SELECT COUNT(*) AS n FROM \`${table.name}\``);
-        if (rows[0].n > 0) {
-          throw new Error(`目标表 ${table.name} 非空；请先执行 npm run db:reset，或确认覆盖后加 --force`);
-        }
-      }
-    } else {
+    const occupied = [];
+    for (const table of TABLES) {
+      const [rows] = await connection.query(`SELECT COUNT(*) AS n FROM ${quote(table.name)}`);
+      if (rows[0].n > 0) occupied.push(`${table.name}(${rows[0].n})`);
+    }
+    if (occupied.length && !force) {
+      throw new Error(
+        `目标库 ${databaseName} 非空：${occupied.join('、')}。` +
+          '请先执行 npm run db:reset -- --yes 清空，或确认覆盖后使用 --force。'
+      );
+    }
+    if (occupied.length && force) {
+      logger.log(`[migrate:sqlite] --force 覆盖：清空 ${occupied.length} 张非空表`);
       for (const table of [...TABLES].reverse()) {
-        await connection.query(`DELETE FROM \`${table.name}\``);
+        await connection.query(`DELETE FROM ${quote(table.name)}`);
       }
     }
 
@@ -347,15 +602,15 @@ async function main() {
       for (let offset = 0; offset < rows.length; offset += BATCH_SIZE) {
         const chunk = rows.slice(offset, offset + BATCH_SIZE);
         if (!chunk.length) continue;
-        const columns = table.columns.map((column) => `\`${column}\``).join(', ');
-        await connection.query(`INSERT INTO \`${table.name}\` (${columns}) VALUES ?`, [chunk]);
+        const columns = table.columns.map(quote).join(', ');
+        await connection.query(`INSERT INTO ${quote(table.name)} (${columns}) VALUES ?`, [chunk]);
       }
       if (rows.length) {
         const maxId = table.columns.includes('id')
           ? Math.max(...rows.map((row) => Number(row[0]) || 0))
           : 0;
         if (maxId > 0) {
-          await connection.query(`ALTER TABLE \`${table.name}\` AUTO_INCREMENT = ${maxId + 1}`);
+          await connection.query(`ALTER TABLE ${quote(table.name)} AUTO_INCREMENT = ${maxId + 1}`);
         }
       }
       report.push({ table: table.name, source: rows.length });
@@ -363,47 +618,64 @@ async function main() {
 
     await connection.query('SET FOREIGN_KEY_CHECKS = 1');
 
-    // 校验：行数 + 金额合计
-    const checks = [];
-    for (const item of report) {
-      const [targetRows] = await connection.query(`SELECT COUNT(*) AS n FROM \`${item.table}\``);
-      checks.push({ table: item.table, source: item.source, target: targetRows[0].n, ok: item.source === targetRows[0].n });
+    const result = await verifyData(connection, source, warnings, logger);
+    if (warnings.length) printWarnings(warnings, logger);
+    if (!result.ok) {
+      throw new Error('迁移对账未通过，请按 FAIL 项人工处理后重新迁移');
     }
-    const sourceOrderTotal = sumBy(source.get('orders'), 'total_amount');
-    const [targetOrderTotal] = await connection.query('SELECT COALESCE(SUM(total_cents), 0) AS total FROM orders');
-    checks.push({
-      table: 'orders.total_cents',
-      source: Math.round(sourceOrderTotal * 100),
-      target: Number(targetOrderTotal[0].total),
-      ok: Math.round(sourceOrderTotal * 100) === Number(targetOrderTotal[0].total),
-    });
-
-    console.log('\n[migrate:sqlite] 校验报告：');
-    for (const check of checks) {
-      console.log(`  ${check.ok ? 'OK ' : 'FAIL'} ${check.table.padEnd(28)} 源=${check.source} 目标=${check.target}`);
-    }
-
-    printWarnings(warnings);
-
-    if (checks.some((check) => !check.ok)) {
-      throw new Error('迁移校验未通过，请检查告警清单并人工确认');
-    }
-    console.log('[migrate:sqlite] 迁移完成');
+    logger.log('[migrate:sqlite] 迁移完成');
+    return { dryRun: false, ok: true, report, checks: result.checks };
   } finally {
     await connection.end();
   }
 }
 
-function printWarnings(warnings) {
-  if (!warnings.length) {
-    console.log('[migrate:sqlite] 无转换告警');
+function printWarnings(warnings, logger = console) {
+  // 导入映射与对账会各算一次金额，去重后输出，避免同一条告警刷两遍
+  const unique = [...new Set(warnings)];
+  if (!unique.length) {
+    logger.log('[migrate:sqlite] 无转换告警');
     return;
   }
-  console.log(`\n[migrate:sqlite] 转换告警（${warnings.length} 条，需业务确认）：`);
-  for (const warning of warnings) console.log(`  - ${warning}`);
+  logger.log(`\n[migrate:sqlite] 转换告警（${unique.length} 条，需业务确认）：`);
+  for (const warning of unique) logger.log(`  - ${warning}`);
 }
 
-main().catch((error) => {
-  console.error(`[migrate:sqlite] 失败：${error.message || error}`);
-  process.exit(1);
-});
+function validateOptions(options) {
+  if (options.verify && (options.force || options.dryRun)) {
+    throw new Error('--verify 是只读对账，不能与 --force / --dry-run 组合');
+  }
+  return options;
+}
+
+async function main() {
+  const options = validateOptions(parseArgs(process.argv.slice(2)));
+
+  if (options.verify) {
+    const result = await verifyMigration({ sqlite: options.sqlite });
+    return result.ok ? 0 : 1;
+  }
+
+  await migrateFromSqlite({ sqlite: options.sqlite, force: options.force, dryRun: options.dryRun });
+  return 0;
+}
+
+module.exports = {
+  parseArgs,
+  validateOptions,
+  readSource,
+  verifyData,
+  verifyMigration,
+  migrateFromSqlite,
+  TABLES,
+  MONEY_RULES,
+};
+
+if (require.main === module) {
+  main()
+    .then((code) => process.exit(code || 0))
+    .catch((error) => {
+      console.error(`[migrate:sqlite] 失败：${error.message || error}`);
+      process.exit(1);
+    });
+}

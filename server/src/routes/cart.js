@@ -30,6 +30,37 @@ router.get('/', async (req, res) => {
   res.json({ code: 0, data: await getCart(req.user.id) });
 });
 
+/**
+ * 合并数量：条件更新同时守住库存与单项上限。
+ * 返回 ok / limit / stock / conflict，不抛 500。
+ */
+async function mergeQuantity(userId, productId, quantity, stock) {
+  const info = await db.run(
+    `UPDATE cart_items SET quantity = quantity + ?
+     WHERE user_id = ? AND product_id = ? AND quantity + ? <= ? AND quantity + ? <= ?`,
+    [quantity, userId, productId, quantity, stock, quantity, MAX_QUANTITY]
+  );
+  if (info.affectedRows) return 'ok';
+  const row = await db.get('SELECT quantity FROM cart_items WHERE user_id = ? AND product_id = ?', [
+    userId,
+    productId,
+  ]);
+  if (!row) return 'conflict';
+  if (row.quantity + quantity > MAX_QUANTITY) return 'limit';
+  if (row.quantity + quantity > stock) return 'stock';
+  return 'conflict';
+}
+
+function mergeFailureResponse(res, result, stock) {
+  if (result === 'limit') {
+    return res.status(400).json({ code: 400, message: `单个商品数量不能超过 ${MAX_QUANTITY} 件` });
+  }
+  if (result === 'stock') {
+    return res.status(400).json({ code: 400, message: `库存不足，仅剩 ${stock} 件` });
+  }
+  return res.status(409).json({ code: 409, message: '购物车已变更，请刷新后重试' });
+}
+
 router.post('/', async (req, res) => {
   const productId = Number(req.body?.productId);
   if (!Number.isInteger(productId) || productId <= 0) {
@@ -45,37 +76,32 @@ router.post('/', async (req, res) => {
   if (product.status !== 'on_sale') {
     return res.status(400).json({ code: 400, message: '商品已下架' });
   }
+  if (quantity > product.stock) {
+    return res.status(400).json({ code: 400, message: `库存不足，仅剩 ${product.stock} 件` });
+  }
 
-  const existing = await db.get('SELECT * FROM cart_items WHERE user_id = ? AND product_id = ?', [
+  const existing = await db.get('SELECT id FROM cart_items WHERE user_id = ? AND product_id = ?', [
     req.user.id,
     productId,
   ]);
 
   if (existing) {
-    const target = existing.quantity + quantity;
-    // 合并后仍受单项数量上限约束（G-06）
-    if (target > MAX_QUANTITY) {
-      return res.status(400).json({ code: 400, message: `单个商品数量不能超过 ${MAX_QUANTITY} 件` });
-    }
-    if (target > product.stock) {
-      return res.status(400).json({ code: 400, message: `库存不足，仅剩 ${product.stock} 件` });
-    }
-    const info = await db.run(
-      'UPDATE cart_items SET quantity = quantity + ? WHERE id = ? AND quantity + ? <= ? AND quantity + ? <= ?',
-      [quantity, existing.id, quantity, product.stock, quantity, MAX_QUANTITY]
-    );
-    if (!info.affectedRows) {
-      return res.status(409).json({ code: 409, message: '购物车已变更，请刷新后重试' });
-    }
+    const merged = await mergeQuantity(req.user.id, productId, quantity, product.stock);
+    if (merged !== 'ok') return mergeFailureResponse(res, merged, product.stock);
   } else {
-    if (quantity > product.stock) {
-      return res.status(400).json({ code: 400, message: `库存不足，仅剩 ${product.stock} 件` });
+    try {
+      await db.run('INSERT INTO cart_items (user_id, product_id, quantity) VALUES (?, ?, ?)', [
+        req.user.id,
+        productId,
+        quantity,
+      ]);
+    } catch (e) {
+      // MySQL 多连接下「先查再插」存在竞态（双击/多标签）：
+      // 另一请求已插入时退化为合并，而不是把 ER_DUP_ENTRY 抛成 500（M-03）
+      if (!db.isDuplicate(e)) throw e;
+      const merged = await mergeQuantity(req.user.id, productId, quantity, product.stock);
+      if (merged !== 'ok') return mergeFailureResponse(res, merged, product.stock);
     }
-    await db.run('INSERT INTO cart_items (user_id, product_id, quantity) VALUES (?, ?, ?)', [
-      req.user.id,
-      productId,
-      quantity,
-    ]);
   }
   res.json({ code: 0, data: await getCart(req.user.id) });
 });
