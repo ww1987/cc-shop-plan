@@ -80,7 +80,7 @@ onMounted(fetchStore);
           <dl class="hero-meta">
             <div>
               <dt>地址</dt>
-              <dd>{{ store.address }}</dd>
+              <dd>{{ store.address || '地址待补全' }}</dd>
             </div>
             <div>
               <dt>营业时间</dt>

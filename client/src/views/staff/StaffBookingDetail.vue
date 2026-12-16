@@ -18,9 +18,13 @@ import {
   BOARDING_STEPS,
   boardingStatusMap,
   boardingStep,
+  cageConflictMessage,
+  conflictDatesOf,
+  isActualCheckOutDisabled,
   settlePreview,
   toISODate,
   todayISO,
+  validateActualCheckOut,
   weekdayLabel,
 } from '../../utils/boarding';
 import { formatCents } from '../../utils';
@@ -91,6 +95,14 @@ async function runAction(fn, successText) {
     ElMessage.success(successText);
     return true;
   } catch (e) {
+    // 笼位冲突：统一文案，只提示第一处冲突日期（后端未带日期时沿用接口原文案）
+    if (e.response?.status === 409) {
+      const [firstDate] = conflictDatesOf(e);
+      const unified = firstDate ? cageConflictMessage(firstDate) : '';
+      if (unified && unified !== (e.response?.data?.message || '')) {
+        ElMessage.error(unified);
+      }
+    }
     return false;
   } finally {
     acting.value = false;
@@ -217,9 +229,8 @@ const checkOutPreview = computed(() => {
 });
 
 function disableCheckOutDate(date) {
-  const iso = toISODate(date);
-  // N-03：实际离店日期不得早于入住日，也不得晚于今天（Asia/Shanghai）
-  return !booking.value || iso < booking.value.check_in_date || iso > todayISO();
+  // N-03：实际离店日期不得早于入住日，也不得晚于今天（Asia/Shanghai）；预约未加载时全部禁用
+  return isActualCheckOutDisabled(booking.value, toISODate(date));
 }
 
 function openCheckOut() {
@@ -228,12 +239,10 @@ function openCheckOut() {
 }
 
 async function submitCheckOut() {
-  if (checkOutForm.actualCheckOutDate < booking.value.check_in_date) {
-    ElMessage.warning('实际离店日期不能早于入住日期');
-    return;
-  }
-  if (checkOutForm.actualCheckOutDate > todayISO()) {
-    ElMessage.warning('实际离店日期不能晚于今天（Asia/Shanghai）');
+  // 提交前二次校验，避免绕过日期选择器的禁用态
+  const error = validateActualCheckOut(booking.value, checkOutForm.actualCheckOutDate);
+  if (error) {
+    ElMessage.warning(error);
     return;
   }
   const ok = await runAction(

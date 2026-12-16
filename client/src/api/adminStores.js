@@ -30,13 +30,26 @@ export async function listAdminStores(params = {}) {
   return { list, total: Array.isArray(data) ? list.length : data.total ?? list.length };
 }
 
-// 后台下拉统一走管理端（包含停用门店）；接口未就绪时回退到公开门店列表
+// 后台下拉统一走管理端（包含停用门店）。
+// 仅在管理端接口 404（路由未实现/不存在）时回退到公开门店列表：控制台输出一次性 warn，
+// 回退结果带 public_only 标记供下拉展示「仅营业中」；401/403/5xx/网络错误一律抛出，
+// 由页面提示「门店加载失败，请重试」，避免渲染半份数据造成误判。
+let fallbackWarned = false;
+
 export async function listStoresForAdmin() {
   try {
     const data = await listAdminStores();
-    return data.list;
+    return (data.list || []).map((store) => ({ ...store, public_only: false }));
   } catch (e) {
-    return listStores();
+    if (e.response?.status !== 404) throw e;
+    if (!fallbackWarned) {
+      fallbackWarned = true;
+      console.warn(
+        '[adminStores] /api/admin/stores 返回 404，已回退到公开门店列表（仅营业中）；该数据仅用于新建房型时选择门店。'
+      );
+    }
+    const list = await listStores();
+    return (Array.isArray(list) ? list : []).map((store) => ({ ...store, public_only: true }));
   }
 }
 

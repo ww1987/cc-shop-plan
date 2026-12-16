@@ -16,6 +16,7 @@ import StatusTag from '../../components/StatusTag.vue';
 const router = useRouter();
 
 const stores = ref([]);
+const storeError = ref(false);
 const rooms = ref([]);
 const storeId = ref('');
 const loading = ref(false);
@@ -61,11 +62,18 @@ async function fetchRooms() {
 }
 
 async function fetchStores() {
+  storeError.value = false;
   try {
     stores.value = await listStoresForAdmin();
   } catch (e) {
+    // 401/403/5xx/网络错误：不渲染半份数据，页面提示并可重试
     stores.value = [];
+    storeError.value = true;
   }
+}
+
+function storeOptionLabel(store) {
+  return store.public_only ? `${store.name}（仅营业中）` : store.name;
 }
 
 function openCreate() {
@@ -167,9 +175,18 @@ onMounted(() => {
 
     <div class="toolbar">
       <el-select v-model="storeId" placeholder="全部门店" clearable style="width: 220px">
-        <el-option v-for="store in stores" :key="store.id" :label="store.name" :value="String(store.id)" />
+        <el-option
+          v-for="store in stores"
+          :key="store.id"
+          :label="storeOptionLabel(store)"
+          :value="String(store.id)"
+        />
       </el-select>
-      <span class="toolbar-hint">笼位与价格日历在行内进入；可售总数不得超过可用笼位数。</span>
+      <template v-if="storeError">
+        <span class="toolbar-error" role="alert">门店加载失败，请重试</span>
+        <el-button link type="primary" @click="fetchStores">重试</el-button>
+      </template>
+      <span v-else class="toolbar-hint">笼位与价格日历在行内进入；可售总数不得超过可用笼位数。</span>
     </div>
 
     <el-table v-loading="loading" :data="filtered">
@@ -235,7 +252,7 @@ onMounted(() => {
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="room-form">
         <el-form-item label="门店" prop="storeId">
           <el-select v-model="form.storeId" :disabled="Boolean(editingId)" placeholder="选择门店" style="width: 100%">
-            <el-option v-for="store in stores" :key="store.id" :label="store.name" :value="store.id" />
+            <el-option v-for="store in stores" :key="store.id" :label="storeOptionLabel(store)" :value="store.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="房型名称" prop="name">
@@ -306,6 +323,11 @@ onMounted(() => {
 .toolbar-hint {
   font-size: 11.5px;
   color: var(--muted-2);
+}
+
+.toolbar-error {
+  font-size: 12px;
+  color: var(--danger);
 }
 
 .room-cell {

@@ -161,3 +161,46 @@ export function settlePreview(booking, actualDate) {
   const surcharge = overdue * lastNightPriceCents(booking, 0);
   return { overdue, surcharge, base, balance: base + surcharge };
 }
+
+// ---------- 笼位冲突文案（与后端 BE-10 / AC-B-25 逐字对齐）----------
+// 统一文案：该笼位在 {YYYY-MM-DD} 已被占用，请更换笼位或调整日期
+export function cageConflictMessage(dateStr) {
+  return `该笼位在 ${formatDate(dateStr)} 已被占用，请更换笼位或调整日期`;
+}
+
+// 冲突日期数组 →「12-20、12-21、12-22 等 4 天」，最多列出前 3 个
+export function occupiedDatesText(dates = []) {
+  const list = [
+    ...new Set((Array.isArray(dates) ? dates : []).map((item) => formatDate(item)).filter(Boolean)),
+  ].sort();
+  if (!list.length) return '';
+  const shown = list.slice(0, 3).map((item) => item.slice(5));
+  return list.length > 3 ? `${shown.join('、')} 等 ${list.length} 天` : shown.join('、');
+}
+
+// 停用/删除笼位被 409 拒绝且返回 conflict_dates 时的提示
+export function cageOccupiedNotice(dates = []) {
+  const text = occupiedDatesText(dates);
+  return text ? `该笼位未来仍有占用：${text}，请先为相关预约换笼或调整日期。` : '';
+}
+
+// 409 错误响应中的占用日期（后端 data.conflict_dates，最多 10 项）
+export function conflictDatesOf(error) {
+  const dates = error?.response?.data?.conflict_dates;
+  return Array.isArray(dates) ? dates.filter(Boolean) : [];
+}
+
+// 门店离店登记：实际离店日不早于入住日、不晚于今天（Asia/Shanghai）；预约未加载时全部禁用
+export function isActualCheckOutDisabled(booking, iso, today = todayISO()) {
+  if (!booking?.check_in_date) return true;
+  return iso < booking.check_in_date || iso > today;
+}
+
+// 提交前的二次校验，返回错误文案（空串表示通过）
+export function validateActualCheckOut(booking, date, today = todayISO()) {
+  if (!booking?.check_in_date) return '预约信息加载中，暂不能办理离店';
+  if (!date) return '请选择实际离店日期';
+  if (date < booking.check_in_date) return '实际离店日期不能早于入住日期';
+  if (date > today) return '实际离店日期不能晚于今天（Asia/Shanghai）';
+  return '';
+}

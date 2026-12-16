@@ -87,7 +87,7 @@ onMounted(fetchStores);
             </span>
           </div>
 
-          <p class="store-address">{{ store.address }}</p>
+          <p v-if="store.address" class="store-address">{{ store.address }}</p>
           <p class="store-desc">{{ store.description }}</p>
 
           <dl class="store-meta">

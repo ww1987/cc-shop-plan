@@ -17,6 +17,7 @@ import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
 const router = useRouter();
 
 const stores = ref([]);
+const storeError = ref(false);
 const bookings = ref([]);
 const total = ref(0);
 const page = ref(1);
@@ -52,11 +53,18 @@ async function fetchBookings() {
 }
 
 async function fetchStores() {
+  storeError.value = false;
   try {
     stores.value = await listStoresForAdmin();
   } catch (e) {
+    // 管理端门店接口出错时不渲染半份数据，提示并可重试
     stores.value = [];
+    storeError.value = true;
   }
+}
+
+function storeOptionLabel(store) {
+  return store.public_only ? `${store.name}（仅营业中）` : store.name;
 }
 
 function selectStatus(value) {
@@ -133,9 +141,20 @@ onMounted(() => {
           {{ item.label }}
         </button>
       </div>
-      <el-select v-model="storeId" placeholder="全部门店" clearable style="width: 200px" @change="changeStore">
-        <el-option v-for="store in stores" :key="store.id" :label="store.name" :value="String(store.id)" />
-      </el-select>
+      <div class="store-filter">
+        <el-select v-model="storeId" placeholder="全部门店" clearable style="width: 200px" @change="changeStore">
+          <el-option
+            v-for="store in stores"
+            :key="store.id"
+            :label="storeOptionLabel(store)"
+            :value="String(store.id)"
+          />
+        </el-select>
+        <template v-if="storeError">
+          <span class="filter-error" role="alert">门店加载失败，请重试</span>
+          <el-button link type="primary" @click="fetchStores">重试</el-button>
+        </template>
+      </div>
     </div>
 
     <LoadingSkeleton v-if="loading && !bookings.length" variant="rows" :count="4" />
@@ -264,6 +283,17 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.store-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-error {
+  font-size: 12px;
+  color: var(--danger);
 }
 
 .chip {

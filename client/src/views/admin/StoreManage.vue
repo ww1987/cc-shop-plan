@@ -19,6 +19,7 @@ const saving = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref(null);
 const formError = ref('');
+const formRef = ref();
 const form = reactive({
   name: '',
   address: '',
@@ -30,7 +31,20 @@ const form = reactive({
 });
 
 const dialogTitle = computed(() => (editingId.value ? '编辑门店' : '新增门店'));
-const canSubmit = computed(() => Boolean(form.name.trim() && form.address.trim()));
+
+// 门店地址必填（trim 后非空，≤200）；地址为空时保存按钮禁用，并由表单项给出字段级提示
+const ADDRESS_MAX = 200;
+const rules = {
+  name: [{ required: true, message: '请填写门店名称', trigger: 'blur' }],
+  address: [
+    { required: true, message: '请填写门店地址（必填）', trigger: ['blur', 'change'] },
+    { max: ADDRESS_MAX, message: `门店地址最多 ${ADDRESS_MAX} 个字符`, trigger: ['blur', 'change'] },
+  ],
+};
+const canSubmit = computed(() => {
+  const address = form.address.trim();
+  return Boolean(form.name.trim() && address && address.length <= ADDRESS_MAX);
+});
 
 function emptyForm() {
   return {
@@ -63,6 +77,7 @@ function openCreate() {
   editingId.value = null;
   formError.value = '';
   dialogVisible.value = true;
+  formRef.value?.clearValidate();
 }
 
 function openEdit(row) {
@@ -78,18 +93,13 @@ function openEdit(row) {
   editingId.value = row.id;
   formError.value = '';
   dialogVisible.value = true;
+  formRef.value?.clearValidate();
 }
 
 async function submit() {
   formError.value = '';
-  if (!form.name.trim()) {
-    formError.value = '请填写门店名称';
-    return;
-  }
-  if (!form.address.trim()) {
-    formError.value = '请填写门店地址';
-    return;
-  }
+  const valid = await formRef.value.validate().catch(() => false);
+  if (!valid) return;
   if (form.image_url.trim() && !safeExternalUrl(form.image_url)) {
     formError.value = '门店图片需为 http:// 或 https:// 开头的链接';
     return;
@@ -170,7 +180,7 @@ onMounted(fetchStores);
     <EmptyState
       v-else-if="loadError"
       mark="!"
-      title="门店列表加载失败"
+      title="门店加载失败，请重试"
       hint="请确认后端已提供 /api/admin/stores，或稍后重试。"
     >
       <el-button type="primary" @click="fetchStores">重新加载</el-button>
@@ -196,7 +206,10 @@ onMounted(fetchStores);
       </el-table-column>
       <el-table-column label="地址" min-width="200">
         <template #default="{ row }">
-          <span class="cell-address">{{ row.address || '—' }}</span>
+          <span v-if="row.address" class="cell-address">{{ row.address }}</span>
+          <el-tag v-else size="small" type="warning" effect="plain" class="cell-address-missing">
+            地址待补全
+          </el-tag>
         </template>
       </el-table-column>
       <el-table-column label="联系电话" width="130">
@@ -223,12 +236,17 @@ onMounted(fetchStores);
     </el-table>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="540px" :close-on-click-modal="false">
-      <el-form label-position="top" @submit.prevent>
-        <el-form-item label="门店名称" required>
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
+        <el-form-item label="门店名称" prop="name" required>
           <el-input v-model="form.name" maxlength="50" placeholder="例如：静安寺店" />
         </el-form-item>
-        <el-form-item label="门店地址" required>
-          <el-input v-model="form.address" maxlength="120" placeholder="例如：上海市静安区愚园路 88 号" />
+        <el-form-item label="门店地址" prop="address" required>
+          <el-input
+            v-model="form.address"
+            maxlength="200"
+            placeholder="例如：上海市静安区愚园路 88 号"
+          />
+          <p class="field-hint">必填，最多 200 个字符；用户端门店列表会展示该地址。</p>
         </el-form-item>
         <div class="form-row">
           <el-form-item label="联系电话">
@@ -292,6 +310,17 @@ onMounted(fetchStores);
 .cell-address {
   font-size: 12.5px;
   color: var(--ink-soft);
+}
+
+.cell-address-missing {
+  font-size: 11.5px;
+}
+
+.field-hint {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted-2);
 }
 
 .cell-phone {

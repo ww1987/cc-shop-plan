@@ -8,7 +8,7 @@ import {
   listAdminCages,
   updateAdminCage,
 } from '../../api/adminBoarding';
-import { cageStatusMap } from '../../utils/boarding';
+import { cageOccupiedNotice, cageStatusMap, conflictDatesOf } from '../../utils/boarding';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -86,7 +86,8 @@ async function save() {
     dialogVisible.value = false;
     await fetchCages();
   } catch (e) {
-    // 错误提示由请求拦截器统一处理
+    // 409 且返回占用日期时，提示具体是哪些天仍被占用
+    showOccupiedDates(e, '无法停用该笼位');
   } finally {
     saving.value = false;
   }
@@ -104,8 +105,19 @@ async function remove(row) {
     ElMessage.success('笼位已删除');
     await fetchCages();
   } catch (e) {
-    // 错误提示由请求拦截器统一处理
+    showOccupiedDates(e, '无法删除该笼位');
   }
+}
+
+// 停用/删除被 409 拒绝时，按"前 3 个日期 + 等 N 天"提示未来占用
+function showOccupiedDates(error, title) {
+  if (error?.response?.status !== 409) return;
+  const dates = conflictDatesOf(error);
+  if (!dates.length) return;
+  ElMessageBox.alert(cageOccupiedNotice(dates), title, {
+    type: 'warning',
+    confirmButtonText: '知道了',
+  }).catch(() => {});
 }
 
 onMounted(fetchCages);
