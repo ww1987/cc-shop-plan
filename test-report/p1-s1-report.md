@@ -1,0 +1,73 @@
+# P1 · S1 联调与回归报告（MySQL 8 + 契约 v2 金额整数分）
+
+- 日期：2026-12-16
+- 集成分支：`test/p1-s1`（基于 `main@05fb0a6`）
+- 合并提交：后端 `p1/s1-mysql-cents@1289d2c`（fast-forward）、前端 `p1/s1-cents-fe@b5b1db6`（merge `7294c0c`）
+- 运行环境：MySQL **8.0.43**（官方 glibc2.28 tarball，本机 127.0.0.1:3306，UTC）、Node v22.23.4
+- 结论：**自动化测试与联调全部通过**；发现 3 个非阻塞缺陷（1 个 P2、2 个 P3）
+
+## 1. 测试结果
+
+| 项目 | 结果 |
+| --- | --- |
+| 后端 `npm test`（MySQL，每文件独立 schema） | **30/30 通过**（8.2s） |
+| S1 API 联调（32 项，实测 HTTP） | **32/32 通过** |
+| MySQL 结构核对（金额列/表/外键/迁移版本） | **8/8 通过** |
+| SQLite → MySQL 迁移对账 | **9/9 通过**（16 张表行数一致 + 金额逐行一致） |
+| 前端 `npm run build` | 成功（8.29s，仅既存 chunk 体积告警） |
+| 浏览器主链路（购物 + 寄养 + 门店办理） | 全部通过 |
+
+### 1.1 金额字段（v2）核对
+
+- `products.price_cents`、`orders.total_cents`、`order_items.unit_price_cents`、`after_sales.item_amount_cents/refund_cents`、`boarding_room_types.daily_price_cents`、`boarding_inventory.price_cents`、`boarding_bookings.*_cents`（room_total/deposit/paid/refund/surcharge/balance/balance_paid）共 **14 个金额列全部为整数**，无 float/double。
+- 比例列 `deposit_rate`、`refund_rate` 为 `DECIMAL(5,4)`。
+- 15 张业务表 + `seed_meta` + `schema_migrations`，外键 25 个。
+
+### 1.2 元转分精度
+
+| 场景 | 结果 |
+| --- | --- |
+| 33.33 元 × 3 → `total_cents` | 9999（无浮点漂移） |
+| 0.01 元 × 3 | 3 分 |
+| 19.9 元迁移 → `price_cents` | 1990 |
+| 123.45 元后台改价 → `price_cents` | 12345 |
+| 1.001 元 / 负数价格 | 400 拒绝 |
+| 审批 `refundAmount: 33.331` | 400 拒绝 |
+
+### 1.3 迁移对账（旧 SQLite 样本 → MySQL `cc_shop_mig`）
+
+- 源库：`main@05fb0a6` 旧版服务生成（26 商品、2 订单、2 订单行、1 售后、2 预约、360 房态）
+- `--dry-run`：无转换告警
+- 正式迁移：16 张表行数全部一致，`orders.total_cents` 源/目标均为 6000 分
+- 独立对账：商品、订单行、订单合计、售后金额、寄养全部 `*_cents`、房态价格逐行一致；用户名 `utf8mb4_0900_as_cs`；日期/时间格式正确
+
+### 1.4 并发不超卖
+
+MySQL 连接池 + 行锁下，库存 1 时 4 个用户并发下单：**1 成功 / 3 失败（400）**，库存归零不为负。
+
+### 1.5 浏览器主链路
+
+- 购物：`demo` 登录 → 商品详情「加入购物车」→ 购物车「去结算」→ 填写地址「提交订单」→ 订单 22（¥189.00）→「模拟支付」成功；管理端发货/完成；订单详情「申请售后」提交成功（售后 #4）。
+- **「同意售后」抓包**：管理端售后管理 →「同意」→ 弹窗标题「同意售后」、字段「退款金额（元）」，点击「确认同意」实际请求：
+  ```
+  POST /api/admin/after-sales/4/approve
+  {"refundAmount":189}
+  ```
+  数据库落库 `refund_cents=18900`、`item_amount_cents=18900`、状态 `approved` —— **请求体确为元，落库为分，符合 v2 契约**。
+- 寄养（用户侧）：房型日期选择 → 确认预约 → 支付定金（预约 #3「已确认」，2 晚，犬用标准间）。
+- 寄养（门店侧）：预约 #4 →「办理入住」（接口仅返回本房型空闲笼位并默认选中 01）→「办理离店」`{"actualCheckOutDate":"2026-12-16"}` →「结清尾款」`{"amount":179.2}`（元）→「完成预约」，最终状态 `completed`。
+- 数据不变量：`products.stock`、`boarding_inventory.available_count`、寄养金额均无负数。
+
+## 2. 缺陷清单
+
+| 编号 | 级别 | 现象 | 位置 | 建议 |
+| --- | --- | --- | --- | --- |
+| S1-D1 | P2 | 迁移脚本文档声明 `--verify` 可单独校验，但代码只解析不使用；对已有数据的目标库执行 `--verify` 会以「目标表 stores 非空；请先 reset 或加 --force」失败，校验实际只在迁移结束时自动执行 | `server/scripts/migrate-sqlite-to-mysql.js` | 要么实现只读校验分支（不写入、不要求空库），要么从用法说明中移除该参数 |
+| S1-D2 | P3 | `order_items.unit_price_cents` 为有符号 `BIGINT`，其余 13 个金额列均为 `BIGINT UNSIGNED`，类型不一致 | `server/migrations/001_init.sql:102` | 统一为 `BIGINT UNSIGNED`（当前接口层已校验非负，暂无功能影响） |
+| S1-D3 | P3 | 前端页脚仍显示「Vue 3 · Express · SQLite 构建的宠物用品演示商店」，S1 已迁移 MySQL | `client/src/components/AppFooter.vue`（页脚文案） | 更新为 MySQL 8 表述，避免对外演示口径不一致 |
+
+## 3. 备注
+
+- 本机无 Docker，MySQL 采用官方 8.0.43 minimal 等价方式（完整 tarball + 本地 libaio 解包）运行，未修改仓库配置。
+- 测试会为每个测试文件创建独立 schema 并在结束后删除，未污染 `cc_shop`。
+- 旧版 SQLite 服务仅用于生成迁移样本，运行于 3100 端口，已停止；临时 worktree 已清理。
