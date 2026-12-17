@@ -102,6 +102,12 @@ router.post('/', async (req, res) => {
     }
 
     const itemAmountCents = item.unit_price_cents * item.quantity;
+    // S4-A1：锁定订单行后统计历史累计退款，避免并发重开绕过上限
+    await tx.get('SELECT id FROM order_items WHERE id = ? FOR UPDATE', [item.id]);
+    const refundedCents = await A.sumRefundedCents(item.id, tx);
+    if (refundedCents >= itemAmountCents) {
+      throw new HttpError(400, '该商品行已全额退款，不能重复申请');
+    }
     try {
       return await A.insertAfterSale(
         {

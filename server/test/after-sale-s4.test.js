@@ -74,14 +74,14 @@ test('AC-AS-11 仅退款审批通过自动退款并关闭；重复调用不重�
     .send({ refundAmount: 50 });
   assert.equal(again.status, 400);
 
-  // 已关闭允许对同一订单行重新申请（唯一键不含 closed）
+  // 已全额退款：同一订单行重开 400（累计退款口径）
   const reapply = await applyAfterSale(user.token, {
     orderItemId: order.item.id,
     type: 'refund_only',
-    reason: '关闭后重新申请',
+    reason: '全额退款后重开',
   });
-  assert.equal(reapply.status, 200, reapply.text);
-  assert.notEqual(reapply.body.data.id, applied.body.data.id);
+  assert.equal(reapply.status, 400);
+  assert.match(reapply.body.message, /全额退款/);
 
   const detail = await request(app)
     .get(`/api/after-sales/${applied.body.data.id}`)
@@ -214,6 +214,117 @@ test('AC-AS-13 凭证仅 URL：data:/javascript: 400，1~3 张 https 通过', as
     'https://example.com/a.png',
     'https://example.com/b.png',
   ]);
+});
+
+test('S4-A1 全额退款后重开 400，累计退款字段为行实付', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const order = await completedOrder(admin, user.token, { price: 50, qty: 1 });
+
+  const applied = await applyAfterSale(user.token, {
+    orderItemId: order.item.id,
+    type: 'refund_only',
+    reason: '全额退款',
+  });
+  const approved = await request(app)
+    .post(`/api/admin/after-sales/${applied.body.data.id}/approve`)
+    .set(auth(admin))
+    .send({ refundAmount: 50 });
+  assert.equal(approved.status, 200, approved.text);
+  assert.equal(approved.body.data.refunded_cents, 5000);
+  assert.equal(approved.body.data.refundable_cents, 0);
+
+  const reapply = await applyAfterSale(user.token, {
+    orderItemId: order.item.id,
+    type: 'refund_only',
+    reason: '全额退款后再次申请',
+  });
+  assert.equal(reapply.status, 400);
+  assert.match(reapply.body.message, /全额退款/);
+});
+
+test('S4-A1 部分退款后重开，审批上限按剩余可退扣减', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const order = await completedOrder(admin, user.token, { price: 50, qty: 1 });
+
+  const first = await applyAfterSale(user.token, {
+    orderItemId: order.item.id,
+    type: 'refund_only',
+    reason: '先退 20',
+  });
+  const closed = await request(app)
+    .post(`/api/admin/after-sales/${first.body.data.id}/approve`)
+    .set(auth(admin))
+    .send({ refundAmount: 20 });
+  assert.equal(closed.status, 200);
+  assert.equal(closed.body.data.status, 'closed');
+
+  const second = await applyAfterSale(user.token, {
+    orderItemId: order.item.id,
+    type: 'refund_only',
+    reason: '剩余 30 重开',
+  });
+  assert.equal(second.status, 200, second.text);
+  assert.equal(second.body.data.refunded_cents, 2000);
+  assert.equal(second.body.data.refundable_cents, 3000);
+
+  const tooMuch = await request(app)
+    .post(`/api/admin/after-sales/${second.body.data.id}/approve`)
+    .set(auth(admin))
+    .send({ refundAmount: 30.01 });
+  assert.equal(tooMuch.status, 400);
+  assert.match(tooMuch.body.message, /剩余可退 ¥30\.00/);
+  assert.match(tooMuch.body.message, /已退 ¥20\.00/);
+
+  const final = await request(app)
+    .post(`/api/admin/after-sales/${second.body.data.id}/approve`)
+    .set(auth(admin))
+    .send({ refundAmount: 30 });
+  assert.equal(final.status, 200, final.text);
+  assert.equal(final.body.data.status, 'closed');
+  assert.equal(final.body.data.refunded_cents, 5000);
+  assert.equal(final.body.data.refundable_cents, 0);
+});
+
+test('S4-A1 并发两次审批累计不超额', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const order = await completedOrder(admin, user.token, { price: 50, qty: 1 });
+
+  const first = await applyAfterSale(user.token, {
+    orderItemId: order.item.id,
+    type: 'refund_only',
+    reason: '并发前先退 20',
+  });
+  const closed = await request(app)
+    .post(`/api/admin/after-sales/${first.body.data.id}/approve`)
+    .set(auth(admin))
+    .send({ refundAmount: 20 });
+  assert.equal(closed.status, 200);
+
+  const second = await applyAfterSale(user.token, {
+    orderItemId: order.item.id,
+    type: 'refund_only',
+    reason: '并发审批剩余 30',
+  });
+  assert.equal(second.status, 200);
+  const id = second.body.data.id;
+
+  const results = await Promise.all([
+    request(app).post(`/api/admin/after-sales/${id}/approve`).set(auth(admin)).send({ refundAmount: 30 }),
+    request(app).post(`/api/admin/after-sales/${id}/approve`).set(auth(admin)).send({ refundAmount: 30 }),
+  ]);
+  const statuses = results.map((res) => res.status).sort((a, b) => a - b);
+  assert.equal(statuses[0], 200);
+  assert.ok([400, 409].includes(statuses[1]), `第二个审批应被拒绝，实际 ${statuses[1]}`);
+
+  const detail = await request(app)
+    .get(`/api/after-sales/${id}`)
+    .set(auth(user.token));
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.data.refunded_cents, 5000);
+  assert.equal(detail.body.data.refundable_cents, 0);
 });
 
 test('AC-AS-14 closed 后重新申请生成新单，历史单保留可查', async () => {
