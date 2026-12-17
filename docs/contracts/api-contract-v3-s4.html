@@ -384,6 +384,7 @@
   </table>
   <ul>
     <li>偏远加价：地址省份命中模板区域规则时，在计费结果上<strong>加收</strong> <code>surcharge_cents</code>（包邮订单同样加收）。</li>
+    <li>购物车出参新增 <code>weight_g</code>（商品表当前值，克；未配置为 <code>0</code>），随 <code>/api/cart</code> 的 GET/POST/PUT/DELETE 返回，供前端汇总重量并按重量模板报价；数量等其余字段不变。</li>
     <li>四舍五入到分；包邮边界为「≥ 阈值即包邮」。</li>
     <li>无启用模板时运费为 0，保持 v2 行为。</li>
     <li>运费落 <code>orders.freight_cents</code>；<code>total_cents = 商品金额 + 运费</code>。退款不退运费（D-15）。</li>
