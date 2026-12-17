@@ -44,9 +44,15 @@ async function authRequired(req, res, next) {
     return res.status(401).json({ code: 401, message: '登录已过期，请重新登录' });
   }
 
-  // 角色与账号状态以数据库为准，避免降权或删号后旧 token 仍生效
-  const user = await db.get('SELECT id, username, role, store_id FROM users WHERE id = ?', [payload.id]);
+  // 角色与账号状态以数据库为准，避免降权、停用或删号后旧 token 仍生效
+  const user = await db.get(
+    'SELECT id, username, role, store_id, status FROM users WHERE id = ?',
+    [payload.id]
+  );
   if (!user) return res.status(401).json({ code: 401, message: '登录状态已失效，请重新登录' });
+  if (user.status && user.status !== 'active') {
+    return res.status(401).json({ code: 401, message: '登录状态已失效，请重新登录' });
+  }
 
   req.user = user;
   next();

@@ -1,9 +1,12 @@
 const db = require('../db');
+const bcrypt = require('bcryptjs');
 const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired, adminRequired } = require('../middleware/auth');
 const { HttpError, ORDER_STATUSES, getOrderWithItems, changeStatus } = require('../services/order');
 const B = require('../services/boarding');
 const A = require('../services/afterSale');
+const N = require('../services/notification');
+const F = require('../services/freight');
 
 const router = createRouter();
 router.use(authRequired, adminRequired);
@@ -57,6 +60,26 @@ function normalizeStock(value, { required = false } = {}) {
     throw new HttpError(400, '库存必须是 0 到 1000000 之间的整数');
   }
   return stock;
+}
+
+// P-11：单品低库存覆盖阈值；null/空表示使用全局默认
+function normalizeLowStockThreshold(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const threshold = Number(value);
+  if (!Number.isInteger(threshold) || threshold < 0 || threshold > 1000000) {
+    throw new HttpError(400, '低库存阈值必须是 0 到 1000000 之间的整数');
+  }
+  return threshold;
+}
+
+// P-08：按重量计费的重量来源（克）
+function normalizeWeightG(value) {
+  if (value === undefined || value === null || value === '') return 0;
+  const weight = Number(value);
+  if (!Number.isInteger(weight) || weight < 0 || weight > 1000000) {
+    throw new HttpError(400, '商品重量必须是 0 到 1000000 之间的整数（克）');
+  }
+  return weight;
 }
 
 async function normalizeCategoryId(value) {
@@ -143,13 +166,30 @@ router.post('/products', async (req, res) => {
   const stage = body.stage === undefined ? 'all' : normalizeEnum(body.stage, STAGES, '适用阶段');
   const brand = body.brand === undefined ? '' : normalizeText(body.brand, { field: '品牌', max: 50 });
   const shelfLifeDays = normalizeShelfLifeDays(body.shelf_life_days);
+  const lowStockThreshold = normalizeLowStockThreshold(body.low_stock_threshold);
+  const weightG = normalizeWeightG(body.weight_g);
   const status = body.status === undefined ? 'on_sale' : normalizeEnum(body.status, SELLABLE_STATUSES, '商品状态');
 
   const info = await db.run(
     `INSERT INTO products
-       (name, description, price_cents, stock, image_url, category_id, species, stage, brand, shelf_life_days, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [name, description, priceCents, stock, imageUrl, categoryId, species, stage, brand, shelfLifeDays, status]
+       (name, description, price_cents, stock, low_stock_threshold, image_url, category_id, species, stage,
+        brand, shelf_life_days, weight_g, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      name,
+      description,
+      priceCents,
+      stock,
+      lowStockThreshold,
+      imageUrl,
+      categoryId,
+      species,
+      stage,
+      brand,
+      shelfLifeDays,
+      weightG,
+      status,
+    ]
   );
   res.json({ code: 0, data: await getProduct(info.insertId) });
 });
@@ -189,6 +229,12 @@ router.put('/products/:id', async (req, res) => {
     body.shelf_life_days === undefined
       ? product.shelf_life_days
       : normalizeShelfLifeDays(body.shelf_life_days);
+  const lowStockThreshold =
+    body.low_stock_threshold === undefined
+      ? product.low_stock_threshold
+      : normalizeLowStockThreshold(body.low_stock_threshold);
+  const weightG =
+    body.weight_g === undefined ? product.weight_g : normalizeWeightG(body.weight_g);
   const status =
     body.status === undefined ? product.status : normalizeEnum(body.status, SELLABLE_STATUSES, '商品状态');
 
@@ -196,7 +242,8 @@ router.put('/products/:id', async (req, res) => {
     await tx.run(
       `UPDATE products
        SET name = ?, description = ?, price_cents = ?, image_url = ?, category_id = ?,
-           species = ?, stage = ?, brand = ?, shelf_life_days = ?, status = ?
+           species = ?, stage = ?, brand = ?, shelf_life_days = ?, low_stock_threshold = ?,
+           weight_g = ?, status = ?
        WHERE id = ?`,
       [
         name,
@@ -208,6 +255,8 @@ router.put('/products/:id', async (req, res) => {
         stage,
         brand,
         shelfLifeDays,
+        lowStockThreshold,
+        weightG,
         status,
         product.id,
       ]
@@ -1115,14 +1164,37 @@ router.post('/after-sales/:id/approve', async (req, res) => {
         `退款金额不能超过该行实付 ¥${(afterSale.item_amount_cents / 100).toFixed(2)}`
       );
     }
-    const info = await tx.run(
-      `UPDATE after_sales
-       SET status = 'approved', refund_cents = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(),
-           updated_at = UTC_TIMESTAMP()
-       WHERE id = ? AND status = 'applied'`,
-      [refundCents, req.user.id, afterSale.id]
-    );
+
+    // P-12：仅退款审批通过即自动模拟退款并关闭；退货退款需先填退货物流再确认收货
+    const autoRefund = afterSale.type === 'refund_only';
+    const info = autoRefund
+      ? await tx.run(
+          `UPDATE after_sales
+           SET status = 'closed', refund_cents = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(),
+               refunded_at = UTC_TIMESTAMP(), closed_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP()
+           WHERE id = ? AND status = 'applied'`,
+          [refundCents, req.user.id, afterSale.id]
+        )
+      : await tx.run(
+          `UPDATE after_sales
+           SET status = 'approved', refund_cents = ?, reviewed_by = ?, reviewed_at = UTC_TIMESTAMP(),
+               updated_at = UTC_TIMESTAMP()
+           WHERE id = ? AND status = 'applied'`,
+          [refundCents, req.user.id, afterSale.id]
+        );
     if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+
+    await N.notify(tx, {
+      userId: afterSale.user_id,
+      type: 'after_sale_update',
+      title: autoRefund ? '售后已退款并关闭' : '售后申请已通过',
+      body: autoRefund
+        ? `售后单 ${afterSale.after_sale_no} 已通过并完成退款 ¥${(refundCents / 100).toFixed(2)}（不退运费），本次售后已关闭。`
+        : `售后单 ${afterSale.after_sale_no} 已通过，退款金额 ¥${(refundCents / 100).toFixed(2)}。请填写退货物流单号后等待商家确认收货。`,
+      refType: 'after_sale',
+      refId: afterSale.id,
+      dedupeKey: `after_sale:${afterSale.id}:${autoRefund ? 'closed' : 'approved'}`,
+    });
     return afterSale.id;
   });
 
@@ -1143,6 +1215,15 @@ router.post('/after-sales/:id/reject', async (req, res) => {
       [reason, req.user.id, afterSale.id]
     );
     if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    await N.notify(tx, {
+      userId: afterSale.user_id,
+      type: 'after_sale_update',
+      title: '售后申请被拒绝',
+      body: `售后单 ${afterSale.after_sale_no} 未通过审核：${reason}。如有疑问可重新提交申请。`,
+      refType: 'after_sale',
+      refId: afterSale.id,
+      dedupeKey: `after_sale:${afterSale.id}:rejected`,
+    });
     return afterSale.id;
   });
 
@@ -1160,10 +1241,572 @@ router.post('/after-sales/:id/refund', async (req, res) => {
       [afterSale.id]
     );
     if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    await N.notify(tx, {
+      userId: afterSale.user_id,
+      type: 'after_sale_update',
+      title: '售后退款完成',
+      body: `售后单 ${afterSale.after_sale_no} 已完成退款 ¥${((afterSale.refund_cents || 0) / 100).toFixed(2)}（不退运费）。`,
+      refType: 'after_sale',
+      refId: afterSale.id,
+      dedupeKey: `after_sale:${afterSale.id}:refunded`,
+    });
     return afterSale.id;
   });
 
   res.json({ code: 0, data: await afterSaleDetail(await A.getAfterSale(afterSaleId)) });
+});
+
+// 退货退款：确认收货后自动退款并关闭
+router.post('/after-sales/:id/confirm-receipt', async (req, res) => {
+  const afterSaleId = await db.withTransaction(async (tx) => {
+    const afterSale = await getAfterSaleOr404(req.params.id, tx);
+    if (afterSale.status !== 'approved') throw new HttpError(400, '当前售后状态不可确认收货');
+    if (!afterSale.return_tracking_no) {
+      throw new HttpError(400, '请先填写退货物流单号');
+    }
+    const info = await tx.run(
+      `UPDATE after_sales
+       SET status = 'closed', refunded_at = UTC_TIMESTAMP(), closed_at = UTC_TIMESTAMP(),
+           updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'approved'`,
+      [afterSale.id]
+    );
+    if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    await N.notify(tx, {
+      userId: afterSale.user_id,
+      type: 'after_sale_update',
+      title: '退货已确认，售后关闭',
+      body: `售后单 ${afterSale.after_sale_no} 已确认收货并完成退款 ¥${((afterSale.refund_cents || 0) / 100).toFixed(2)}（不退运费），本次售后已关闭。`,
+      refType: 'after_sale',
+      refId: afterSale.id,
+      dedupeKey: `after_sale:${afterSale.id}:closed`,
+    });
+    return afterSale.id;
+  });
+
+  res.json({ code: 0, data: await afterSaleDetail(await A.getAfterSale(afterSaleId)) });
+});
+
+// 关闭已退款售后（closed 终态）
+router.post('/after-sales/:id/close', async (req, res) => {
+  const afterSaleId = await db.withTransaction(async (tx) => {
+    const afterSale = await getAfterSaleOr404(req.params.id, tx);
+    if (afterSale.status !== 'refunded') throw new HttpError(400, '当前售后状态不可关闭');
+    const info = await tx.run(
+      `UPDATE after_sales
+       SET status = 'closed', closed_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'refunded'`,
+      [afterSale.id]
+    );
+    if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    await N.notify(tx, {
+      userId: afterSale.user_id,
+      type: 'after_sale_update',
+      title: '售后已关闭',
+      body: `售后单 ${afterSale.after_sale_no} 已关闭，如仍有问题可对同一商品重新申请售后。`,
+      refType: 'after_sale',
+      refId: afterSale.id,
+      dedupeKey: `after_sale:${afterSale.id}:closed`,
+    });
+    return afterSale.id;
+  });
+
+  res.json({ code: 0, data: await afterSaleDetail(await A.getAfterSale(afterSaleId)) });
+});
+const SERVICE_PRICING_TYPES = ['per_stay', 'per_night', 'per_unit'];
+const SERVICE_SPECIES = ['dog', 'cat', 'other', 'all'];
+const SERVICE_STATUSES = ['active', 'inactive'];
+
+router.get('/boarding/services', async (req, res) => {
+  const list = await db.all('SELECT * FROM boarding_services ORDER BY id');
+  res.json({ code: 0, data: list });
+});
+
+router.post('/boarding/services', async (req, res) => {
+  const body = req.body || {};
+  const name = normalizeText(body.name ?? '', { field: '服务名称', max: 60, required: true });
+  const description =
+    body.description === undefined
+      ? ''
+      : normalizeText(body.description, { field: '服务说明', max: 500 });
+  const pricingType = normalizeEnum(body.pricingType, SERVICE_PRICING_TYPES, '计价方式');
+  const priceCents = normalizePriceCents(body.price, { required: true });
+  const petSpecies =
+    body.petSpecies === undefined ? 'all' : normalizeEnum(body.petSpecies, SERVICE_SPECIES, '适用物种');
+  const status =
+    body.status === undefined ? 'active' : normalizeEnum(body.status, SERVICE_STATUSES, '服务状态');
+
+  try {
+    const info = await db.run(
+      `INSERT INTO boarding_services (name, description, pricing_type, price_cents, pet_species, status)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [name, description, pricingType, priceCents, petSpecies, status]
+    );
+    res.json({ code: 0, data: await db.get('SELECT * FROM boarding_services WHERE id = ?', [info.insertId]) });
+  } catch (e) {
+    if (isUniqueError(e)) throw new HttpError(409, '服务名称已存在');
+    throw e;
+  }
+});
+
+router.put('/boarding/services/:id', async (req, res) => {
+  const service = await db.get('SELECT * FROM boarding_services WHERE id = ?', [req.params.id]);
+  if (!service) throw new HttpError(404, '附加服务不存在');
+
+  const body = req.body || {};
+  const name =
+    body.name === undefined
+      ? service.name
+      : normalizeText(body.name, { field: '服务名称', max: 60, required: true });
+  const description =
+    body.description === undefined
+      ? service.description
+      : normalizeText(body.description, { field: '服务说明', max: 500 });
+  const pricingType =
+    body.pricingType === undefined
+      ? service.pricing_type
+      : normalizeEnum(body.pricingType, SERVICE_PRICING_TYPES, '计价方式');
+  const priceCents = normalizePriceCents(body.price) ?? service.price_cents;
+  const petSpecies =
+    body.petSpecies === undefined
+      ? service.pet_species
+      : normalizeEnum(body.petSpecies, SERVICE_SPECIES, '适用物种');
+  const status =
+    body.status === undefined
+      ? service.status
+      : normalizeEnum(body.status, SERVICE_STATUSES, '服务状态');
+
+  try {
+    await db.run(
+      `UPDATE boarding_services
+       SET name = ?, description = ?, pricing_type = ?, price_cents = ?, pet_species = ?, status = ?
+       WHERE id = ?`,
+      [name, description, pricingType, priceCents, petSpecies, status, service.id]
+    );
+  } catch (e) {
+    if (isUniqueError(e)) throw new HttpError(409, '服务名称已存在');
+    throw e;
+  }
+  res.json({ code: 0, data: await db.get('SELECT * FROM boarding_services WHERE id = ?', [service.id]) });
+});
+
+// 软下架：历史预约快照不受影响
+router.delete('/boarding/services/:id', async (req, res) => {
+  const info = await db.run(
+    "UPDATE boarding_services SET status = 'inactive' WHERE id = ? AND status != 'inactive'",
+    [req.params.id]
+  );
+  if (!info.affectedRows) {
+    const exists = await db.get('SELECT id FROM boarding_services WHERE id = ?', [req.params.id]);
+    if (!exists) throw new HttpError(404, '附加服务不存在');
+  }
+  res.json({ code: 0, data: { id: Number(req.params.id), status: 'inactive' } });
+});
+
+// ---------- 运费模板（P-08 / BE-21） ----------
+function normalizePositiveNumber(value, field, fallback) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0 || number > 10000) {
+    throw new HttpError(400, `${field}必须是大于 0 且不超过 10000 的数字`);
+  }
+  return Math.round(number * 100) / 100;
+}
+
+function normalizeSurchargeCents(value) {
+  const cents = Number(value);
+  if (!Number.isInteger(cents) || cents < 0 || cents > 1000000) {
+    throw new HttpError(400, '偏远加价必须是不超过 1000000 的整数分');
+  }
+  return cents;
+}
+
+function normalizeRemoteRegions(value) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new HttpError(400, '偏远区域必须是数组');
+  if (value.length > 40) throw new HttpError(400, '偏远区域最多 40 条');
+  const seen = new Set();
+  return value.map((item) => {
+    const province = normalizeText(item?.province, { field: '偏远区域省份', max: 40, required: true });
+    if (seen.has(province)) throw new HttpError(400, '偏远区域省份不能重复');
+    seen.add(province);
+    return { province, surchargeCents: normalizeSurchargeCents(item?.surchargeCents) };
+  });
+}
+
+async function insertRegions(tx, templateId, regions) {
+  for (const region of regions || []) {
+    await tx.run(
+      'INSERT INTO freight_template_regions (template_id, province, surcharge_cents) VALUES (?, ?, ?)',
+      [templateId, region.province, region.surchargeCents]
+    );
+  }
+}
+
+router.get('/freight-templates', async (req, res) => {
+  const rows = await db.all('SELECT * FROM freight_templates ORDER BY id');
+  const list = [];
+  for (const row of rows) {
+    list.push(F.serializeTemplate(row, await F.listRegions(row.id)));
+  }
+  res.json({ code: 0, data: list });
+});
+
+router.post('/freight-templates', async (req, res) => {
+  const body = req.body || {};
+  const name = normalizeText(body.name ?? '', { field: '模板名称', max: 60, required: true });
+  const calcType = normalizeEnum(body.calcType, F.CALC_TYPES, '计费方式');
+  const firstUnit = normalizePositiveNumber(body.firstUnit, '首件/首重数量', 1);
+  const additionalStep = normalizePositiveNumber(body.additionalStep, '续件/续重步长', 1);
+  const firstUnitCents = normalizePriceCents(body.firstUnitPrice, { field: '首件/首重运费' }) ?? 0;
+  const additionalUnitCents =
+    normalizePriceCents(body.additionalUnitPrice, { field: '续件/续重运费' }) ?? 0;
+  const freeOverCents = normalizePriceCents(body.freeOverAmount, { field: '包邮门槛' }) ?? 0;
+  const isDefault = body.isDefault === true || body.isDefault === 1;
+  const status =
+    body.status === undefined ? 'active' : normalizeEnum(body.status, F.TEMPLATE_STATUSES, '模板状态');
+  const regions = normalizeRemoteRegions(body.remoteRegions) || [];
+
+  if (calcType === 'free_over' && freeOverCents <= 0) {
+    throw new HttpError(400, '满额包邮模板需设置大于 0 的包邮门槛');
+  }
+
+  const templateId = await db.withTransaction(async (tx) => {
+    if (isDefault) {
+      await tx.run('UPDATE freight_templates SET is_default = 0 WHERE is_default = 1');
+    }
+    let info;
+    try {
+      info = await tx.run(
+        `INSERT INTO freight_templates
+           (name, calc_type, first_unit, additional_step, first_unit_cents, additional_unit_cents,
+            free_over_cents, is_default, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          name,
+          calcType,
+          firstUnit,
+          additionalStep,
+          firstUnitCents,
+          additionalUnitCents,
+          freeOverCents,
+          isDefault ? 1 : 0,
+          status,
+        ]
+      );
+    } catch (e) {
+      if (isUniqueError(e)) throw new HttpError(409, '模板名称已存在');
+      throw e;
+    }
+    await insertRegions(tx, info.insertId, regions);
+    return info.insertId;
+  });
+
+  res.json({ code: 0, data: await F.getTemplate(templateId) });
+});
+
+router.put('/freight-templates/:id', async (req, res) => {
+  const template = await F.getTemplate(req.params.id);
+  if (!template) throw new HttpError(404, '运费模板不存在');
+
+  const body = req.body || {};
+  const name =
+    body.name === undefined
+      ? template.name
+      : normalizeText(body.name, { field: '模板名称', max: 60, required: true });
+  const calcType =
+    body.calcType === undefined ? template.calc_type : normalizeEnum(body.calcType, F.CALC_TYPES, '计费方式');
+  const firstUnit =
+    body.firstUnit === undefined
+      ? template.first_unit
+      : normalizePositiveNumber(body.firstUnit, '首件/首重数量', template.first_unit);
+  const additionalStep =
+    body.additionalStep === undefined
+      ? template.additional_step
+      : normalizePositiveNumber(body.additionalStep, '续件/续重步长', template.additional_step);
+  const firstUnitCents =
+    normalizePriceCents(body.firstUnitPrice, { field: '首件/首重运费' }) ?? template.first_unit_cents;
+  const additionalUnitCents =
+    normalizePriceCents(body.additionalUnitPrice, { field: '续件/续重运费' }) ??
+    template.additional_unit_cents;
+  const freeOverCents =
+    normalizePriceCents(body.freeOverAmount, { field: '包邮门槛' }) ?? template.free_over_cents;
+  const isDefault =
+    body.isDefault === undefined ? template.is_default : body.isDefault === true || body.isDefault === 1;
+  const status =
+    body.status === undefined
+      ? template.status
+      : normalizeEnum(body.status, F.TEMPLATE_STATUSES, '模板状态');
+  const regions = normalizeRemoteRegions(body.remoteRegions);
+
+  if (calcType === 'free_over' && freeOverCents <= 0) {
+    throw new HttpError(400, '满额包邮模板需设置大于 0 的包邮门槛');
+  }
+
+  await db.withTransaction(async (tx) => {
+    if (isDefault) {
+      await tx.run('UPDATE freight_templates SET is_default = 0 WHERE is_default = 1 AND id != ?', [
+        template.id,
+      ]);
+    }
+    try {
+      await tx.run(
+        `UPDATE freight_templates
+         SET name = ?, calc_type = ?, first_unit = ?, additional_step = ?, first_unit_cents = ?,
+             additional_unit_cents = ?, free_over_cents = ?, is_default = ?, status = ?
+         WHERE id = ?`,
+        [
+          name,
+          calcType,
+          firstUnit,
+          additionalStep,
+          firstUnitCents,
+          additionalUnitCents,
+          freeOverCents,
+          isDefault ? 1 : 0,
+          status,
+          template.id,
+        ]
+      );
+    } catch (e) {
+      if (isUniqueError(e)) throw new HttpError(409, '模板名称已存在');
+      throw e;
+    }
+    if (regions !== undefined) {
+      await tx.run('DELETE FROM freight_template_regions WHERE template_id = ?', [template.id]);
+      await insertRegions(tx, template.id, regions);
+    }
+  });
+
+  res.json({ code: 0, data: await F.getTemplate(template.id) });
+});
+
+router.delete('/freight-templates/:id', async (req, res) => {
+  const info = await db.run(
+    "UPDATE freight_templates SET status = 'inactive', is_default = 0 WHERE id = ? AND status != 'inactive'",
+    [req.params.id]
+  );
+  if (!info.affectedRows) {
+    const exists = await db.get('SELECT id FROM freight_templates WHERE id = ?', [req.params.id]);
+    if (!exists) throw new HttpError(404, '运费模板不存在');
+  }
+  res.json({ code: 0, data: { id: Number(req.params.id), status: 'inactive' } });
+});
+
+// ---------- 低库存预警（P-11 / BE-24） ----------
+const LOW_STOCK_DEFAULT = (() => {
+  const value = Number(process.env.LOW_STOCK_THRESHOLD ?? 10);
+  return Number.isInteger(value) && value >= 0 ? value : 10;
+})();
+
+async function stockAlertCount(tx = db) {
+  const row = await tx.get(
+    `SELECT COUNT(*) AS n FROM products
+     WHERE status = 'on_sale' AND stock <= COALESCE(low_stock_threshold, ?)`,
+    [LOW_STOCK_DEFAULT]
+  );
+  return row.n;
+}
+
+// 每日首次访问为管理员生成 1 条汇总提醒（幂等键含日期）
+async function notifyLowStockDigest(count) {
+  if (count <= 0) return;
+  try {
+    const admins = await db.all("SELECT id FROM users WHERE role = 'admin' AND status = 'active'");
+    for (const admin of admins) {
+      await N.notify(db, {
+        userId: admin.id,
+        type: 'low_stock_digest',
+        title: '低库存预警',
+        body: `当前有 ${count} 个在售商品库存低于阈值，请及时补货。`,
+        refType: 'stock_alert',
+        dedupeKey: `low_stock:digest:${B.shanghaiToday()}`,
+      });
+    }
+  } catch (e) {
+    console.error(`[stock-alert] 汇总通知失败：${e.message}`);
+  }
+}
+
+router.get('/stock-alerts', async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
+
+  const total = await stockAlertCount();
+  const list = await db.all(
+    `SELECT p.id, p.name, p.stock, COALESCE(p.low_stock_threshold, ?) AS threshold,
+            COALESCE(p.low_stock_threshold, ?) - p.stock AS shortage,
+            p.low_stock_threshold
+     FROM products p
+     WHERE p.status = 'on_sale' AND p.stock <= COALESCE(p.low_stock_threshold, ?)
+     ORDER BY shortage DESC, p.id
+     LIMIT ? OFFSET ?`,
+    [LOW_STOCK_DEFAULT, LOW_STOCK_DEFAULT, LOW_STOCK_DEFAULT, pageSize, (page - 1) * pageSize]
+  );
+
+  await notifyLowStockDigest(total);
+
+  res.json({
+    code: 0,
+    data: {
+      list,
+      total,
+      page,
+      pageSize,
+      alert_count: total,
+      threshold_default: LOW_STOCK_DEFAULT,
+    },
+  });
+});
+
+router.get('/stock-alerts/summary', async (req, res) => {
+  res.json({
+    code: 0,
+    data: { count: await stockAlertCount(), threshold_default: LOW_STOCK_DEFAULT },
+  });
+});
+
+// ---------- 店员账号管理（G-06 / BE-26） ----------
+const STAFF_USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,20}$/;
+const STAFF_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const STAFF_STATUSES = ['active', 'disabled'];
+
+function normalizeStaffPassword(value, field = '密码') {
+  if (typeof value !== 'string' || value.length < 8 || value.length > 72) {
+    throw new HttpError(400, `${field}长度需为 8-72 位`);
+  }
+  return value;
+}
+
+function normalizeStaffEmail(value) {
+  const email = normalizeText(value ?? '', { field: '邮箱', max: 120, required: true }).toLowerCase();
+  if (!STAFF_EMAIL_PATTERN.test(email)) throw new HttpError(400, '邮箱格式不正确');
+  return email;
+}
+
+async function normalizeStaffStoreId(value, { required = false } = {}) {
+  if (value === undefined) {
+    if (required) throw new HttpError(400, '所属门店不能为空');
+    return undefined;
+  }
+  if (value === null || value === '') {
+    if (required) throw new HttpError(400, '所属门店不能为空');
+    return null;
+  }
+  const storeId = normalizeId(value, '门店 ID');
+  const store = await db.get('SELECT id FROM stores WHERE id = ?', [storeId]);
+  if (!store) throw new HttpError(400, '门店不存在');
+  return storeId;
+}
+
+async function getStaffOr404(id) {
+  const staff = await db.get(
+    `SELECT u.*, s.name AS store_name FROM users u LEFT JOIN stores s ON s.id = u.store_id
+     WHERE u.id = ? AND u.role = 'staff'`,
+    [id]
+  );
+  if (!staff) throw new HttpError(404, '店员不存在');
+  return staff;
+}
+
+function serializeStaff(staff) {
+  return {
+    id: staff.id,
+    username: staff.username,
+    email: staff.email,
+    role: staff.role,
+    store_id: staff.store_id,
+    store_name: staff.store_name ?? null,
+    status: staff.status,
+    created_at: staff.created_at,
+  };
+}
+
+router.get('/staff', async (req, res) => {
+  const where = ["u.role = 'staff'"];
+  const params = [];
+  const { status, storeId } = req.query;
+  if (status !== undefined && status !== '') {
+    if (!STAFF_STATUSES.includes(status)) throw new HttpError(400, '未知的账号状态');
+    where.push('u.status = ?');
+    params.push(status);
+  }
+  if (storeId !== undefined && storeId !== '') {
+    where.push('u.store_id = ?');
+    params.push(normalizeId(storeId, '门店 ID'));
+  }
+  const rows = await db.all(
+    `SELECT u.*, s.name AS store_name FROM users u LEFT JOIN stores s ON s.id = u.store_id
+     WHERE ${where.join(' AND ')} ORDER BY u.id`,
+    params
+  );
+  res.json({ code: 0, data: { list: rows.map(serializeStaff) } });
+});
+
+router.post('/staff', async (req, res) => {
+  const body = req.body || {};
+  const username = normalizeText(body.username ?? '', { field: '用户名', max: 20, required: true });
+  if (!STAFF_USERNAME_PATTERN.test(username)) {
+    throw new HttpError(400, '用户名需为 3-20 位字母、数字或下划线');
+  }
+  const email = normalizeStaffEmail(body.email);
+  const password = normalizeStaffPassword(body.password);
+  const storeId = await normalizeStaffStoreId(body.storeId, { required: true });
+  const status =
+    body.status === undefined ? 'active' : normalizeEnum(body.status, STAFF_STATUSES, '账号状态');
+
+  try {
+    const info = await db.run(
+      `INSERT INTO users (username, email, password_hash, role, status, store_id)
+       VALUES (?, ?, ?, 'staff', ?, ?)`,
+      [username, email, bcrypt.hashSync(password, 10), status, storeId]
+    );
+    res.json({ code: 0, data: serializeStaff(await getStaffOr404(info.insertId)) });
+  } catch (e) {
+    if (isUniqueError(e)) throw new HttpError(409, '用户名或邮箱已被占用');
+    throw e;
+  }
+});
+
+router.put('/staff/:id', async (req, res) => {
+  const staff = await getStaffOr404(req.params.id);
+  const body = req.body || {};
+
+  const email = body.email === undefined ? staff.email : normalizeStaffEmail(body.email);
+  const storeId =
+    body.storeId === undefined ? staff.store_id : await normalizeStaffStoreId(body.storeId);
+  const status =
+    body.status === undefined ? staff.status : normalizeEnum(body.status, STAFF_STATUSES, '账号状态');
+  const passwordHash =
+    body.password === undefined ? staff.password_hash : bcrypt.hashSync(normalizeStaffPassword(body.password), 10);
+
+  try {
+    await db.run(
+      'UPDATE users SET email = ?, store_id = ?, status = ?, password_hash = ? WHERE id = ?',
+      [email, storeId, status, passwordHash, staff.id]
+    );
+  } catch (e) {
+    if (isUniqueError(e)) throw new HttpError(409, '用户名或邮箱已被占用');
+    throw e;
+  }
+  res.json({ code: 0, data: serializeStaff(await getStaffOr404(staff.id)) });
+});
+
+router.post('/staff/:id/reset-password', async (req, res) => {
+  const staff = await getStaffOr404(req.params.id);
+  const password = normalizeStaffPassword(req.body?.password);
+  await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [
+    bcrypt.hashSync(password, 10),
+    staff.id,
+  ]);
+  res.json({ code: 0, data: { id: staff.id, reset: true } });
+});
+
+// 停用采用软状态，保留历史操作人归属
+router.delete('/staff/:id', async (req, res) => {
+  const staff = await getStaffOr404(req.params.id);
+  await db.run("UPDATE users SET status = 'disabled' WHERE id = ?", [staff.id]);
+  res.json({ code: 0, data: serializeStaff(await getStaffOr404(staff.id)) });
 });
 
 module.exports = router;

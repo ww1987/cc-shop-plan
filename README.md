@@ -120,6 +120,7 @@ npm test
 | `DB_NAME` | `cc_shop` | 数据库名；测试会按进程派生独立 schema |
 | `DB_POOL_SIZE` | `10` | 连接池上限；MySQL `max_connections` 建议 ≥ 进程数 × 10 + 5 |
 | `DB_TIMEZONE` | `+00:00` | 驱动与会话共用的时区来源；时间戳仍由 `UTC_TIMESTAMP()` 生成并按 UTC 存储，通常无需修改 |
+| `LOW_STOCK_THRESHOLD` | `10` | 低库存预警全局阈值；单品可用 `products.low_stock_threshold` 覆盖（`stock ≤ 阈值` 即预警） |
 
 样例见 `server/.env.example`；`.env` 不入库。SQLite 的 `DB_PATH` 已移除。容器部署另用仓库根目录 `.env.example`（`WEB_PORT`、`MYSQL_*`、`DB_*`、`JWT_SECRET`），见 [docs/deployment.md](docs/deployment.md)。
 
@@ -249,5 +250,23 @@ docker-compose.yml 三服务编排（web / api / mysql）
 | PUT | /api/admin/orders/:id/status | 订单状态流转（取消回补库存） | 管理员 |
 | GET/POST | /api/admin/stores | 门店列表（含已停用，附房型/店员数）/ 新增门店 | 管理员 |
 | PUT/DELETE | /api/admin/stores/:id | 修改 / 删除门店（删除时有关联房型、预约或店员归属 400；停用存在未来预约 409 + conflict_dates） | 管理员 |
+| GET | /api/notifications?page=&pageSize=&unread=、/unread-count | 站内通知列表 / 未读数（按用户隔离） | 登录 |
+| GET | /api/notifications/:id | 通知详情（跨用户 404） | 登录 |
+| POST | /api/notifications/:id/read、/read-all | 单条已读 / 全部已读（幂等） | 登录 |
+| GET | /api/boarding/services?species= | 启用的附加服务目录（按物种过滤） | 登录 |
+| GET | /api/boarding/bookings/:id/daily-reports | 本人预约的每日日报（日期倒序） | 登录 |
+| GET/POST | /api/staff/boarding/bookings/:id/daily-reports | 门店查看 / 填写日报（照片 URL，补写最近 3 天） | staff / admin |
+| PUT | /api/staff/boarding/bookings/:id/daily-reports/:reportId | 修改 3 天内日报 | staff / admin |
+| GET/POST | /api/admin/boarding/services | 附加服务目录（含停用）/ 新增 | 管理员 |
+| PUT/DELETE | /api/admin/boarding/services/:id | 修改 / 软下架附加服务 | 管理员 |
+| GET/POST | /api/admin/freight-templates | 运费模板（按件/按重量/满额包邮 + 偏远加价）/ 新增 | 管理员 |
+| PUT/DELETE | /api/admin/freight-templates/:id | 修改 / 软停用运费模板 | 管理员 |
+| GET | /api/admin/stock-alerts、/stock-alerts/summary | 低库存预警列表（含每日汇总通知）/ 角标数量 | 管理员 |
+| GET/POST | /api/admin/staff | 店员列表 / 新增店员（绑定门店） | 管理员 |
+| PUT/DELETE | /api/admin/staff/:id | 修改店员（门店、状态、密码）/ 软停用 | 管理员 |
+| POST | /api/admin/staff/:id/reset-password | 重置店员密码 | 管理员 |
+| POST | /api/after-sales/:id/return-tracking | 退货退款单填写退货物流 | 登录 |
+| POST | /api/admin/after-sales/:id/confirm-receipt、/close | 确认收货自动退款并关闭 / 关闭已退款售后 | 管理员 |
+| POST | /api/orders | 下单（按启用模板计算运费并落 freight_cents，total_cents = 商品金额 + 运费） | 登录 |
 
-接口契约详见共享目录 `pet-store/api-contract-v2.html`（v2：金额整数分与 MySQL 迁移，破坏性变更）。
+接口契约详见共享目录 `pet-store/api-contract-v3-s4.html`（v3：S4 运营闭环，增量兼容 v2）；v2 契约（金额整数分与 MySQL 迁移）见 `pet-store/api-contract-v2.html`。

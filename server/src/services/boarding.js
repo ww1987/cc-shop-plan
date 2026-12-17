@@ -182,12 +182,16 @@ function computeCancelQuote(booking, nowMs = Date.now()) {
 }
 
 function serializeBooking(booking, { withNights = true } = {}) {
+  const servicesTotalCents = booking.services_total_cents || 0;
   const data = {
     ...booking,
     nightly_price_snapshot: undefined,
     deposit_rate: Number(booking.deposit_rate),
     refund_rate:
       booking.refund_rate === null || booking.refund_rate === undefined ? null : Number(booking.refund_rate),
+    // B-19：附加服务计入总额，定金基数 = 房费 + 附加合计
+    services_total_cents: servicesTotalCents,
+    total_cents: (booking.room_total_cents || 0) + servicesTotalCents,
     cage: booking.cage_id ? { id: booking.cage_id, code: booking.cage_code } : null,
     // 入住及之后不再允许用户自行取消（切片 3 状态机）
     can_pay: booking.status === 'pending_payment',
@@ -465,13 +469,14 @@ async function overdueNightlyPriceCents(booking, tx = db) {
   return roomType ? roomType.daily_price_cents : 0;
 }
 
-// 尾款 = 房费总额 − 已付定金 + 超期加收；同步纯函数，超期单价由调用方取好传入
+// 尾款 = 房费 + 附加服务合计 − 已付定金 + 超期加收；同步纯函数，超期单价由调用方取好传入
 function computeSettlement(booking, actualCheckOutDate, overduePriceCents) {
   const overdueNights = Math.max(0, diffDays(booking.check_out_date, actualCheckOutDate));
   const priceCents =
     overduePriceCents === undefined ? snapshotNightlyPriceCents(booking) ?? 0 : overduePriceCents;
   const surchargeCents = overdueNights * priceCents;
-  const balanceBaseCents = Math.max(0, booking.room_total_cents - booking.paid_cents);
+  const totalCents = (booking.room_total_cents || 0) + (booking.services_total_cents || 0);
+  const balanceBaseCents = Math.max(0, totalCents - booking.paid_cents);
   return {
     overdue_nights: overdueNights,
     overdue_price_cents: priceCents,
@@ -487,6 +492,15 @@ async function listCageHistory(bookingId, tx = db) {
             a.status, a.assigned_at, a.released_at, a.released_reason
      FROM boarding_cage_assignments a JOIN boarding_cages c ON c.id = a.cage_id
      WHERE a.booking_id = ? ORDER BY a.id`,
+    [bookingId]
+  );
+}
+
+// 附加服务子项（下单项快照），用于预约详情展示
+async function listBookingServices(bookingId, tx = db) {
+  return tx.all(
+    `SELECT id, service_id, service_name, pricing_type, unit_price_cents, quantity, amount_cents
+     FROM boarding_order_items WHERE booking_id = ? ORDER BY id`,
     [bookingId]
   );
 }
@@ -577,4 +591,5 @@ module.exports = {
   overdueNightlyPriceCents,
   computeSettlement,
   listCageHistory,
+  listBookingServices,
 };

@@ -222,6 +222,27 @@ async function seedBoarding() {
   if (openedDays) console.log(`Opened ${openedDays} boarding calendar days (next ${CALENDAR_DAYS} days)`);
 }
 
+// B-19：附加服务目录（按名称幂等，管理员后续改价/停用不会被覆盖）
+const seedBoardingServices = [
+  { name: '喂药', description: '按次喂药，需提供药品与剂量说明', pricingType: 'per_unit', priceCents: 2000, species: 'all' },
+  { name: '遛弯', description: '每日额外遛弯 30 分钟', pricingType: 'per_night', priceCents: 3000, species: 'dog' },
+  { name: '基础洗澡', description: '离店前基础洗澡（不含造型）', pricingType: 'per_stay', priceCents: 5000, species: 'all' },
+];
+
+async function seedServices() {
+  let inserted = 0;
+  for (const service of seedBoardingServices) {
+    const result = await db.run(
+      `INSERT INTO boarding_services (name, description, pricing_type, price_cents, pet_species, status)
+       VALUES (?, ?, ?, ?, ?, 'active')
+       ON DUPLICATE KEY UPDATE id = id`,
+      [service.name, service.description, service.pricingType, service.priceCents, service.species]
+    );
+    if (result.affectedRows === 1) inserted += 1;
+  }
+  if (inserted) console.log(`Seeded ${inserted} boarding services`);
+}
+
 async function seed() {
   const userCount = await db.get('SELECT COUNT(*) AS n FROM users');
   if (userCount.n === 0) {
@@ -277,6 +298,7 @@ async function seed() {
   }
 
   await seedBoarding();
+  await seedServices();
 }
 
 module.exports = seed;
