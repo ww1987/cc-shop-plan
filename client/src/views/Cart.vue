@@ -1,10 +1,19 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
+import { getFreightQuote } from '../api/freight';
 import { useCartStore } from '../stores/cart';
 import { formatCents } from '../utils';
+import {
+  FREIGHT_NOTE,
+  freeShippingGapText,
+  normalizeFreightQuote,
+  readProvince,
+  remoteSurchargeText,
+  saveProvince,
+} from '../utils/freight';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
@@ -13,11 +22,52 @@ const cart = useCartStore();
 const loading = ref(true);
 const loadError = ref(false);
 
+// 运费（P-08 / 契约 v3 §8.4）：选省份后实时报价，失败仅回退说明，不阻塞下单
+const province = ref(readProvince());
+const quote = ref(null);
+const quoteLoading = ref(false);
+const quoteError = ref(false);
+let quoteTimer = null;
+
+const quoteHint = computed(() => freeShippingGapText(quote.value));
+const remoteHint = computed(() => remoteSurchargeText(quote.value));
+
+async function loadQuote() {
+  if (!cart.items.length) {
+    quote.value = null;
+    quoteError.value = false;
+    return;
+  }
+  quoteLoading.value = true;
+  try {
+    quote.value = normalizeFreightQuote(
+      await getFreightQuote({
+        province: province.value.trim(),
+        goodsCents: cart.total,
+        count: cart.count,
+      })
+    );
+    quoteError.value = false;
+  } catch (e) {
+    quote.value = null;
+    quoteError.value = true;
+  } finally {
+    quoteLoading.value = false;
+  }
+}
+
+watch([() => cart.total, () => cart.count, province], () => {
+  saveProvince(province.value.trim());
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(loadQuote, 300);
+});
+
 async function loadCart() {
   loading.value = true;
   loadError.value = false;
   try {
     await cart.refresh();
+    await loadQuote();
   } catch (e) {
     loadError.value = true;
   } finally {
@@ -129,6 +179,11 @@ function checkout() {
         <p class="eyebrow">Order Summary</p>
         <h2 class="summary-title">结算摘要</h2>
 
+        <div class="summary-province">
+          <label class="province-label" for="cart-province">收货省份</label>
+          <el-input id="cart-province" v-model="province" maxlength="40" placeholder="如 上海 / 新疆" />
+        </div>
+
         <dl class="summary-lines">
           <div class="summary-row">
             <dt>商品件数</dt>
@@ -140,14 +195,25 @@ function checkout() {
           </div>
           <div class="summary-row">
             <dt>运费</dt>
-            <dd class="muted">—</dd>
+            <dd v-if="quote" :class="{ 'fee-free': quote.freeShipping }">
+              {{ quote.freeShipping ? '免运费' : formatCents(quote.freightCents) }}
+            </dd>
+            <dd v-else class="muted">{{ quoteLoading ? '计算中…' : '提交时按模板计算' }}</dd>
           </div>
         </dl>
 
+        <p v-if="quote && quoteHint" class="summary-hint">{{ quoteHint }}</p>
+        <p v-if="remoteHint" class="summary-hint">{{ remoteHint }}</p>
+        <p v-if="quote && quote.message" class="summary-hint muted">{{ quote.message }}</p>
+        <p v-if="quoteError" class="summary-hint muted">运费暂无法报价，提交订单时以服务端计算为准。</p>
+        <p v-if="quote && quote.ruleName" class="summary-hint muted">计费模板：{{ quote.ruleName }}</p>
+        <p class="summary-hint muted">{{ FREIGHT_NOTE }}</p>
+
         <div class="summary-total">
-          <span>合计</span>
-          <span class="price">{{ formatCents(cart.total) }}</span>
+          <span>{{ quote ? '合计（含运费）' : '商品合计' }}</span>
+          <span class="price">{{ formatCents(quote ? quote.totalCents : cart.total) }}</span>
         </div>
+        <p v-if="!quote" class="summary-hint muted">未含运费，运费将在结算提交时计入订单总额。</p>
 
         <el-button type="primary" size="large" class="checkout-btn" @click="checkout">去结算</el-button>
         <p class="summary-note">下一步填写收货地址，提交后库存即时扣减。</p>
@@ -338,6 +404,34 @@ function checkout() {
 
 .summary-total .price {
   font-size: 26px;
+}
+
+.summary-hint {
+  margin-top: 8px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--el-color-warning-dark-2);
+}
+
+.summary-hint.muted {
+  margin-top: 4px;
+  color: var(--muted-2);
+}
+
+.summary-province {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.province-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.fee-free {
+  color: var(--moss);
 }
 
 .checkout-btn {

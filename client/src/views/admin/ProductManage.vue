@@ -10,6 +10,7 @@ import {
 } from '../../api/admin';
 import { listCategories } from '../../api/products';
 import { formatCents } from '../../utils';
+import { DEFAULT_LOW_STOCK_THRESHOLD, isLowStock } from '../../utils/stock';
 import { PRODUCT_SPECIES, PRODUCT_STAGES, speciesLabel, stageLabel } from '../../utils/pet';
 
 const products = ref([]);
@@ -42,6 +43,7 @@ const emptyForm = () => ({
   stage: 'all',
   brand: '',
   shelf_life_days: null,
+  low_stock_threshold: null,
   status: 'on_sale',
 });
 const form = reactive(emptyForm());
@@ -51,6 +53,19 @@ const rules = {
 };
 
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
+// 低库存（P-11）：stock ≤ 阈值（商品级覆盖，缺省全局 10）即高亮；已下架不计入
+const lowStockCount = computed(() => products.value.filter((product) => isLowStock(product)).length);
+
+function rowClassName({ row }) {
+  return isLowStock(row) ? 'is-low-stock' : '';
+}
+
+function stockThresholdText(product) {
+  const threshold = product.low_stock_threshold;
+  return threshold === null || threshold === undefined || threshold === ''
+    ? `阈值 ${DEFAULT_LOW_STOCK_THRESHOLD}（默认）`
+    : `阈值 ${threshold}`;
+}
 
 function productMeta(product) {
   return [speciesLabel(product.species), stageLabel(product.stage), product.brand].filter(Boolean).join(' · ');
@@ -108,6 +123,7 @@ function openEdit(row) {
     stage: row.stage || 'all',
     brand: row.brand || '',
     shelf_life_days: row.shelf_life_days ?? null,
+    low_stock_threshold: row.low_stock_threshold ?? null,
     status: row.status === 'off_shelf' ? 'off_shelf' : 'on_sale',
   });
   original.value = JSON.parse(JSON.stringify({ ...form }));
@@ -203,6 +219,9 @@ onMounted(() => {
         <h1 class="admin-title">商品管理</h1>
         <p class="page-sub">
           共 {{ total }} 件商品 · 第 {{ page }} / {{ pageCount }} 页 · 修改保存后立即生效
+          <template v-if="lowStockCount">
+            · <span class="low-stock-note">{{ lowStockCount }} 件低库存</span>
+          </template>
         </p>
       </div>
       <el-button type="primary" @click="openCreate">新增商品</el-button>
@@ -222,7 +241,7 @@ onMounted(() => {
       </button>
     </div>
 
-    <el-table v-loading="loading" :data="products">
+    <el-table v-loading="loading" :data="products" :row-class-name="rowClassName">
       <el-table-column prop="id" label="ID" width="56" fixed="left">
         <template #default="{ row }">
           <span class="mono">{{ row.id }}</span>
@@ -251,9 +270,15 @@ onMounted(() => {
           <span class="cell-price">{{ formatCents(row.price_cents) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="库存" width="76">
+      <el-table-column label="库存" width="112">
         <template #default="{ row }">
-          <span class="cell-stock" :class="{ 'is-out': row.stock <= 0 }">{{ row.stock }}</span>
+          <div class="stock-cell">
+            <span class="cell-stock" :class="{ 'is-out': row.stock <= 0, 'is-low': isLowStock(row) }">
+              {{ row.stock }}
+            </span>
+            <el-tag v-if="isLowStock(row)" size="small" type="warning" effect="plain">低库存</el-tag>
+            <span class="stock-threshold">{{ stockThresholdText(row) }}</span>
+          </div>
         </template>
       </el-table-column>
       <el-table-column label="上架" width="102">
@@ -338,6 +363,16 @@ onMounted(() => {
         </el-form-item>
         <el-form-item label="库存">
           <el-input-number v-model="form.stock" :min="0" :step="1" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="低库存阈值">
+          <el-input-number
+            v-model="form.low_stock_threshold"
+            :min="0"
+            :step="1"
+            placeholder="留空使用默认 10"
+            style="width: 100%"
+          />
+          <p class="field-hint">库存 ≤ 阈值即在商品列表高亮，留空按全局默认 {{ DEFAULT_LOW_STOCK_THRESHOLD }}。</p>
         </el-form-item>
         <el-form-item label="图片 URL" class="span-2">
           <el-input v-model="form.image_url" placeholder="https://..." />
@@ -472,6 +507,31 @@ onMounted(() => {
 
 .cell-stock.is-out {
   color: var(--accent);
+}
+
+.cell-stock.is-low {
+  color: var(--el-color-warning-dark-2);
+  font-weight: 600;
+}
+
+.stock-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.stock-threshold {
+  font-size: 10.5px;
+  color: var(--muted-2);
+}
+
+.low-stock-note {
+  color: var(--el-color-warning-dark-2);
+}
+
+:deep(.is-low-stock) td {
+  background: var(--el-color-warning-light-9);
 }
 
 .active-cell {
