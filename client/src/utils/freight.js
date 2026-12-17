@@ -46,11 +46,13 @@ function toCents(value) {
 }
 
 // 报价出参归一（契约 v3 §8.4）；字段缺失时按商品金额兜底，避免页面出现 NaN
-export function normalizeFreightQuote(raw) {
+// options.weightGram 用于判断是否真的带了重量（按重量模板缺重量时运费会被算成 0）
+export function normalizeFreightQuote(raw, { weightGram } = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const goodsCents = toCents(raw.goods_cents) ?? 0;
   const freightCents = toCents(raw.freight_cents) ?? 0;
   const freeOver = toCents(raw.free_over_cents ?? raw.freeOverCents);
+  const ruleName = raw.rule_name || '';
   return {
     goodsCents,
     freightCents,
@@ -58,9 +60,20 @@ export function normalizeFreightQuote(raw) {
     freeShipping: raw.free_shipping === true || raw.free_shipping === 1,
     remote: raw.remote === true || raw.remote === 1,
     freeOverCents: freeOver && freeOver > 0 ? freeOver : null,
-    ruleName: raw.rule_name || '',
+    ruleName,
     message: raw.message || '',
+    // 按重量模板：rule_name 含「重量」或 weight；未带重量时后端按 0kg 计费
+    byWeight: Boolean(ruleName) && /重量|weight/i.test(ruleName),
+    weightProvided: Number(weightGram) > 0,
   };
+}
+
+// 是否已达成满额包邮（运费可能因偏远加价而不为 0）
+export function isFreeOverMet(quote) {
+  if (!quote) return false;
+  if (quote.freeOverCents) return quote.goodsCents >= quote.freeOverCents;
+  if (quote.freightCents === 0) return quote.freeShipping;
+  return String(quote.message || '').includes('包邮');
 }
 
 // 包邮差额：仅在拿到模板门槛（free_over_cents）时可算，缺失返回 null
@@ -71,7 +84,10 @@ export function freeShippingGap(quote) {
   return Math.max(0, quote.freeOverCents - quote.goodsCents);
 }
 
+// G-5：包邮达成但偏远加价使运费 > 0 时，不再提示「已满足包邮条件」，只留偏远加价说明
 export function freeShippingGapText(quote) {
+  if (!quote) return '';
+  if (isFreeOverMet(quote) && quote.remote && quote.freightCents > 0) return '';
   const gap = freeShippingGap(quote);
   if (gap === null) return '';
   if (gap === 0) return '已满足包邮条件';
@@ -79,5 +95,18 @@ export function freeShippingGapText(quote) {
 }
 
 export function remoteSurchargeText(quote) {
-  return quote?.remote ? '该省份属偏远地区，运费已含偏远加价' : '';
+  if (!quote?.remote) return '';
+  // 包邮已达成时运费只含偏远加价，直接说明金额，避免与「包邮」口径打架
+  if (isFreeOverMet(quote) && quote.freightCents > 0) {
+    return `偏远地区加价 ${formatCents(quote.freightCents)}（运费仅含偏远加价）`;
+  }
+  return quote.freightCents > 0
+    ? '该省份属偏远地区，运费已含偏远加价'
+    : '该省份属偏远地区，本单免运费';
+}
+
+// G-6：按重量模板未提供重量（或商品重量为 0）时，后端按 0kg 计费，需明确提示
+export function weightMissingText(quote) {
+  if (!quote?.byWeight || quote.weightProvided) return '';
+  return '未填写重量，运费按 0 计；补全商品重量后按模板重新计算';
 }
