@@ -1,28 +1,76 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import api from '../api';
+import { getFreightQuote } from '../api/freight';
 import { useCartStore } from '../stores/cart';
 import { formatCents } from '../utils';
-import { FREIGHT_NOTE } from '../utils/freight';
+import {
+  FREIGHT_NOTE,
+  freeShippingGapText,
+  normalizeFreightQuote,
+  readProvince,
+  remoteSurchargeText,
+  saveProvince,
+} from '../utils/freight';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const router = useRouter();
 const cart = useCartStore();
 const address = ref('');
-// 收货省份用于运费模板的偏远区域加价（契约 v3 §8.3，缺省不加价）
-const province = ref('');
+// 收货省份用于运费模板的偏远区域加价（契约 v3 §8.3 / §8.4）
+const province = ref(readProvince());
 const submitting = ref(false);
 const loading = ref(true);
 const loadError = ref(false);
+
+const quote = ref(null);
+const quoteLoading = ref(false);
+const quoteError = ref(false);
+let quoteTimer = null;
+
+const quoteHint = computed(() => freeShippingGapText(quote.value));
+const remoteHint = computed(() => remoteSurchargeText(quote.value));
+
+async function loadQuote() {
+  if (!cart.items.length) {
+    quote.value = null;
+    quoteError.value = false;
+    return;
+  }
+  quoteLoading.value = true;
+  try {
+    quote.value = normalizeFreightQuote(
+      await getFreightQuote({
+        province: province.value.trim(),
+        goodsCents: cart.total,
+        count: cart.count,
+      })
+    );
+    quoteError.value = false;
+  } catch (e) {
+    // 报价失败不阻塞下单，回退到「提交时按模板计算」的说明
+    quote.value = null;
+    quoteError.value = true;
+  } finally {
+    quoteLoading.value = false;
+  }
+}
+
+watch([() => cart.total, () => cart.count, province], () => {
+  saveProvince(province.value.trim());
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(loadQuote, 300);
+});
 
 async function loadCart() {
   loading.value = true;
   loadError.value = false;
   try {
     await cart.refresh();
+    await loadQuote();
   } catch (e) {
     loadError.value = true;
   } finally {
@@ -108,7 +156,7 @@ async function submitOrder() {
           <label class="field-label" for="province">收货省份</label>
           <el-input id="province" v-model="province" maxlength="40" placeholder="例如：上海市 / 新疆维吾尔自治区" />
           <p class="field-hint">
-            用于判定偏远地区运费加价；包邮与运费金额在提交订单时按运费模板计算。{{ FREIGHT_NOTE }}
+            选填；填写后实时报价并展示运费与包邮差额，命中偏远区域会自动加价。{{ FREIGHT_NOTE }}
           </p>
         </div>
 
@@ -140,16 +188,26 @@ async function submitOrder() {
             <dd>{{ cart.count }}</dd>
           </div>
           <div class="summary-row">
+            <dt>商品金额</dt>
+            <dd>{{ formatCents(cart.total) }}</dd>
+          </div>
+          <div class="summary-row">
             <dt>运费</dt>
-            <dd class="muted">提交时按模板计算</dd>
+            <dd v-if="quote" :class="{ 'fee-free': quote.freeShipping }">
+              {{ quote.freeShipping ? '免运费' : formatCents(quote.freightCents) }}
+            </dd>
+            <dd v-else class="muted">{{ quoteLoading ? '计算中…' : '提交时按模板计算' }}</dd>
           </div>
         </dl>
-        <p class="summary-hint">满额包邮与偏远加价在提交订单时判定，订单详情会展示运费明细。</p>
+        <p v-if="quote && quoteHint" class="summary-hint">{{ quoteHint }}</p>
+        <p v-if="remoteHint" class="summary-hint">{{ remoteHint }}</p>
+        <p v-if="quote && quote.message" class="summary-hint muted">{{ quote.message }}</p>
+        <p v-if="quoteError" class="summary-hint muted">运费暂无法报价，提交订单时以服务端计算为准。</p>
         <div class="summary-total">
-          <span>商品合计</span>
-          <span class="price">{{ formatCents(cart.total) }}</span>
+          <span>{{ quote ? '应付合计' : '商品合计' }}</span>
+          <span class="price">{{ formatCents(quote ? quote.totalCents : cart.total) }}</span>
         </div>
-        <p class="summary-hint muted">未含运费，提交后按运费模板计入订单总额。</p>
+        <p v-if="!quote" class="summary-hint muted">未含运费，提交后按运费模板计入订单总额。</p>
         <el-button type="primary" size="large" class="submit-btn" :loading="submitting" native-type="submit">
           提交订单
         </el-button>
@@ -330,6 +388,10 @@ async function submitOrder() {
 .summary-hint.muted {
   margin-top: 4px;
   color: var(--muted-2);
+}
+
+.fee-free {
+  color: var(--moss);
 }
 
 .submit-btn {
