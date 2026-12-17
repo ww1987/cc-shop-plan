@@ -61,7 +61,7 @@
 
 <header class="topbar">
   <h1>cc-shop-plan 下一阶段任务拆解</h1>
-  <div class="sub">MySQL 迁移 · 工程收尾 · 寄养 / 用品 / 增长运营 · Docker + Nginx 部署 · v1.2（S0 已冻结） · 2026-12-16</div>
+  <div class="sub">MySQL 迁移 · 工程收尾 · 寄养 / 用品 / 增长运营 · Docker + Nginx 部署 · v1.3（S0/S5 已冻结） · 2026-12-17</div>
 </header>
 
 <div class="layout">
@@ -70,6 +70,7 @@
     <a href="#t1">1. 说明与统计口径</a>
     <a href="#t2">2. 里程碑与切片</a>
     <a href="#t2-1" class="sub">2.1 S0 冻结结论</a>
+    <a href="#t2-2" class="sub">2.2 S5 冻结结论</a>
     <a href="#t3">3. 依赖关系与关键路径</a>
     <a href="#t4">4. 后端任务（BE）</a>
     <a href="#t5">5. 前端任务（FE）</a>
@@ -83,10 +84,10 @@
 
   <main>
     <table class="kv">
-      <tr><td>文档版本</td><td>v1.2（S0 已冻结，13 项前置决策关闭；新增 §2.1 决策-任务对照）</td></tr>
-      <tr><td>编写日期</td><td>2026-12-16</td></tr>
-      <tr><td>上游文档</td><td><code>docs/next-stage-requirements.html</code> v1.1（需求项、业务规则、AC 编号、Q 编号的唯一来源）</td></tr>
-      <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> main @ <code>05fb0a6</code>；P0 切片 1–4 已验收</td></tr>
+      <tr><td>文档版本</td><td>v1.3（S0 与 S5 决策均已冻结；S5 范围含 P-08 地址簿补做）</td></tr>
+      <tr><td>编写日期</td><td>2026-12-17（v1.2：2026-12-16）</td></tr>
+      <tr><td>上游文档</td><td><code>docs/requirements/next-stage-requirements.html</code> v1.3（需求项、业务规则、AC 编号、Q/D 编号的唯一来源）</td></tr>
+      <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> main @ <code>a00c055</code>；S1–S4 已全部合入（MySQL/金额分/部署/运营闭环）</td></tr>
       <tr><td>用途</td><td>把需求项拆成可分配、可验收、有依赖的任务；<strong>不排期、不估算工时</strong>，只标注相对规模与先后关系</td></tr>
       <tr><td>规模口径</td><td><span class="tag s">S</span> 单文件/单接口小改；<span class="tag m">M</span> 跨 2~3 个模块或含迁移脚本；<span class="tag l">L</span> 跨层改造或涉及并发/数据迁移，需评审</td></tr>
     </table>
@@ -104,7 +105,7 @@
         <tr><td><strong>合计</strong></td><td><strong>96</strong></td><td><strong>64</strong></td><td><strong>28</strong></td><td><strong>4</strong></td><td>P3 任务随需求可整体裁剪</td></tr>
       </tbody>
     </table>
-    <p>任务与需求项不是一一对应：一个需求通常拆为"后端 + 前端 + 测试"三条，部署单独成线。<strong>不建议按人切分后各自为战</strong>：迁移与金额改造必须由同一人/同一批次完成，避免"一半同步一半异步"的中间态。</p>
+    <p>任务与需求项不是一一对应：一个需求通常拆为"后端 + 前端 + 测试"三条，部署单独成线。<strong>不建议按人切分后各自为战</strong>：迁移与金额改造必须由同一人/同一批次完成，避免"一半同步一半异步"的中间态。S5 实际执行 31 项 = P2 28 项 + P-08 地址簿补做 3 项（BE-20/FE-14/QA-16）；统计表中的 P2 计数仍为 28，P1 计数不变。</p>
 
     <h2 id="t2">2. 里程碑与切片</h2>
     <table>
@@ -115,14 +116,14 @@
         <tr><td>S2 工程收尾</td><td>关闭 P0 审计遗留</td><td>BE-09、BE-10、FE-02~FE-06、QA-09</td><td>T-03~T-07、T-10 全部关闭</td></tr>
         <tr><td>S3 部署交付</td><td>一条命令起站</td><td>OPS-01~OPS-09、BE-07、FE-27</td><td>AC-DEP-01~13 通过；CI 可复现</td></tr>
         <tr><td>S4 运营闭环（P1 业务）</td><td>门店可独立跑一天</td><td>BE-11~BE-25、BE-26、FE-07~FE-20、QA-10~QA-19</td><td>P1 业务 AC 全过；演示脚本走通</td></tr>
-        <tr><td>S5 体验与数据（P2）</td><td>SKU、跨店、物流、批次、券、看板、审计</td><td>BE-16/17/18/19/22/23/27~32、FE-11/12/13/16/17/21~24、QA-20~QA-22</td><td>P2 各项 AC 通过；指标口径签字</td></tr>
+        <tr><td>S5 体验与数据（P2）</td><td>SKU、跨店、物流、批次、券、看板、审计 + 地址簿补做</td><td>BE-16/17/18/19/20/22/23/27~32、FE-11/12/13/14/16/17/21~24、QA-13/14/15/16/17/20~22（共 31 项 = P2 28 + P-08 补做 3）</td><td>P2 各项 AC 通过；地址簿 AC-O-08/09/12 通过；指标口径按 D-30 签字</td></tr>
         <tr><td>S6 增长实验（P3）</td><td>套餐与订阅</td><td>BE-33、BE-34、FE-25、FE-26、QA-23（演示回归）</td><td>可整体关闭不影响主链路</td></tr>
       </tbody>
     </table>
-    <div class="note">S3 与 S2/S4 无强依赖，可与 S2 并行；但 <strong>S1 必须先于 S3</strong>（容器启动要跑迁移脚本与健康检查）。S5 的 SKU（BE-18/19）必须先于批次（BE-23）、套餐（BE-33）、订阅（BE-34）。</div>
+    <div class="note">S3 与 S2/S4 无强依赖，可与 S2 并行；但 <strong>S1 必须先于 S3</strong>（容器启动要跑迁移脚本与健康检查）。S5 的 SKU（BE-18/19）必须先于批次（BE-23）、套餐（BE-33）、订阅（BE-34）；D-33 使 SKU 也先于低库存预警的 SKU 化回归。地址簿（BE-20）与 P-09 可同期，但 P-09 只依赖订单地址快照，不依赖地址簿接口。</div>
 
     <h3 id="t2-1">2.1 S0 冻结结论与任务前置（2026-12-16）</h3>
-    <p>以下 13 项已确认，<strong>任务表中原"待确认"前置全部关闭</strong>，可直接开工并按默认值写断言；剩余 8 项（Q-04、Q-09、Q-10、Q-11、Q-14、Q-17、Q-18、Q-19）属 P2/P3，不阻塞 S1~S4。</p>
+    <p>以下 13 项已确认，<strong>任务表中原"待确认"前置全部关闭</strong>，可直接开工并按默认值写断言；S5 的 8 项（Q-04、Q-09、Q-10、Q-11、Q-14、Q-17、Q-18、Q-19）已于 2026-12-17 关闭，见 §2.2，不再有 P2 前置。</p>
     <table>
       <thead><tr><th>Q</th><th>决策</th><th>已确认结论（摘要）</th><th>受影响任务</th><th>前置说明（相对 v1.1 的变化）</th></tr></thead>
       <tbody>
@@ -143,6 +144,27 @@
     </table>
     <div class="note info">冻结后变更按"需求变更"处理：更新对应 D/Q、任务依赖与已通过用例，并同步前后端与测试；任务实现不得静默偏离默认值。</div>
 
+    <h3 id="t2-2">2.2 S5 冻结结论与任务前置（2026-12-17）</h3>
+    <p class="lede">8 项 P2 Q（Q-04/09/10/11/14/17/18/19）与 4 项实现决策（D-32~D-35）全部关闭，详见需求文档 §7.2。<strong>S5 不再有"待确认"前置</strong>；D-32/D-33 对已交付能力构成回归，D-35 把 P-08 地址簿纳入 S5。</p>
+    <table>
+      <thead><tr><th>决策</th><th>结论摘要</th><th>受影响任务</th><th>前置 / 范围变化</th></tr></thead>
+      <tbody>
+        <tr><td>D-24 / Q-04</td><td>跨店寄养=已确认预约改签，不做共享库存</td><td>BE-16、FE-11、QA-13</td><td>B-20 立项；与 P-07 并行，不依赖 SKU</td></tr>
+        <tr><td>D-25 / Q-09</td><td>差价未补不生效；先报价、后补差、再切换占用</td><td>BE-16、FE-11、QA-13</td><td>BE-16 增改签单状态与 <code>change-quote/change/pay</code>；未补差不改房态</td></tr>
+        <tr><td>D-26 / Q-10</td><td>评价不可修改；门店回复列 P3</td><td>BE-17、FE-12、QA-14</td><td>无修改接口；与 G-04 晒单共用评分/图片组件</td></tr>
+        <tr><td>D-27 / Q-11</td><td>自动生成默认 SKU，不保留"无 SKU"过渡</td><td>BE-18/19、FE-13、QA-15</td><td>P-07 关键路径；存量商品全部有 SKU</td></tr>
+        <tr><td>D-28 / Q-14</td><td>强管控 FEFO，按到期日升序分配</td><td>BE-23、FE-17、QA-15</td><td>BE-23 必须在 BE-19 后；下单写 <code>order_item_batches</code></td></tr>
+        <tr><td>D-29 / Q-17</td><td>1000/5000 两档、98%/95%、1 元 1 分、最多抵 20%</td><td>BE-27/28、FE-21、QA-20</td><td>BE-28 在 P-07 合入后接单；订单金额字段属破坏性变更</td></tr>
+        <tr><td>D-30 / Q-18</td><td>5 指标按 §4.4 定义，近 30 天，已签字</td><td>BE-31、FE-23、QA-21</td><td>BE-31 在 BE-28 后；QA-21 可直接断言具体数值</td></tr>
+        <tr><td>D-31 / Q-19</td><td>保留 180 天；只审计写操作</td><td>BE-32、FE-24、QA-22</td><td>中间件先骨架，业务 hook 在各域写路径稳定后补齐</td></tr>
+        <tr><td>D-32 / 新增</td><td>SKU 带 <code>weight_g</code>，迁移继承商品重量</td><td>BE-18/19、BE-21 回归、FE-13/15、QA-15/16</td><td>P-07 DDL 增 <code>weight_g</code>；按重量运费改读 SKU</td></tr>
+        <tr><td>D-33 / 新增</td><td>低库存阈值下移 SKU，空→商品级→全局 10</td><td>BE-18/19、BE-24 回归、FE-13/18、QA-15/19</td><td><code>/api/admin/stock-alerts</code> 改为 SKU 维度；P-11 需回归</td></tr>
+        <tr><td>D-34 / 新增</td><td>积分支付成功时发放，退款按比例扣回</td><td>BE-27/28、FE-21、QA-20</td><td>支付事务写 <code>user_points_ledger</code>；退款钩子扣回</td></tr>
+        <tr><td>D-35 / 新增</td><td>P-08 地址簿补做最小版，纳入 S5</td><td>BE-20、FE-14、QA-16、FE-16</td><td>S5 增 3 项（31 项）；与 P-09 无接口依赖，仅共用订单地址快照</td></tr>
+      </tbody>
+    </table>
+    <div class="note info">S5 关键路径不变：<strong>BE-18→BE-19→{BE-23, BE-30}</strong> 与 <strong>BE-27→BE-28→BE-31</strong>。S5 完成标志新增地址簿 <strong>AC-O-08/09/12</strong>；P2 功能数仍为 9，任务数 31。</div>
+
     <h2 id="t3">3. 依赖关系与关键路径</h2>
     <pre><code>S0 决策
  └─▶ BE-03 DDL / BE-01 连接池 / BE-02 异步化 / BE-04 事务句柄 / BE-05 方言
@@ -155,11 +177,14 @@
                      ├─ BE-20 地址簿 ─▶ BE-21 运费 ─▶ BE-27 券与积分
                      ├─ BE-25 售后增强 ─▶ BE-31 指标
                      ├─ BE-18/19 SKU ─▶ BE-23 批次 / BE-33 套餐 / BE-34 订阅
-                     └─ BE-26 店员账号 ─▶ BE-32 审计</code></pre>
+                     ├─ BE-26 店员账号 ─▶ BE-32 审计
+                     └─ S5 P2：BE-18/19 ─▶ BE-23 / BE-30
+                              BE-27 ─▶ BE-28 ─▶ BE-31
+                              BE-16 / BE-17 / BE-20 / BE-22 / BE-29 / BE-32 可并行启动</code></pre>
     <p><strong>关键路径</strong>：S0（已冻结） → BE-03 → BE-04 → BE-35 → QA-01 → BE-08 → S4。任一项延期都会顺延整个阶段，因此这一链上的任务不与他人并行抢占，且必须先写测试再改实现（先让既有用例在 MySQL 跑起来，再逐个修复）。</p>
 
     <h2 id="t4">4. 后端任务（BE）</h2>
-    <p>本节任务的 Q 前置均已关闭（§2.1），不再构成阻塞；金额、运费、售后、通知相关实现按 D-11~D-21 的默认值执行。</p>
+    <p>本节任务的 Q 前置均已关闭（§2.1 / §2.2），不再构成阻塞；金额、运费、售后、通知按 D-11~D-23，S5 的 SKU/批次/改签/会员/指标/审计按 D-24~D-35 的默认值执行。</p>
     <table class="task">
       <thead><tr><th>编号</th><th>任务</th><th>覆盖需求</th><th>依赖</th><th>规模</th><th>关键交付 / 改动点</th></tr></thead>
       <tbody>
@@ -180,12 +205,12 @@
         <tr><td>BE-15</td><td>附加服务目录与计价</td><td>B-19</td><td>BE-08</td><td><span class="tag l">L</span></td><td><code>boarding_services</code>、<code>boarding_order_items</code>；三种计价；总额/定金/取消退款/尾款口径统一</td></tr>
         <tr><td>BE-16</td><td>跨店改签（事务内房态迁移）</td><td>B-20</td><td>BE-04、BE-15</td><td><span class="tag l">L</span></td><td>仅 confirmed；释放原店逐晚余量与预分配笼位；差价补退；<code>boarding_booking_changes</code> 日志</td></tr>
         <tr><td>BE-17</td><td>离店评价与门店均分</td><td>B-21</td><td>BE-05</td><td><span class="tag m">M</span></td><td><code>boarding_reviews</code>（booking 唯一）；均分聚合；后台隐藏；越权 404</td></tr>
-        <tr><td>BE-18</td><td>SKU 模型与存量迁移</td><td>P-07</td><td>BE-08</td><td><span class="tag l">L</span></td><td><code>product_skus</code>；默认 SKU 生成脚本；库存/价格搬移；一致性校验</td></tr>
-        <tr><td>BE-19</td><td>SKU 接入购物车/下单/后台</td><td>P-07</td><td>BE-18</td><td><span class="tag l">L</span></td><td><code>cart_items.sku_id</code> 唯一键调整；SKU 条件扣减；订单行规格快照；后台 SKU CRUD 与下架守卫</td></tr>
-        <tr><td>BE-20</td><td>收货地址簿</td><td>P-08</td><td>BE-05</td><td><span class="tag m">M</span></td><td><code>user_addresses</code>；默认唯一事务切换；删除默认回退；上限 20 条</td></tr>
+        <tr><td>BE-18</td><td>SKU 模型与存量迁移</td><td>P-07</td><td>BE-08</td><td><span class="tag l">L</span></td><td><code>product_skus</code>（含 <code>weight_g</code>、<code>low_stock_threshold</code>）；默认 SKU 生成脚本；库存/价格/重量/阈值搬移；一致性校验（D-27/D-32/D-33）</td></tr>
+        <tr><td>BE-19</td><td>SKU 接入购物车/下单/后台</td><td>P-07</td><td>BE-18</td><td><span class="tag l">L</span></td><td><code>cart_items.sku_id</code> 唯一键调整；SKU 条件扣减；订单行规格快照；后台 SKU CRUD 与下架守卫；低库存预警改 SKU 维度（D-33）</td></tr>
+        <tr><td>BE-20</td><td>收货地址簿</td><td>P-08</td><td>BE-05</td><td><span class="tag m">M</span></td><td><code>user_addresses</code>；默认唯一事务切换；删除默认回退；上限 20 条；<strong>S5 补做（D-35）</strong></td></tr>
         <tr><td>BE-21</td><td>运费模板与计算</td><td>P-08</td><td>BE-20、BE-08</td><td><span class="tag l">L</span></td><td>三种计费 + 区域加价；<code>freight_cents</code>；恒等式校验；包邮边界</td></tr>
         <tr><td>BE-22</td><td>物流信息与节点</td><td>P-09</td><td>BE-21</td><td><span class="tag m">M</span></td><td><code>carrier/tracking_no</code>；<code>order_shipment_events</code>；发货必填校验；详情聚合</td></tr>
-        <tr><td>BE-23</td><td>批次与 FEFO 扣减</td><td>P-10</td><td>BE-19</td><td><span class="tag l">L</span></td><td><code>product_batches</code>、<code>order_item_batches</code>；到期升序分配；过期过滤；库存一致性校验</td></tr>
+        <tr><td>BE-23</td><td>批次与 FEFO 扣减</td><td>P-10</td><td>BE-19</td><td><span class="tag l">L</span></td><td><code>product_batches</code>、<code>order_item_batches</code>；<strong>强管控 FEFO</strong>（D-28）到期升序分配；过期过滤；库存一致性校验</td></tr>
         <tr><td>BE-24</td><td>低库存阈值与预警</td><td>P-11</td><td>BE-11</td><td><span class="tag m">M</span></td><td>全局默认 + 单品覆盖；预警列表/角标；每日汇总提醒幂等</td></tr>
         <tr><td>BE-25</td><td>售后 closed / 自动退款 / 退货物流 / 多图凭证</td><td>P-12</td><td>BE-08</td><td><span class="tag l">L</span></td><td>状态机补终态；自动退款幂等；退货单号前置；生成列表达式回归；凭证数组</td></tr>
         <tr><td>BE-26</td><td>店员账号管理</td><td>G-06</td><td>BE-05</td><td><span class="tag m">M</span></td><td><code>users.status</code>；创建/停用/重置密码/绑定门店；鉴权拦截停用账号</td></tr>
@@ -220,9 +245,9 @@
         <tr><td>FE-11</td><td>预约改签页</td><td>B-20</td><td>BE-16</td><td><span class="tag l">L</span></td><td>改签表单（门店/房型/日期）、差价补退弹窗、改签记录时间轴</td></tr>
         <tr><td>FE-12</td><td>离店评价与门店评分</td><td>B-21</td><td>BE-17</td><td><span class="tag m">M</span></td><td><code>BookingDetail.vue</code> 评价表单；<code>StoreDetail.vue</code> 均分与评价列表；后台评价管理</td></tr>
         <tr><td>FE-13</td><td>SKU 选择与后台 SKU 维护</td><td>P-07</td><td>BE-19</td><td><span class="tag l">L</span></td><td><code>ProductDetail.vue</code> 规格选择（库存置灰）；<code>Home.vue</code> 价格区间；<code>Cart.vue</code> 规格行；<code>ProductManage.vue</code> SKU 子表</td></tr>
-        <tr><td>FE-14</td><td>收货地址簿</td><td>P-08</td><td>BE-20</td><td><span class="tag m">M</span></td><td><code>views/Addresses.vue</code> + 个人中心入口；<code>Checkout.vue</code> 选择地址与默认态</td></tr>
+        <tr><td>FE-14</td><td>收货地址簿</td><td>P-08</td><td>BE-20</td><td><span class="tag m">M</span></td><td><code>views/Addresses.vue</code> + 个人中心入口；<code>Checkout.vue</code> 选择地址与默认态；<strong>S5 补做（D-35）</strong></td></tr>
         <tr><td>FE-15</td><td>运费模板与结算金额明细</td><td>P-08</td><td>BE-21</td><td><span class="tag m">M</span></td><td><code>admin/FreightTemplateManage.vue</code>；结算页拆分商品/运费/合计；包邮提示</td></tr>
-        <tr><td>FE-16</td><td>物流展示与后台发货</td><td>P-09</td><td>BE-22</td><td><span class="tag m">M</span></td><td><code>OrderDetail.vue</code> 物流卡片与节点倒序；<code>admin/OrderManage.vue</code> 发货表单与节点录入</td></tr>
+        <tr><td>FE-16</td><td>物流展示与后台发货</td><td>P-09</td><td>BE-22</td><td><span class="tag m">M</span></td><td><code>OrderDetail.vue</code> 物流卡片与节点倒序；<code>admin/OrderManage.vue</code> 发货表单与节点录入；地址区读订单地址快照（与 FE-14 同期，但不调用地址簿接口）</td></tr>
         <tr><td>FE-17</td><td>批次与临期管理</td><td>P-10</td><td>BE-23</td><td><span class="tag m">M</span></td><td><code>admin/BatchManage.vue</code>（到期排序、临期筛选、入库表单）；商品详情展示最近到期日</td></tr>
         <tr><td>FE-18</td><td>低库存预警</td><td>P-11</td><td>BE-24</td><td><span class="tag s">S</span></td><td>后台角标；<code>admin/StockAlert.vue</code>；<code>ProductManage.vue</code> 阈值字段</td></tr>
         <tr><td>FE-19</td><td>售后增强 UI</td><td>P-12</td><td>BE-25</td><td><span class="tag l">L</span></td><td>多图凭证、退货物流表单、<code>closed</code> 状态映射与时间轴、自动退款结果展示</td></tr>
@@ -258,7 +283,7 @@
         <tr><td>QA-13</td><td>改签占用一致性</td><td>B-20</td><td>BE-16</td><td><span class="tag m">M</span></td><td>释放/占用双向核对、失败回滚、差价、状态守卫</td></tr>
         <tr><td>QA-14</td><td>评价</td><td>B-21</td><td>BE-17</td><td><span class="tag s">S</span></td><td>仅 completed、一单一评、均分、隐藏</td></tr>
         <tr><td>QA-15</td><td>SKU 与批次</td><td>P-07/P-10</td><td>BE-23</td><td><span class="tag l">L</span></td><td>默认 SKU 迁移、扣减、下架守卫、FEFO、过期过滤、库存一致性</td></tr>
-        <tr><td>QA-16</td><td>地址与运费</td><td>P-08</td><td>BE-21</td><td><span class="tag m">M</span></td><td>默认唯一、删除回退、三种计费、包邮边界、快照</td></tr>
+        <tr><td>QA-16</td><td>地址与运费</td><td>P-08</td><td>BE-21</td><td><span class="tag m">M</span></td><td>默认唯一、删除回退、三种计费、包邮边界、快照；<strong>S5 补做地址簿（D-35）</strong>；按重量计费取 SKU <code>weight_g</code>（D-32）</td></tr>
         <tr><td>QA-17</td><td>物流</td><td>P-09</td><td>BE-22</td><td><span class="tag s">S</span></td><td>发货必填、节点倒序、越权</td></tr>
         <tr><td>QA-18</td><td>售后增强</td><td>P-12</td><td>BE-25</td><td><span class="tag m">M</span></td><td><code>closed</code> 终态、自动退款幂等、退货单号、多图凭证、重新申请</td></tr>
         <tr><td>QA-19</td><td>低库存预警</td><td>P-11</td><td>BE-24</td><td><span class="tag s">S</span></td><td>等值边界、补货移出、下架过滤、每日幂等</td></tr>
@@ -375,6 +400,7 @@
         <tr><td>v1.0</td><td>2026-12-16</td><td>首版：按 S0~S5 切片拆解迁移、工程收尾、寄养、用品、增长运营任务，含依赖图、追溯矩阵、风险与 DoD</td></tr>
         <tr><td>v1.1</td><td>2026-12-16</td><td>范围补充：新增 OPS 任务线（OPS-01~09：后端/前端 Dockerfile、Nginx、compose、环境变量、冒烟、CI、部署说明、备份回滚）与 S3 部署切片、FE-28、BE-07；更新统计、依赖图与追溯矩阵</td></tr>
         <tr><td>v1.2</td><td>2026-12-16</td><td>S0 标记冻结（13 项 Q 按默认值关闭，D-11~D-23）；新增 §2.1「S0 冻结结论与任务前置」，逐项列出受影响任务与前置变化；§3 关键路径与 §4 前置说明同步更新</td></tr>
+        <tr><td>v1.3</td><td>2026-12-17</td><td>S5（P2）12 项决策冻结（D-24~D-35），新增 §2.2「S5 冻结结论与任务前置」；S5 范围补入 P-08 地址簿 BE-20/FE-14/QA-16（31 项），显式列出 QA-13/14/15/17；同步 BE-18/19/20/23、FE-14/16、QA-16 交付点与 §3 依赖图；基线更新至 main @ a00c055</td></tr>
       </tbody>
     </table>
 
@@ -382,7 +408,7 @@
 </div>
 
 <footer>
-  cc-shop-plan 下一阶段任务拆解 · v1.1 · 2026-12-16 · 上游需求见 <code>docs/next-stage-requirements.html</code> · 任务编号 BE/FE/QA/OPS，AC 与 Q 编号以需求文档为准
+  cc-shop-plan 下一阶段任务拆解 · v1.3 · 2026-12-17 · 上游需求见 <code>docs/requirements/next-stage-requirements.html</code> v1.3 · 任务编号 BE/FE/QA/OPS，AC 与 Q/D 编号以需求文档为准
 </footer>
 
 </body>
