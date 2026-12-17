@@ -252,9 +252,10 @@
     "id": 10, "product_id": 3, "quantity": 2,
     "name": "鸡肉干磨牙零食 200g",
     "price_cents": 3990,            // ← 原 price: 39.9
-    "stock": 120, "image_url": "…"
+    "stock": 120, "image_url": "…",
+    "weight_g": 200                 // 商品重量（克），用于按重量模板估算运费
 }]}</code></pre>
-  <p class="muted">请求体不变：<code>{ productId, quantity }</code>。</p>
+  <p class="muted">请求体不变：<code>{ productId, quantity }</code>；<code>weight_g</code> 取商品表当前值，未配置为 <code>0</code>。</p>
 
   <h3>4.3 订单</h3>
   <p><span class="method post">POST</span> <code>/api/orders</code>（body：<code>{ address }</code>）</p>
