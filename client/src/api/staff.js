@@ -21,3 +21,9 @@ export const settleStaffBalance = (id, amount) =>
 export const completeStaffBooking = (id) => api.post(`/staff/boarding/bookings/${id}/complete`);
 export const markStaffNoShow = (id, reason) =>
   api.post(`/staff/boarding/bookings/${id}/no-show`, { reason });
+
+// 每日日报（B-17 契约 v3 §6.2）：仅 checked_in 可写，每预约每日 1 条，可补写最近 3 天
+export const listStaffReports = (id) =>
+  api.get(`/staff/boarding/bookings/${id}/daily-reports`);
+export const createStaffReport = (id, payload) =>
+  api.post(`/staff/boarding/bookings/${id}/daily-reports`, payload);

@@ -10,7 +10,7 @@ const MAX_QUANTITY = 999;
 async function getCart(userId) {
   return db.all(
     `SELECT ci.id, ci.product_id, ci.quantity,
-            p.name, p.price_cents, p.stock, p.image_url
+            p.name, p.price_cents, p.stock, p.image_url, p.weight_g
      FROM cart_items ci JOIN products p ON p.id = ci.product_id
      WHERE ci.user_id = ? ORDER BY ci.id DESC`,
     [userId]

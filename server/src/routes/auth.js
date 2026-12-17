@@ -77,6 +77,10 @@ router.post('/login', async (req, res) => {
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {
     return res.status(401).json({ code: 401, message: '用户名或密码错误' });
   }
+  // G-06：停用账号不允许重新登录
+  if (user.status && user.status !== 'active') {
+    return res.status(401).json({ code: 401, message: '账号已停用，请联系管理员' });
+  }
   res.json({
     code: 0,
     data: {

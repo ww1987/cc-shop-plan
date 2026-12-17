@@ -17,8 +17,14 @@ const PRODUCT_FIELDS = [
   'stage',
   'brand',
   'shelf_life_days',
+  'low_stock_threshold',
   'status',
 ];
+
+// 低库存阈值（P-11）：留空表示沿用全局默认，提交 null
+function normalizeThreshold(value) {
+  return value === null || value === undefined || value === '' ? null : Number(value);
+}
 
 function toPayload(form) {
   const payload = {};
@@ -29,6 +35,7 @@ function toPayload(form) {
   payload.stock = Number(payload.stock || 0);
   payload.category_id = payload.category_id || null;
   payload.shelf_life_days = form.shelf_life_days ? Number(form.shelf_life_days) : null;
+  payload.low_stock_threshold = normalizeThreshold(form.low_stock_threshold);
   return payload;
 }
 
@@ -53,6 +60,9 @@ export function updateProduct(id, form) {
   if ('category_id' in payload) payload.category_id = payload.category_id || null;
   if ('shelf_life_days' in payload) {
     payload.shelf_life_days = form.shelf_life_days ? Number(form.shelf_life_days) : null;
+  }
+  if ('low_stock_threshold' in payload) {
+    payload.low_stock_threshold = normalizeThreshold(form.low_stock_threshold);
   }
   return api.put(`/admin/products/${id}`, payload).then(normalizeProduct);
 }

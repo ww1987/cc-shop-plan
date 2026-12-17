@@ -48,6 +48,7 @@ app.use('/api/products', require('./routes/products'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/cart', require('./routes/cart'));
 app.use('/api/orders', require('./routes/orders'));
+app.use('/api/freight', require('./routes/freight'));
 app.use('/api/after-sales', require('./routes/afterSales'));
 app.use('/api/pets', require('./routes/pets'));
 app.use('/api/stores', require('./routes/stores'));
@@ -55,6 +56,7 @@ app.use('/api/room-types', require('./routes/roomTypes'));
 app.use('/api/boarding', require('./routes/boarding'));
 app.use('/api/staff', require('./routes/staff'));
 app.use('/api/staff/boarding', require('./routes/staffBoarding'));
+app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/admin', require('./routes/admin'));
 
 app.use((req, res) => {

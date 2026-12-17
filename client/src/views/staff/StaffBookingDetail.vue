@@ -8,28 +8,37 @@ import {
   checkOutStaffBooking,
   completeStaffBooking,
   confirmStaffBooking,
+  createStaffReport,
   getStaffBooking,
   listStaffCages,
+  listStaffReports,
   markStaffNoShow,
   rejectStaffBooking,
   settleStaffBalance,
 } from '../../api/staff';
 import {
   BOARDING_STEPS,
+  DAILY_REPORT_CONTENT_MAX,
+  DAILY_REPORT_PHOTO_MAX,
+  REPORT_FIELDS,
   boardingStatusMap,
   boardingStep,
   cageConflictMessage,
   conflictDatesOf,
   isActualCheckOutDisabled,
+  isReportDateDisabled,
+  reportFieldLabel,
   settlePreview,
   toISODate,
   todayISO,
   validateActualCheckOut,
+  validateReportDate,
   weekdayLabel,
 } from '../../utils/boarding';
 import { formatCents } from '../../utils';
 import { formatDateTime } from '../../utils/datetime';
 import { petSpeciesLabel } from '../../utils/pet';
+import { safeExternalUrl } from '../../utils/url';
 import StatusTag from '../../components/StatusTag.vue';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -78,6 +87,7 @@ async function fetchBooking() {
   try {
     booking.value = await getStaffBooking(route.params.id);
     document.title = `${booking.value.booking_no} · 门店办理 · CC Shop`;
+    await loadReports();
   } catch (e) {
     booking.value = null;
     if (e.response?.status === 404) notFound.value = true;
@@ -310,6 +320,126 @@ async function submitNoShow() {
   if (ok) noShowVisible.value = false;
 }
 
+// ---- 每日日报（B-17）----
+const reports = ref([]);
+const reportsLoading = ref(false);
+const reportVisible = ref(false);
+const reportSaving = ref(false);
+const reportError = ref('');
+const reportForm = reactive({
+  reportDate: todayISO(),
+  content: '',
+  photoUrls: [''],
+  eating: '',
+  drinking: '',
+  poop: '',
+  spirit: '',
+});
+
+const canWriteReport = computed(() => booking.value?.status === 'checked_in');
+
+function normalizeReports(data) {
+  if (Array.isArray(data)) return data;
+  return data?.list || data?.reports || [];
+}
+
+async function loadReports() {
+  if (!booking.value) {
+    reports.value = [];
+    return;
+  }
+  // 详情已聚合日报时直接用，避免多一次请求
+  if (Array.isArray(booking.value.daily_reports)) {
+    reports.value = booking.value.daily_reports;
+    return;
+  }
+  reportsLoading.value = true;
+  try {
+    reports.value = normalizeReports(await listStaffReports(booking.value.id));
+  } catch (e) {
+    reports.value = [];
+  } finally {
+    reportsLoading.value = false;
+  }
+}
+
+function openReport() {
+  reportForm.reportDate = todayISO();
+  reportForm.content = '';
+  reportForm.photoUrls = [''];
+  reportForm.eating = '';
+  reportForm.drinking = '';
+  reportForm.poop = '';
+  reportForm.spirit = '';
+  reportError.value = '';
+  reportVisible.value = true;
+}
+
+function reportDateDisabled(date) {
+  return isReportDateDisabled(date);
+}
+
+function addPhotoField() {
+  if (reportForm.photoUrls.length < DAILY_REPORT_PHOTO_MAX) reportForm.photoUrls.push('');
+}
+
+function removePhotoField(index) {
+  reportForm.photoUrls.splice(index, 1);
+  if (!reportForm.photoUrls.length) reportForm.photoUrls.push('');
+}
+
+async function submitReport() {
+  reportError.value = '';
+  const dateError = validateReportDate(reportForm.reportDate);
+  if (dateError) {
+    reportError.value = dateError;
+    return;
+  }
+  // 契约 v3 §6.1：日报日期不得早于入住日、不得晚于离店日
+  if (booking.value?.check_in_date && reportForm.reportDate < booking.value.check_in_date) {
+    reportError.value = `日报日期不能早于入住日 ${booking.value.check_in_date}`;
+    return;
+  }
+  if (booking.value?.check_out_date && reportForm.reportDate > booking.value.check_out_date) {
+    reportError.value = `日报日期不能晚于离店日 ${booking.value.check_out_date}`;
+    return;
+  }
+  const content = reportForm.content.trim();
+  if (!content) {
+    reportError.value = '请填写当天记录';
+    return;
+  }
+  if (content.length > DAILY_REPORT_CONTENT_MAX) {
+    reportError.value = `当天记录最多 ${DAILY_REPORT_CONTENT_MAX} 字`;
+    return;
+  }
+  const photos = reportForm.photoUrls.map((url) => url.trim()).filter(Boolean);
+  if (!photos.length || photos.length > DAILY_REPORT_PHOTO_MAX) {
+    reportError.value = `请填写 1~${DAILY_REPORT_PHOTO_MAX} 张照片链接`;
+    return;
+  }
+  if (photos.some((url) => !safeExternalUrl(url))) {
+    reportError.value = '照片链接需为 http:// 或 https:// 开头的地址';
+    return;
+  }
+  reportSaving.value = true;
+  try {
+    const payload = { reportDate: reportForm.reportDate, content, photoUrls: photos };
+    for (const field of REPORT_FIELDS) {
+      if (reportForm[field.key]) payload[field.key] = reportForm[field.key];
+    }
+    await createStaffReport(booking.value.id, payload);
+    reportVisible.value = false;
+    ElMessage.success('日报已提交');
+    await fetchBooking();
+    await loadReports();
+  } catch (e) {
+    reportError.value = e.response?.data?.message || '日报提交失败，请稍后重试';
+  } finally {
+    reportSaving.value = false;
+  }
+}
+
 onMounted(fetchBooking);
 </script>
 
@@ -518,6 +648,54 @@ onMounted(fetchBooking);
               </li>
             </ul>
           </section>
+
+          <section class="info-card">
+            <div class="report-head">
+              <h2 class="card-title">每日日报</h2>
+              <el-button v-if="canWriteReport" size="small" type="primary" @click="openReport">写日报</el-button>
+            </div>
+            <p class="card-empty">
+              仅在住期间可写，每个自然日 1 条，可补写最近 3 天；照片仅接受 http/https 链接。
+            </p>
+
+            <LoadingSkeleton v-if="reportsLoading" variant="rows" :count="1" />
+
+            <ul v-else-if="reports.length" class="report-list">
+              <li v-for="report in reports" :key="report.id || report.report_date" class="report-item">
+                <div class="report-item-head">
+                  <span class="report-date">{{ report.report_date }}</span>
+                  <span class="report-author">{{ report.creator_name || report.created_by_name || '门店店员' }}</span>
+                </div>
+                <p class="report-text">{{ report.content }}</p>
+                <div v-if="report.photo_urls?.length" class="report-photos">
+                  <el-image
+                    v-for="url in report.photo_urls"
+                    :key="url"
+                    :src="url"
+                    fit="cover"
+                    class="report-photo"
+                    lazy
+                  >
+                    <template #error>
+                      <div class="report-photo-fallback">图</div>
+                    </template>
+                  </el-image>
+                </div>
+                <div v-if="REPORT_FIELDS.length" class="report-tags">
+                  <span
+                    v-for="field in REPORT_FIELDS"
+                    v-show="report[field.key]"
+                    :key="field.key"
+                    class="report-tag"
+                  >
+                    {{ field.label }}：{{ reportFieldLabel(field.key, report[field.key]) }}
+                  </span>
+                </div>
+              </li>
+            </ul>
+
+            <p v-else class="card-empty">还没有日报；在住期间每天可提交一条带照片的记录。</p>
+          </section>
         </div>
 
         <aside class="action-card">
@@ -725,6 +903,65 @@ onMounted(fetchBooking);
         <el-button type="primary" :loading="acting" @click="submitNoShow">确认标记</el-button>
       </template>
     </el-dialog>
+
+    <!-- 每日日报 -->
+    <el-dialog v-model="reportVisible" title="写日报" width="600px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="日报日期" required>
+          <el-date-picker
+            v-model="reportForm.reportDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            :disabled-date="reportDateDisabled"
+            style="width: 100%"
+          />
+          <p class="field-hint">可补写最近 3 天；同一预约同一日期只能提交 1 条。</p>
+        </el-form-item>
+        <el-form-item :label="`当天记录（必填，最多 ${DAILY_REPORT_CONTENT_MAX} 字）`">
+          <el-input
+            v-model="reportForm.content"
+            type="textarea"
+            :rows="3"
+            :maxlength="DAILY_REPORT_CONTENT_MAX"
+            show-word-limit
+            placeholder="进食、饮水、排便、精神状态与互动情况"
+          />
+        </el-form-item>
+        <div class="form-grid">
+          <el-form-item v-for="field in REPORT_FIELDS" :key="field.key" :label="field.label">
+            <el-select v-model="reportForm[field.key]" clearable placeholder="选填" style="width: 100%">
+              <el-option
+                v-for="option in field.options"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+          </el-form-item>
+        </div>
+        <el-form-item :label="`照片链接（1~${DAILY_REPORT_PHOTO_MAX} 张，需 http/https）`">
+          <div class="photo-fields">
+            <div v-for="(url, index) in reportForm.photoUrls" :key="index" class="photo-field">
+              <el-input v-model="reportForm.photoUrls[index]" maxlength="500" placeholder="https://..." />
+              <el-button link type="danger" @click="removePhotoField(index)">删除</el-button>
+            </div>
+            <el-button
+              v-if="reportForm.photoUrls.length < DAILY_REPORT_PHOTO_MAX"
+              link
+              type="primary"
+              @click="addPhotoField"
+            >
+              + 添加照片链接
+            </el-button>
+          </div>
+        </el-form-item>
+      </el-form>
+      <p v-if="reportError" class="form-error" role="alert">{{ reportError }}</p>
+      <template #footer>
+        <el-button @click="reportVisible = false">取消</el-button>
+        <el-button type="primary" :loading="reportSaving" @click="submitReport">提交日报</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -848,6 +1085,124 @@ onMounted(fetchBooking);
   font-size: 12.5px;
   line-height: 1.8;
   color: var(--muted);
+}
+
+.report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.report-head .card-title {
+  margin-bottom: 0;
+}
+
+.report-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.report-item {
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.report-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.report-date {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--brand-700);
+}
+
+.report-author {
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+
+.report-text {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
+.report-photos {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.report-photo {
+  width: 76px;
+  height: 76px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+.report-photo-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--muted-2);
+  background: var(--paper-2);
+}
+
+.report-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.report-tag {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--ink-500);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+
+.photo-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.photo-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-error {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--danger);
+  background: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-7);
+  border-radius: var(--radius-control);
 }
 
 .info-grid {

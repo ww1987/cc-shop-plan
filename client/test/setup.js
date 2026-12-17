@@ -33,6 +33,7 @@ for (const name of [
   'el-form-item',
   'el-input',
   'el-input-number',
+  'el-image',
   'el-option',
   'el-pagination',
   'el-radio',

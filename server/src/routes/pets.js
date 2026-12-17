@@ -3,6 +3,7 @@ const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
 const { UNFINISHED_STATUSES, shanghaiToday } = require('../services/boarding');
+const { scanForUser, vaccineStatus } = require('../services/petReminder');
 
 const router = createRouter();
 router.use(authRequired);
@@ -11,7 +12,13 @@ const SPECIES = ['dog', 'cat', 'other'];
 const GENDERS = ['male', 'female', 'unknown'];
 
 function serializePet(pet) {
-  return { ...pet, neutered: Boolean(pet.neutered) };
+  const vaccine = vaccineStatus(pet.vaccinated_until);
+  return {
+    ...pet,
+    neutered: Boolean(pet.neutered),
+    vaccine_days_left: vaccine.days_left,
+    vaccine_status: vaccine.status,
+  };
 }
 
 function normalizeDate(value, field) {
@@ -99,6 +106,8 @@ function getOwnPet(id, userId) {
 }
 
 router.get('/', async (req, res) => {
+  // B-18：用户访问宠物列表时惰性扫描疫苗到期，失败不影响列表返回
+  await scanForUser(req.user.id);
   const pets = await db.all('SELECT * FROM pets WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
   res.json({ code: 0, data: pets.map(serializePet) });
 });
@@ -135,6 +144,7 @@ router.post('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
   const pet = await getOwnPet(req.params.id, req.user.id);
   if (!pet) return res.status(404).json({ code: 404, message: '宠物不存在' });
+  await scanForUser(req.user.id);
   res.json({ code: 0, data: serializePet(pet) });
 });
 

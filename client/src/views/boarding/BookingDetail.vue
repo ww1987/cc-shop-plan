@@ -2,12 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { cancelBooking, getBooking, getCancelQuote, payBooking } from '../../api/boarding';
+import { cancelBooking, getBooking, getCancelQuote, listBookingReports, payBooking } from '../../api/boarding';
 import {
   BOARDING_STEPS,
+  REPORT_FIELDS,
   boardingStatusMap,
   boardingStep,
   refundTierHint,
+  reportFieldLabel,
   weekdayLabel,
 } from '../../utils/boarding';
 import { formatCents } from '../../utils';
@@ -71,12 +73,34 @@ async function fetchBooking() {
   try {
     booking.value = await getBooking(route.params.id);
     document.title = `${booking.value.booking_no} · 预约详情 · CC Shop`;
+    await loadReports();
   } catch (e) {
     booking.value = null;
     if (e.response?.status === 404) notFound.value = true;
     else loadError.value = true;
   } finally {
     loading.value = false;
+  }
+}
+
+// 日报时间轴（B-17）：详情已聚合 daily_reports，缺失时回退独立接口，失败不影响详情
+const reports = ref([]);
+
+function sortReports(list) {
+  return [...(list || [])].sort((a, b) => (a.report_date < b.report_date ? 1 : -1));
+}
+
+async function loadReports() {
+  const aggregated = booking.value?.daily_reports;
+  if (Array.isArray(aggregated)) {
+    reports.value = sortReports(aggregated);
+    return;
+  }
+  try {
+    const data = await listBookingReports(booking.value.id);
+    reports.value = sortReports(Array.isArray(data) ? data : data.list || data.reports || []);
+  } catch (e) {
+    reports.value = [];
   }
 }
 
@@ -372,6 +396,45 @@ onBeforeUnmount(() => clearInterval(timer));
               </div>
             </dl>
             <p class="amount-note">金额为下单时快照，后续调价不影响本单。</p>
+          </section>
+
+          <section v-if="reports.length" class="info-card">
+            <h2 class="card-title">每日日报</h2>
+            <ul class="report-timeline">
+              <li v-for="report in reports" :key="report.id || report.report_date" class="report-item">
+                <div class="report-head">
+                  <span class="report-date">{{ report.report_date }}</span>
+                  <span class="report-author">
+                    {{ report.creator_name || report.created_by_name || '门店店员' }}
+                  </span>
+                </div>
+                <p class="report-text">{{ report.content }}</p>
+                <div v-if="report.photo_urls?.length" class="report-photos">
+                  <el-image
+                    v-for="url in report.photo_urls"
+                    :key="url"
+                    :src="url"
+                    fit="cover"
+                    class="report-photo"
+                    lazy
+                  >
+                    <template #error>
+                      <div class="report-photo-fallback">图</div>
+                    </template>
+                  </el-image>
+                </div>
+                <div class="report-tags">
+                  <span
+                    v-for="field in REPORT_FIELDS"
+                    v-show="report[field.key]"
+                    :key="field.key"
+                    class="report-tag"
+                  >
+                    {{ field.label }}：{{ reportFieldLabel(field.key, report[field.key]) }}
+                  </span>
+                </div>
+              </li>
+            </ul>
           </section>
 
           <section class="info-card">
@@ -728,6 +791,99 @@ onBeforeUnmount(() => clearInterval(timer));
   margin-top: 10px;
   font-size: 11.5px;
   color: var(--muted-2);
+}
+
+/* 每日日报时间轴 */
+.report-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.report-item {
+  position: relative;
+  padding: 14px 16px 14px 20px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.report-item::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 20px;
+  bottom: 20px;
+  width: 2px;
+  background: var(--brand-100);
+}
+
+.report-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.report-date {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--brand-700);
+}
+
+.report-author {
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+
+.report-text {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
+.report-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.report-photo {
+  width: 76px;
+  height: 76px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+.report-photo-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--muted-2);
+  background: var(--paper-2);
+}
+
+.report-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.report-tag {
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--ink-500);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
 }
 
 .action-card {

@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   checkOutStaffBooking: vi.fn(),
   completeStaffBooking: vi.fn(),
   confirmStaffBooking: vi.fn(),
+  createStaffReport: vi.fn(),
+  listStaffReports: vi.fn(),
   markStaffNoShow: vi.fn(),
   rejectStaffBooking: vi.fn(),
   settleStaffBalance: vi.fn(),
@@ -21,6 +23,7 @@ vi.mock('vue-router', () => ({
 }));
 
 import StaffBookingDetail from '../src/views/staff/StaffBookingDetail.vue';
+import { todayISO } from '../src/utils/boarding';
 
 const BOOKING = {
   id: 7,
@@ -32,7 +35,7 @@ const BOOKING = {
   cage_id: 11,
   cage_code: 'C1',
   check_in_date: '2026-12-10',
-  check_out_date: '2026-12-15',
+  check_out_date: '2027-01-31',
   nights: 5,
   room_total_cents: 60000,
   deposit_cents: 18000,
@@ -137,5 +140,64 @@ describe('选笼列表 excludeBookingId（AC-E-17）', () => {
     expect('excludeBookingId' in params).toBe(false);
     // 默认选中第一个空闲笼位
     expect(wrapper.vm.checkInForm.cageId).toBe(11);
+  });
+});
+
+describe('每日日报（B-17 / AC-B-26~30）', () => {
+  async function mountCheckedIn() {
+    api.getStaffBooking.mockResolvedValue(BOOKING);
+    api.listStaffReports.mockResolvedValue([]);
+    const wrapper = mountDetail();
+    await flushPromises();
+    wrapper.vm.openReport();
+    return wrapper;
+  }
+
+  it('仅入住中可写日报', async () => {
+    api.getStaffBooking.mockResolvedValue({ ...BOOKING, status: 'confirmed' });
+    const wrapper = mountDetail();
+    await flushPromises();
+    expect(wrapper.vm.canWriteReport).toBe(false);
+  });
+
+  it('照片非 http/https 时拦截提交', async () => {
+    const wrapper = await mountCheckedIn();
+    wrapper.vm.reportForm.content = '今天食欲正常，户外活动 20 分钟';
+    wrapper.vm.reportForm.photoUrls = ['javascript:alert(1)'];
+
+    await wrapper.vm.submitReport();
+
+    expect(api.createStaffReport).not.toHaveBeenCalled();
+    expect(wrapper.vm.reportError).toContain('http');
+  });
+
+  it('超出最近 3 天窗口时拦截提交', async () => {
+    const wrapper = await mountCheckedIn();
+    wrapper.vm.reportForm.reportDate = '2020-01-01';
+    wrapper.vm.reportForm.content = '补写测试';
+    wrapper.vm.reportForm.photoUrls = ['https://example.com/a.jpg'];
+
+    await wrapper.vm.submitReport();
+
+    expect(api.createStaffReport).not.toHaveBeenCalled();
+    expect(wrapper.vm.reportError).toContain('最近 3 天');
+  });
+
+  it('合法日报提交日期、正文与照片', async () => {
+    const wrapper = await mountCheckedIn();
+    wrapper.vm.reportForm.reportDate = todayISO();
+    wrapper.vm.reportForm.content = '精神状态好，进食正常';
+    wrapper.vm.reportForm.photoUrls = ['https://example.com/a.jpg'];
+    wrapper.vm.reportForm.eating = 'good';
+    api.createStaffReport.mockResolvedValue({ id: 1 });
+
+    await wrapper.vm.submitReport();
+
+    expect(api.createStaffReport).toHaveBeenCalledWith(7, {
+      reportDate: todayISO(),
+      content: '精神状态好，进食正常',
+      photoUrls: ['https://example.com/a.jpg'],
+      eating: 'good',
+    });
   });
 });

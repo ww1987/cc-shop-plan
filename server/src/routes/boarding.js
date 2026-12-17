@@ -3,6 +3,8 @@ const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
 const B = require('../services/boarding');
+const D = require('../services/dailyReport');
+const { notify } = require('../services/notification');
 
 const router = createRouter();
 router.use(authRequired);
@@ -10,6 +12,7 @@ router.use(authRequired);
 const MAX_CONTACT_NAME = 30;
 const MAX_CONTACT_PHONE = 20;
 const MAX_NOTES = 200;
+const MAX_SERVICE_ITEMS = 20;
 
 function normalizeId(value, field) {
   const id = Number(value);
@@ -131,9 +134,9 @@ async function insertBooking(tx, values) {
         `INSERT INTO boarding_bookings
            (booking_no, user_id, pet_id, store_id, room_type_id, store_name, room_type_name,
             pet_name, pet_species, check_in_date, check_out_date, nights, nightly_price_snapshot,
-            room_total_cents, deposit_rate, deposit_cents, contact_name, contact_phone, notes,
-            status, pay_deadline_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment',
+            room_total_cents, services_total_cents, deposit_rate, deposit_cents,
+            contact_name, contact_phone, notes, status, pay_deadline_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment',
                  DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE))`,
         [genBookingNo(), ...values, B.PAYMENT_WINDOW_MINUTES]
       );
@@ -145,6 +148,112 @@ async function insertBooking(tx, values) {
   }
   throw new HttpError(500, '预约号生成失败，请稍后重试');
 }
+
+// ---------- 附加服务（B-19） ----------
+// 入参 [{ serviceId, quantity }]；同一服务重复提交时按数量合并（仅 per_unit 使用 quantity）
+function normalizeServiceSelection(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new HttpError(400, '附加服务必须是数组');
+  if (value.length > MAX_SERVICE_ITEMS) {
+    throw new HttpError(400, `附加服务最多选择 ${MAX_SERVICE_ITEMS} 项`);
+  }
+  const grouped = new Map();
+  for (const item of value) {
+    const serviceId = normalizeId(item?.serviceId ?? item?.id, '服务 ID');
+    const rawQuantity = item?.quantity;
+    const quantity =
+      rawQuantity === undefined || rawQuantity === null || rawQuantity === ''
+        ? undefined
+        : Number(rawQuantity);
+    if (grouped.has(serviceId)) {
+      const previous = grouped.get(serviceId);
+      if (quantity !== undefined) {
+        previous.quantity = (previous.quantity === undefined ? 1 : previous.quantity) + quantity;
+      }
+    } else {
+      grouped.set(serviceId, { serviceId, quantity });
+    }
+  }
+  return [...grouped.values()];
+}
+
+// 事务内校验服务并按计价方式计算数量与金额
+async function resolveServices(rawServices, { nights, pet, tx }) {
+  const items = [];
+  for (const raw of rawServices) {
+    const service = await tx.get('SELECT * FROM boarding_services WHERE id = ?', [raw.serviceId]);
+    if (!service || service.status !== 'active') {
+      throw new HttpError(400, '附加服务不可用');
+    }
+    if (service.pet_species !== 'all' && service.pet_species !== pet.species) {
+      throw new HttpError(400, '该服务不适用于所选宠物');
+    }
+    let quantity;
+    if (service.pricing_type === 'per_night') {
+      quantity = nights;
+    } else if (service.pricing_type === 'per_stay') {
+      quantity = 1;
+    } else {
+      quantity = raw.quantity === undefined ? 1 : raw.quantity;
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+        throw new HttpError(400, '服务数量必须是 1 到 10 之间的整数');
+      }
+    }
+    items.push({
+      service,
+      quantity,
+      amountCents: service.price_cents * quantity,
+    });
+  }
+  return {
+    items,
+    totalCents: items.reduce((sum, item) => sum + item.amountCents, 0),
+  };
+}
+
+async function insertServiceItems(tx, bookingId, items) {
+  for (const item of items) {
+    await tx.run(
+      `INSERT INTO boarding_order_items
+         (booking_id, service_id, service_name, pricing_type, unit_price_cents, quantity, amount_cents)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        bookingId,
+        item.service.id,
+        item.service.name,
+        item.service.pricing_type,
+        item.service.price_cents,
+        item.quantity,
+        item.amountCents,
+      ]
+    );
+  }
+}
+
+async function serializeUserDetail(booking) {
+  return {
+    ...B.serializeBooking(booking),
+    services: await B.listBookingServices(booking.id),
+    daily_reports: await D.listReports(booking.id),
+  };
+}
+
+// ---------- 附加服务目录 ----------
+router.get('/services', async (req, res) => {
+  const { species } = req.query;
+  if (species !== undefined && species !== '' && !['dog', 'cat', 'other'].includes(species)) {
+    throw new HttpError(400, '适用物种取值不合法，可选：dog / cat / other');
+  }
+  const params = [];
+  let sql = "SELECT * FROM boarding_services WHERE status = 'active'";
+  if (species) {
+    sql += " AND pet_species IN ('all', ?)";
+    params.push(species);
+  }
+  sql += ' ORDER BY id';
+  const list = await db.all(sql, params);
+  res.json({ code: 0, data: list });
+});
 
 // ---------- 可订校验 ----------
 router.get('/availability', async (req, res) => {
@@ -227,6 +336,7 @@ router.post('/bookings', async (req, res) => {
   const contactName = normalizeOptionalText(body.contactName, '联系人', MAX_CONTACT_NAME);
   const contactPhone = normalizePhone(body.contactPhone);
   const notes = normalizeOptionalText(body.notes, '备注', MAX_NOTES);
+  const rawServices = normalizeServiceSelection(body.services);
 
   const bookingId = await db.withTransaction(async (tx) => {
     await B.expirePendingBookings(tx);
@@ -275,9 +385,12 @@ router.post('/bookings', async (req, res) => {
     }
 
     const roomTotalCents = nightly.reduce((sum, item) => sum + item.price_cents, 0);
-    const depositCents = B.calcDepositCents(roomTotalCents);
+    const resolved = await resolveServices(rawServices, { nights, pet, tx });
+    const servicesTotalCents = resolved.totalCents;
+    // D-19：定金基数 = 房费 + 附加服务合计
+    const depositCents = B.calcDepositCents(roomTotalCents + servicesTotalCents);
 
-    return insertBooking(tx, [
+    const bookingId = await insertBooking(tx, [
       req.user.id,
       pet.id,
       roomType.store_id,
@@ -291,15 +404,18 @@ router.post('/bookings', async (req, res) => {
       nights,
       JSON.stringify(nightly),
       roomTotalCents,
+      servicesTotalCents,
       B.DEPOSIT_RATE,
       depositCents,
       contactName,
       contactPhone,
       notes,
     ]);
+    await insertServiceItems(tx, bookingId, resolved.items);
+    return bookingId;
   });
 
-  res.json({ code: 0, data: B.serializeBooking(await B.getBooking(bookingId)) });
+  res.json({ code: 0, data: await serializeUserDetail(await B.getBooking(bookingId)) });
 });
 
 // ---------- 我的预约列表 ----------
@@ -340,7 +456,17 @@ router.get('/bookings/:id', async (req, res) => {
   await B.expirePendingBookings();
   const booking = await B.getBooking(req.params.id, req.user.id);
   if (!booking) return res.status(404).json({ code: 404, message: '预约不存在' });
-  res.json({ code: 0, data: B.serializeBooking(booking) });
+  res.json({ code: 0, data: await serializeUserDetail(booking) });
+});
+
+// ---------- 日报查看（仅本人预约） ----------
+router.get('/bookings/:id/daily-reports', async (req, res) => {
+  const booking = await db.get('SELECT id FROM boarding_bookings WHERE id = ? AND user_id = ?', [
+    req.params.id,
+    req.user.id,
+  ]);
+  if (!booking) return res.status(404).json({ code: 404, message: '预约不存在' });
+  res.json({ code: 0, data: { list: await D.listReports(booking.id) } });
 });
 
 // ---------- 支付定金 ----------
@@ -384,6 +510,16 @@ router.post('/bookings/:id/pay', async (req, res) => {
       [booking.id]
     );
     if (!info.affectedRows) throw new HttpError(409, '预约状态已被其他操作变更，请刷新后重试');
+    // B-16：定金支付成功通知（同事务写入，幂等键防重复支付产生多条）
+    await notify(tx, {
+      userId: booking.user_id,
+      type: 'booking_confirmed',
+      title: '预约已确认',
+      body: `预约 ${booking.booking_no} 已确认：${booking.store_name} ${booking.room_type_name}，${booking.check_in_date} 至 ${booking.check_out_date}，已支付定金 ¥${B.toYuan(booking.deposit_cents).toFixed(2)}。`,
+      refType: 'boarding_booking',
+      refId: booking.id,
+      dedupeKey: `booking:${booking.id}:confirmed`,
+    });
     return { expired: false, id: booking.id };
   });
 
@@ -423,6 +559,20 @@ router.post('/bookings/:id/cancel', async (req, res) => {
     if (!info.affectedRows) throw new HttpError(409, '预约状态已被其他操作变更，请刷新后重试');
 
     await B.releaseBookingInventory(booking, tx);
+    // B-16：用户取消通知（refund_cents 为 0 时文案不提退款）
+    const refundText =
+      quote.refund_cents > 0
+        ? `将退还定金 ¥${B.toYuan(quote.refund_cents).toFixed(2)}。`
+        : '本次取消不产生退款。';
+    await notify(tx, {
+      userId: booking.user_id,
+      type: 'booking_cancelled',
+      title: '预约已取消',
+      body: `预约 ${booking.booking_no}（${booking.store_name}，${booking.check_in_date} 至 ${booking.check_out_date}）已取消，${refundText}`,
+      refType: 'boarding_booking',
+      refId: booking.id,
+      dedupeKey: `booking:${booking.id}:cancelled`,
+    });
     return booking.id;
   });
 
