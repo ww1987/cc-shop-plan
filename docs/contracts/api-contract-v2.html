@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CC Shop API 契约 v2 · 金额整数分与 MySQL 迁移</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #ffffff; --ink: #1f2937; --muted: #64748b;
+    --line: #e2e8f0; --brand: #2563eb; --brand-soft: #eff6ff;
+    --warn: #b45309; --warn-soft: #fffbeb; --danger: #b91c1c; --danger-soft: #fef2f2;
+    --ok: #047857; --ok-soft: #ecfdf5; --code: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #f8fafc; color: var(--ink);
+    font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    background: linear-gradient(135deg, #0f172a, #1e3a8a 60%, #2563eb);
+    color: #fff; padding: 44px 32px 36px;
+  }
+  header h1 { margin: 0 0 10px; font-size: 28px; letter-spacing: .5px; }
+  header p { margin: 4px 0; color: #c7d2fe; }
+  .badges { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28);
+    padding: 4px 12px; border-radius: 999px; font-size: 13px; color: #e0e7ff;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+  section {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 26px 28px; margin-bottom: 22px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  }
+  h2 { margin: 0 0 14px; font-size: 21px; color: #0f172a; padding-bottom: 10px; border-bottom: 2px solid var(--brand-soft); }
+  h3 { margin: 24px 0 10px; font-size: 17px; color: #1e3a8a; }
+  h4 { margin: 18px 0 8px; font-size: 15px; color: #334155; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0 8px 22px; padding: 0; }
+  li { margin: 5px 0; }
+  code {
+    background: var(--code); border: 1px solid #e2e8f0; border-radius: 5px;
+    padding: 1px 6px; font-size: 13px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  pre {
+    background: #0f172a; color: #e2e8f0; padding: 16px 18px; border-radius: 10px;
+    overflow-x: auto; font-size: 13px; line-height: 1.6;
+  }
+  pre code { background: none; border: none; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 6px; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; color: #334155; font-weight: 600; white-space: nowrap; }
+  tbody tr:nth-child(even) { background: #fafbfc; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .new { background: var(--ok-soft); color: var(--ok); }
+  .del { background: var(--danger-soft); color: var(--danger); }
+  .keep { background: var(--brand-soft); color: var(--brand); }
+  .callout { border-left: 4px solid var(--brand); background: var(--brand-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+  .callout.warn { border-color: #f59e0b; background: var(--warn-soft); color: #78350f; }
+  .callout.danger { border-color: #ef4444; background: var(--danger-soft); color: #7f1d1d; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .toc { columns: 2; column-gap: 36px; }
+  .toc a { color: var(--brand); text-decoration: none; display: block; padding: 4px 0; }
+  .toc a:hover { text-decoration: underline; }
+  .method { font-weight: 700; font-family: ui-monospace, monospace; font-size: 12px; padding: 1px 7px; border-radius: 5px; color: #fff; }
+  .get { background: #0d9488; } .post { background: #2563eb; } .put { background: #d97706; } .delete { background: #dc2626; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 12px 0 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CC Shop API 契约 v2</h1>
+  <p>金额统一整数分 · better-sqlite3 → MySQL 8.0 · 破坏性变更说明</p>
+  <div class="badges">
+    <span class="badge">契约版本：v2（breaking）</span>
+    <span class="badge">对应分支：p1/s1-mysql-cents</span>
+    <span class="badge">基线：main@05fb0a6</span>
+    <span class="badge">日期：2026-12-16</span>
+  </div>
+</header>
+<main>
+
+<section>
+  <h2>0. 阅读指引</h2>
+  <div class="toc">
+    <a href="#s1">1. 变更摘要与兼容性</a>
+    <a href="#s2">2. 全局约定</a>
+    <a href="#s3">3. 金额字段总表（前端必读）</a>
+    <a href="#s4">4. 各接口金额明细</a>
+    <a href="#s5">5. 输入字段与校验规则</a>
+    <a href="#s6">6. 非金额行为差异</a>
+    <a href="#s7">7. 新增 /api/health</a>
+    <a href="#s8">8. 旧数据迁移与回滚影响</a>
+    <a href="#s9">9. 前端改造清单（FE-01）</a>
+    <a href="#s10">10. 验收与自测</a>
+  </div>
+  <p class="muted">本文件是 S1（MySQL 迁移 + 金额改分）阶段对前端的接口契约基线。凡与本文件冲突的旧文档，以本文件为准。</p>
+</section>
+
+<section id="s1">
+  <h2>1. 变更摘要与兼容性</h2>
+  <table>
+    <thead><tr><th>项目</th><th>v1（SQLite）</th><th>v2（MySQL 8.0）</th><th>兼容性</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>响应中的金额</td>
+        <td>元，JS 浮点（如 <code>59.7</code>）</td>
+        <td>整数分，字段名带 <code>_cents</code>（如 <code>5970</code>）</td>
+        <td><span class="tag del">破坏性</span></td>
+      </tr>
+      <tr>
+        <td>元字段别名</td>
+        <td>寄养/售后额外返回 <code>room_total</code>、<code>deposit</code>、<code>refund</code> 等</td>
+        <td>全部删除，只保留 <code>*_cents</code></td>
+        <td><span class="tag del">破坏性</span></td>
+      </tr>
+      <tr>
+        <td>请求中的金额</td>
+        <td>元，最多两位小数</td>
+        <td>不变：仍为元、最多两位小数（后端换算为分落库）</td>
+        <td><span class="tag keep">兼容</span></td>
+      </tr>
+      <tr>
+        <td>价格校验文案</td>
+        <td>“价格必须是 0 到 9999999 之间的数字” / “价格最多保留两位小数”</td>
+        <td>统一为“价格最多两位小数且不能为负”</td>
+        <td><span class="tag del">文案变更</span></td>
+      </tr>
+      <tr>
+        <td>数据库</td>
+        <td>better-sqlite3 单文件 <code>shop.db</code></td>
+        <td>MySQL 8.0.30+ 单实例；不再保留 SQLite 双驱动</td>
+        <td><span class="tag del">部署变更</span></td>
+      </tr>
+      <tr>
+        <td>路径 / 方法 / 鉴权 / 状态码 / 响应包裹</td>
+        <td colspan="2">完全不变</td>
+        <td><span class="tag keep">兼容</span></td>
+      </tr>
+      <tr>
+        <td>时间字段</td>
+        <td>TEXT <code>YYYY-MM-DD HH:MM:SS</code>（UTC）</td>
+        <td>DATETIME，序列化后仍是同格式字符串（UTC）</td>
+        <td><span class="tag keep">兼容</span></td>
+      </tr>
+      <tr>
+        <td>日期字段</td>
+        <td>TEXT <code>YYYY-MM-DD</code></td>
+        <td>DATE，序列化后仍是 <code>YYYY-MM-DD</code> 字符串</td>
+        <td><span class="tag keep">兼容</span></td>
+      </tr>
+      <tr>
+        <td>布尔字段 <code>pets.neutered</code></td>
+        <td>0 / 1 数字</td>
+        <td>0 / 1 数字（TINYINT）</td>
+        <td><span class="tag keep">兼容</span></td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="callout danger">
+    <strong>前端必须同批升级。</strong>所有直接渲染金额的地方（<code>¥{{ price }}</code>）会从“元”变成“分”，不改造会放大 100 倍。必须统一走
+    <code>formatPrice(cents)</code>，表单提交前 <code>Math.round(元 * 100)</code>（或继续按元提交，见 §5）。
+  </div>
+</section>
+
+<section id="s2">
+  <h2>2. 全局约定</h2>
+  <h3>2.1 响应包裹</h3>
+  <pre><code>成功：{ "code": 0, "data": ... }
+失败：{ "code": 400|401|403|404|409|413|500, "message": "中文错误文案", "data"?: ... }</code></pre>
+  <p>成功响应的 <code>code</code> 恒为 <code>0</code>；HTTP 状态码与错误体 <code>code</code> 一致。仅 409 类业务冲突会在 <code>data</code> 中返回结构化补充信息（如 <code>conflict_dates</code>），其余错误无 <code>data</code>。</p>
+
+  <h3>2.2 鉴权</h3>
+  <p><code>Authorization: Bearer &lt;jwt&gt;</code>。角色：<code>user</code> / <code>staff</code> / <code>admin</code>。<br>
+  未登录 401，越权 403，跨用户资源一律 404（不泄露存在性）。</p>
+
+  <h3>2.3 金额</h3>
+  <ul>
+    <li>响应中的金额一律为 <strong>JSON number 整数</strong>，单位分，字段名以 <code>_cents</code> 结尾。</li>
+    <li>不存在字符串金额、浮点尾数、千分位。</li>
+    <li>库内金额列为 <code>BIGINT UNSIGNED</code>；比例列为 <code>DECIMAL(5,4)</code>，响应中为 number（如 <code>0.3</code>）。</li>
+    <li>错误文案中的金额仍按元展示（后端格式化为两位小数），便于用户理解。</li>
+  </ul>
+
+  <h3>2.4 时间</h3>
+  <ul>
+    <li>时间戳统一 UTC，格式 <code>YYYY-MM-DD HH:MM:SS</code>；前端按需转本地。</li>
+    <li>业务日（“今天”、48 小时档、7 天时限）由后端按 <code>Asia/Shanghai</code> 计算，前端展示口径不变。</li>
+  </ul>
+</section>
+
+<section id="s3">
+  <h2>3. 金额字段总表（前端必读）</h2>
+  <p>下表是 v2 下所有会出现金额的字段。<strong>新增</strong>即 v2 新字段名，<strong>删除</strong>即 v1 有、v2 不再返回的字段。</p>
+  <table>
+    <thead><tr><th>位置（响应对象）</th><th>v1 字段</th><th>v2 字段</th><th>单位</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>商品 <code>product</code></td><td><code>price</code></td><td><code>price_cents</code> <span class="tag new">新</span></td><td>分</td><td>原 <code>price</code> 删除</td></tr>
+      <tr><td>购物车项 <code>cart_item</code></td><td><code>price</code></td><td><code>price_cents</code> <span class="tag new">新</span></td><td>分</td><td>取商品当前价</td></tr>
+      <tr><td>订单 <code>order</code></td><td><code>total_amount</code></td><td><code>total_cents</code> <span class="tag new">新</span></td><td>分</td><td>明细之和，严格相等</td></tr>
+      <tr><td>订单行 <code>order.items[]</code></td><td><code>price</code></td><td><code>unit_price_cents</code> <span class="tag new">新</span></td><td>分</td><td>下单时价格快照</td></tr>
+      <tr><td>售后 <code>after_sale</code></td><td><code>item_amount</code></td><td><code>item_amount_cents</code> <span class="tag new">新</span></td><td>分</td><td>行实付金额</td></tr>
+      <tr><td>售后 <code>after_sale</code></td><td><code>refund</code></td><td><code>refund_cents</code> <span class="tag new">新</span></td><td>分</td><td>未审批时为 <code>null</code></td></tr>
+      <tr><td>订单行售后摘要 <code>item.after_sale</code></td><td><code>refund</code></td><td><code>refund_cents</code> <span class="tag new">新</span></td><td>分</td><td>未退款时为 <code>null</code></td></tr>
+      <tr><td>寄养预约 <code>booking</code></td><td><code>room_total</code></td><td><code>room_total_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原 <code>room_total</code> 删除</td></tr>
+      <tr><td>寄养预约</td><td><code>deposit</code></td><td><code>deposit_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原 <code>deposit</code> 删除</td></tr>
+      <tr><td>寄养预约</td><td><code>paid</code></td><td><code>paid_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原 <code>paid</code> 删除</td></tr>
+      <tr><td>寄养预约</td><td><code>refund</code></td><td><code>refund_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原 <code>refund</code> 删除</td></tr>
+      <tr><td>寄养预约</td><td><code>surcharge</code></td><td><code>surcharge_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>超期加收</td></tr>
+      <tr><td>寄养预约</td><td><code>balance</code></td><td><code>balance_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>尾款应付</td></tr>
+      <tr><td>寄养预约</td><td><code>balance_paid</code></td><td><code>balance_paid_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>尾款已付</td></tr>
+      <tr><td>寄养逐晚 <code>nightly[]</code></td><td><code>price</code></td><td><code>price_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>逐晚价格快照</td></tr>
+      <tr><td>取消报价 <code>cancel_policy</code> / <code>cancel-quote</code></td><td><code>deposit</code>、<code>refund</code></td><td><code>deposit_cents</code>、<code>refund_cents</code>、<code>deduct_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>两个元字段删除</td></tr>
+      <tr><td>可订校验 <code>availability</code></td><td><code>room_total</code>、<code>deposit</code>、<code>nightly[].price</code></td><td><code>room_total_cents</code>、<code>deposit_cents</code>、<code>nightly[].price_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>元字段删除</td></tr>
+      <tr><td>房型 <code>room_type</code></td><td><code>daily_price</code></td><td><code>daily_price_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原 <code>daily_price</code> 删除</td></tr>
+      <tr><td>房态日历 <code>days[]</code></td><td><code>price</code></td><td><code>price_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原 <code>price</code> 删除</td></tr>
+      <tr><td>门店列表 <code>store</code></td><td><code>min_daily_price</code></td><td><code>min_daily_price_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原字段删除；无房型时 <code>null</code></td></tr>
+      <tr><td>后台房型列表</td><td><code>daily_price</code></td><td><code>daily_price_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原字段删除</td></tr>
+      <tr><td>后台房态日历 <code>days[]</code></td><td><code>price</code></td><td><code>price_cents</code> <span class="tag keep">保留</span></td><td>分</td><td>原字段删除</td></tr>
+    </tbody>
+  </table>
+  <div class="callout">
+    <strong>统一规则：</strong>看到 <code>*_cents</code> 就按分渲染；没有 <code>_cents</code> 后缀的金额字段在 v2 中不存在。寄养侧字段名不变，只是删掉了并存的“元镜像”。
+  </div>
+</section>
+
+<section id="s4">
+  <h2>4. 各接口金额明细</h2>
+
+  <h3>4.1 商品与分类（公开）</h3>
+  <p><span class="method get">GET</span> <code>/api/products</code> · <code>/api/products/:id</code></p>
+  <pre><code>{
+  "code": 0,
+  "data": {
+    "list": [{
+      "id": 1, "name": "…", "description": "…",
+      "price_cents": 18900,          // ← 原 price: 189
+      "stock": 60, "image_url": "…",
+      "category_id": 1, "category_name": "犬主粮", "category_slug": "dog-food",
+      "species": "dog", "stage": "adult", "brand": "皇家",
+      "shelf_life_days": 540, "status": "on_sale", "created_at": "2026-12-16 08:00:00"
+    }],
+    "total": 24, "page": 1, "pageSize": 12
+  }
+}</code></pre>
+  <p><span class="method get">GET</span> <code>/api/categories</code>：无金额字段。</p>
+
+  <h3>4.2 购物车</h3>
+  <p><span class="method get">GET</span> <code>/api/cart</code> · <span class="method post">POST</span> <code>/api/cart</code> · <span class="method put">PUT</span> <code>/api/cart/:id</code> · <span class="method delete">DELETE</span> <code>/api/cart/:id</code></p>
+  <pre><code>{ "code": 0, "data": [{
+    "id": 10, "product_id": 3, "quantity": 2,
+    "name": "鸡肉干磨牙零食 200g",
+    "price_cents": 3990,            // ← 原 price: 39.9
+    "stock": 120, "image_url": "…"
+}]}</code></pre>
+  <p class="muted">请求体不变：<code>{ productId, quantity }</code>。</p>
+
+  <h3>4.3 订单</h3>
+  <p><span class="method post">POST</span> <code>/api/orders</code>（body：<code>{ address }</code>）</p>
+  <pre><code>{ "code": 0, "data": {
+    "id": 100, "order_no": "SO20261216120000123456",
+    "user_id": 2, "status": "pending",
+    "total_cents": 11970,           // ← 原 total_amount: 119.7
+    "address": "上海市静安区…", "completed_at": null,
+    "created_at": "2026-12-16 04:00:00",
+    "items": [{
+      "id": 200, "order_id": 100, "product_id": 3,
+      "product_name": "鸡肉干磨牙零食 200g",
+      "unit_price_cents": 3990,     // ← 原 price: 39.9
+      "quantity": 3
+    }]
+  }
+}</code></pre>
+  <p><span class="method get">GET</span> <code>/api/orders</code>（分页 <code>page/pageSize/status</code>）→ <code>{ list, total, page, pageSize }</code>，<code>list[]</code> 内每单带 <code>items[]</code>，字段同上。</p>
+  <p><span class="method get">GET</span> <code>/api/orders/:id</code>：订单对象 + <code>items[]</code>；每个 <code>item.after_sale</code> 见 §4.4。</p>
+  <p><span class="method post">POST</span> <code>/api/orders/:id/pay</code> · <code>/api/orders/:id/cancel</code>：返回完整订单对象（含 <code>items[]</code>）。</p>
+
+  <h3>4.4 售后</h3>
+  <p><span class="method post">POST</span> <code>/api/after-sales</code>（body：<code>{ orderItemId, type, reason, evidenceUrl? }</code>）<br>
+  <span class="method get">GET</span> <code>/api/after-sales</code> · <code>/api/after-sales/:id</code> · <span class="method post">POST</span> <code>/api/after-sales/:id/cancel</code></p>
+  <pre><code>{ "code": 0, "data": {
+    "id": 7, "after_sale_no": "AS20261216120000123456",
+    "order_id": 100, "order_item_id": 200, "user_id": 2,
+    "product_id": 3, "product_name": "鸡肉干磨牙零食 200g", "quantity": 3,
+    "item_amount_cents": 11970,     // ← 原 item_amount: 119.7
+    "type": "refund_only", "type_label": "仅退款",
+    "reason": "商品破损", "evidence_url": "https://…",
+    "status": "applied", "status_label": "待处理",
+    "refund_cents": null,           // ← 原 refund: null
+    "reject_reason": null, "reviewed_by": null, "reviewed_at": null,
+    "refunded_at": null, "cancelled_at": null,
+    "applied_at": "2026-12-16 04:00:00", "updated_at": "2026-12-16 04:00:00",
+    "order_no": "SO2026…", "approver_name": null,
+    "can_cancel": true
+  }
+}</code></pre>
+  <p>订单详情中的摘要对象：</p>
+  <pre><code>"after_sale": {
+  "id": 7, "after_sale_no": "AS…", "status": "applied", "status_label": "待处理",
+  "type": "refund_only", "type_label": "仅退款",
+  "refund_cents": null,             // ← 原 refund
+  "applied_at": "2026-12-16 04:00:00", "refunded_at": null
+}</code></pre>
+
+  <h3>4.5 宠物档案</h3>
+  <p><span class="method get">GET</span> <code>/api/pets</code> · <span class="method post">POST</span> <code>/api/pets</code> · <span class="method get">GET</span>/<span class="method put">PUT</span>/<span class="method delete">DELETE</span> <code>/api/pets/:id</code>：无金额字段；<code>neutered</code> 仍为布尔。</p>
+
+  <h3>4.6 门店与房型（公开）</h3>
+  <p><span class="method get">GET</span> <code>/api/stores</code>（E-02：仅返回 <code>status='active'</code> 且 <code>address</code> 非空的门店，历史空地址门店不对外）</p>
+  <pre><code>{ "code": 0, "data": [{
+  "id": 1, "name": "爪爪寄养·静安店", "address": "…", "phone": "…",
+  "business_hours": "09:00-21:00", "description": "…", "image_url": "…",
+  "status": "active", "created_at": "…",
+  "room_type_count": 3,
+  "min_daily_price_cents": 9800     // ← 原 min_daily_price: 98
+}]}</code></pre>
+  <p><span class="method get">GET</span> <code>/api/stores/:id</code> · <code>/api/stores/:id/room-types</code>：门店内嵌 <code>room_types[]</code>：</p>
+  <pre><code>{
+  "id": 1, "store_id": 1, "name": "猫咪标准间", "description": "…",
+  "pet_species": "cat", "capacity": 1,
+  "daily_price_cents": 9800,        // ← 原 daily_price: 98
+  "area_sqm": 2.5, "facilities": "…", "image_url": "…",
+  "status": "active", "created_at": "…"
+}</code></pre>
+  <p><span class="method get">GET</span> <code>/api/room-types/:id</code>：房型对象 + <code>store{…}</code> + <code>store_name</code>，金额仅 <code>daily_price_cents</code>。</p>
+  <p><span class="method get">GET</span> <code>/api/room-types/:id/calendar?from=&amp;to=</code></p>
+  <pre><code>{ "code": 0, "data": {
+  "room_type": { "id": 1, "store_id": 1, "store_name": "…", "name": "…",
+                 "pet_species": "cat", "capacity": 1,
+                 "daily_price_cents": 9800 },   // daily_price 删除
+  "from": "2026-12-16", "to": "2027-01-14",
+  "days": [{
+    "date": "2026-12-16", "total_count": 3, "available_count": 3,
+    "price_cents": 9800,            // ← 原 price: 98
+    "bookable": true
+  }],
+  "unopened_dates": []
+}}</code></pre>
+
+  <h3>4.7 寄养预约（用户侧）</h3>
+  <p><span class="method get">GET</span> <code>/api/boarding/availability?roomTypeId=&amp;petId=&amp;checkIn=&amp;checkOut=</code></p>
+  <pre><code>{ "code": 0, "data": {
+  "bookable": true, "room_type_id": 1, "room_type_name": "猫咪标准间",
+  "store_id": 1, "store_name": "爪爪寄养·静安店",
+  "check_in_date": "2026-12-16", "check_out_date": "2026-12-18", "nights": 2,
+  "nightly": [{ "date": "2026-12-16", "price_cents": 9800 }],   // price 删除
+  "room_total_cents": 19600,        // ← 原 room_total: 196
+  "deposit_rate": 0.3,
+  "deposit_cents": 5880,            // ← 原 deposit: 58.8
+  "pet": { "id": 1, "name": "毛毛", "species": "dog", "vaccinated_until": "2027-07-04" },
+  "reasons": []
+}}</code></pre>
+  <p><span class="method post">POST</span> <code>/api/boarding/bookings</code>（body：<code>{ roomTypeId, petId, checkInDate, checkOutDate, contactName?, contactPhone?, notes? }</code>）→ 预约对象</p>
+  <pre><code>{ "code": 0, "data": {
+  "id": 30, "booking_no": "BO20261216…", "user_id": 2, "pet_id": 1,
+  "store_id": 1, "room_type_id": 1,
+  "store_name": "…", "room_type_name": "…", "pet_name": "毛毛", "pet_species": "dog",
+  "check_in_date": "2026-12-16", "check_out_date": "2026-12-18", "nights": 2,
+  "room_total_cents": 19600,        // ← room_total 删除
+  "deposit_rate": 0.3,
+  "deposit_cents": 5880,            // ← deposit 删除
+  "paid_cents": 0,                  // ← paid 删除
+  "refund_rate": null,
+  "refund_cents": null,             // ← refund 删除
+  "status": "pending_payment",
+  "pay_deadline_at": "2026-12-16 04:30:00", "paid_at": null,
+  "cancelled_at": null, "cancel_reason": null,
+  "contact_name": "张三", "contact_phone": "13800000000", "notes": "",
+  "cage_id": null, "cage_code": null, "cage": null,
+  "store_confirmed_at": null, "store_confirmed_by": null,
+  "checkin_at": null, "checkin_weight_kg": null, "checkin_health": null,
+  "checkin_belongings": null, "checkout_at": null, "actual_check_out_date": null,
+  "overdue_nights": 0,
+  "surcharge_cents": 0,             // ← surcharge 删除
+  "balance_cents": 0,               // ← balance 删除
+  "balance_paid_cents": 0,          // ← balance_paid 删除
+  "settled_at": null, "reject_reason": null, "rejected_at": null,
+  "no_show_at": null, "completed_at": null,
+  "created_at": "…", "updated_at": "…",
+  "can_pay": true, "can_cancel": true,
+  "nightly": [{ "date": "2026-12-16", "price_cents": 9800 }],   // price 删除
+  "cancel_policy": {
+    "booking_id": 30, "status": "pending_payment",
+    "check_in_date": "2026-12-16",
+    "deposit_cents": 5880,          // ← deposit 删除
+    "cancelable": true, "hours_to_check_in": 8.0,
+    "tier": "unpaid", "tier_label": "待支付预约取消",
+    "refund_rate": 0, "refund_cents": 0,   // ← refund 删除
+    "deduct_cents": 0,
+    "rules": ["…"], "message": "预约尚未支付定金，取消不产生退款"
+  }
+}}</code></pre>
+  <p><span class="method get">GET</span> <code>/api/boarding/bookings</code>（分页，列表省略 <code>notes</code> 与 <code>nightly/cancel_policy</code>）<br>
+  <span class="method get">GET</span> <code>/api/boarding/bookings/:id</code>：同上完整对象<br>
+  <span class="method post">POST</span> <code>/api/boarding/bookings/:id/pay</code>：返回完整预约对象<br>
+  <span class="method get">GET</span> <code>/api/boarding/bookings/:id/cancel-quote</code>：返回 <code>cancel_policy</code> 同构对象<br>
+  <span class="method post">POST</span> <code>/api/boarding/bookings/:id/cancel</code>（body：<code>{ reason? }</code>）：返回完整预约对象</p>
+
+  <h3>4.8 门店工作台（staff/admin）</h3>
+  <p><span class="method get">GET</span> <code>/api/staff/pets/:id</code>：无金额字段。</p>
+  <p><span class="method get">GET</span> <code>/api/staff/boarding/cages?roomTypeId=&amp;checkIn=&amp;checkOut=&amp;excludeBookingId=</code>：<code>room_type</code> 无金额；<code>list[]</code> 为笼位。</p>
+  <p><span class="method get">GET</span> <code>/api/staff/boarding/bookings</code> · <code>/bookings/:id</code> · 各动作（confirm / reject / check-in / change-cage / check-out / settle-balance / complete / no-show）：返回预约详情，金额字段遵循 §3。<br>
+  笼位冲突（check-in / change-cage）返回 409 <code>该笼位在 {YYYY-MM-DD} 已被占用，请更换笼位或调整日期</code>，<strong>只给第一冲突晚、不带 <code>data</code></strong>；<code>conflict_dates</code> 仅用于停用/删除笼位与门店停用（§4.9）。</p>
+  <p><span class="method post">POST</span> <code>/api/staff/boarding/bookings/:id/settle-balance</code> 请求体 <code>{ amount? }</code> 仍为<strong>元</strong>（可选，用于一次性结清校验）；金额不符返回 400 <code>尾款金额为 ¥x.xx，请一次性结清</code>。</p>
+
+  <h3>4.9 管理后台</h3>
+  <p><span class="method get">GET</span> <code>/api/admin/products</code> · <span class="method post">POST</span> <code>/api/admin/products</code> · <span class="method put">PUT</span> <code>/api/admin/products/:id</code> · <span class="method delete">DELETE</span> <code>/api/admin/products/:id</code><br>
+  出参为商品对象（<code>price_cents</code>）；请求体 <code>price</code> 仍为元（§5）。</p>
+  <p><span class="method get">GET</span> <code>/api/admin/stores</code>：门店对象 + <code>room_type_count</code> / <code>active_room_type_count</code> / <code>staff_count</code>（无金额）。<br>
+  <span class="method post">POST</span> / <span class="method put">PUT</span> <code>/api/admin/stores/:id</code> / <span class="method delete">DELETE</span>：返回门店对象。<br>
+  E-02 地址必填：<code>POST</code> 缺 <code>address</code> 或全空格 → 400 <code>请填写门店地址</code>；<code>PUT</code> 仅在显式传 <code>address</code> 时校验，空串同样 400 且不改动原值；超过 200 字 → 400 <code>门店地址不能超过 200 个字符</code>。<br>
+  停用门店（<code>status</code> 由 <code>active</code> 改为 <code>inactive</code>）时若存在未来未结束预约（待支付 / 已确认 / 在住，且离店日晚于今天）→ 409 <code>该门店在未来仍有 N 天预约（…），请先取消或完成相关预约后再停用</code>，<code>data.conflict_dates</code> 为未来占用日期数组（逐晚去重，最多 10 个）、<code>data.conflict_total</code> 为未截断的总天数。</p>
+  <p><span class="method get">GET</span> <code>/api/admin/orders</code>：订单 + <code>username</code> + <code>items[]</code>，金额为 <code>total_cents</code> / <code>unit_price_cents</code>。</p>
+  <p><span class="method get">GET</span> <code>/api/admin/boarding/room-types</code>：房型 + <code>daily_price_cents</code>（<code>daily_price</code> 删除）+ <code>cage_count</code> / <code>active_bookings</code> / <code>min_available_next7</code>。<br>
+  <span class="method post">POST</span> / <span class="method put">PUT</span> <code>/api/admin/boarding/room-types/:id</code>：请求体 <code>dailyPrice</code> 仍为元；出参同上 + <code>opened_days</code>。</p>
+  <p><span class="method get">GET</span> <code>/api/admin/boarding/inventory?roomTypeId=&amp;from=&amp;to=</code>：</p>
+  <pre><code>{ "code": 0, "data": {
+  "room_type": { "id": 1, "store_id": 1, "store_name": "…", "name": "…",
+                 "cage_count": 3, "max_total_count": 3 },
+  "from": "2026-12-16", "to": "2027-01-14",
+  "days": [{ "date": "2026-12-16", "opened": true,
+             "total_count": 3, "available_count": 3, "occupied_count": 0,
+             "price_cents": 9800 }]     // price 删除
+}}</code></pre>
+  <p><span class="method put">PUT</span> <code>/api/admin/boarding/inventory</code>（body：<code>{ roomTypeId, startDate, endDate, totalCount, price? }</code>，<code>price</code> 为元）→ <code>{ room_type_id, updated, days[] }</code>，<code>days[]</code> 仅 <code>price_cents</code>。</p>
+  <p><span class="method get">GET</span> <code>/api/admin/boarding/cages?roomTypeId=</code> · <span class="method post">POST</span> · <span class="method put">PUT</span>/<span class="method delete">DELETE</span> <code>/api/admin/boarding/cages/:id</code>：无金额。<br>
+  E-04 停用/删除有未来占用的笼位 → 409，<code>message</code> 形如 <code>该笼位在未来仍有 N 天占用（…），请先换笼后再停用</code>，<code>data.conflict_dates</code> 为未来占用日期数组（最多 10 个）、<code>data.conflict_total</code> 为未截断的总天数（文案与总数一致），可据此引导换笼。<br>
+  <strong>口径</strong>：<code>conflict_dates</code> 仅用于停用/删除笼位与门店停用；入住/换笼冲突只返回第一冲突晚的单日文案（§4.7），不返回该字段。</p>
+  <p><span class="method get">GET</span> <code>/api/admin/after-sales</code>：售后 + <code>username</code> / <code>order_no</code>，金额遵循 §4.4。<br>
+  <span class="method post">POST</span> <code>/api/admin/after-sales/:id/approve</code>：请求体 <code>{ refundAmount }</code>（元）；<br>
+  <span class="method post">POST</span> <code>/api/admin/after-sales/:id/reject</code>（<code>{ reason }</code>）· <code>/refund</code>：返回售后详情。</p>
+</section>
+
+<section id="s5">
+  <h2>5. 输入字段与校验规则</h2>
+  <p>为降低前端一次性改造风险，<strong>请求体金额字段保持“元”</strong>，最多两位小数；后端校验后换算为分落库。</p>
+  <table>
+    <thead><tr><th>接口</th><th>字段</th><th>规则</th><th>失败文案（400）</th></tr></thead>
+    <tbody>
+      <tr><td>POST /api/admin/products<br>PUT /api/admin/products/:id</td><td><code>price</code></td><td>数字，≥0，≤ 9999999，最多两位小数</td><td><code>价格最多两位小数且不能为负</code></td></tr>
+      <tr><td>POST/PUT /api/admin/boarding/room-types</td><td><code>dailyPrice</code></td><td>同上</td><td>同上</td></tr>
+      <tr><td>PUT /api/admin/boarding/inventory</td><td><code>price</code>（可选）</td><td>同上</td><td>同上</td></tr>
+      <tr><td>POST /api/admin/after-sales/:id/approve</td><td><code>refundAmount</code></td><td>&gt;0，≤ 该行实付（分），最多两位小数</td><td><code>金额最多两位小数且不能为负</code> / <code>退款金额必须大于 0</code> / <code>退款金额不能超过该行实付 ¥…</code></td></tr>
+      <tr><td>POST /api/staff/boarding/bookings/:id/settle-balance</td><td><code>amount</code>（可选）</td><td>最多两位小数，且必须等于应付尾款</td><td><code>金额最多两位小数且不能为负</code> / <code>尾款金额为 ¥…，请一次性结清</code></td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    <strong>若前端希望改为直接提交整数分</strong>（例如统一 <code>*_cents</code> 表单模型），需与本后端同批约定新增字段，不属于 v2 默认行为。v2 默认仍是“元进、分出”。
+  </div>
+</section>
+
+<section id="s6">
+  <h2>6. 非金额行为差异</h2>
+  <table>
+    <thead><tr><th>项目</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>排序</td><td>字符串排序由 UTF-8 字节序改为 MySQL <code>utf8mb4_0900_ai_ci</code> 排序规则，中文列表顺序可能与 v1 略有差异（可接受）。</td></tr>
+      <tr><td>账号大小写</td><td><code>users.username</code> / <code>users.email</code> / <code>categories.slug</code> 使用 <code>utf8mb4_0900_as_cs</code>，保持 <code>Demo ≠ demo</code>。</td></tr>
+      <tr><td>唯一冲突</td><td>并发重复提交仍返回 409，错误码统一为 <code>DB_DUPLICATE</code>（仅内部），对外文案不变。</td></tr>
+      <tr><td>自增 ID</td><td>MySQL 重启后可能复用已删除的最大 ID（业务不依赖连续性，订单号/预约号仍由应用生成）。</td></tr>
+      <tr><td>事务</td><td>隔离级别为 REPEATABLE READ；并发正确性由条件更新（<code>affectedRows</code>）与唯一键保证，行为与 v1 等价。</td></tr>
+      <tr><td>健康检查</td><td>新增 <code>GET /api/health</code>，不鉴权、不写日志。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s7">
+  <h2>7. 新增 /api/health</h2>
+  <p><span class="method get">GET</span> <code>/api/health</code></p>
+  <pre><code>200 { "code": 0, "data": { "status": "ok", "db": "up", "version": "1.0.0", "time": "2026-12-16 04:00:00" } }
+503 { "code": 503, "message": "数据库不可用" }</code></pre>
+  <p class="muted">用于容器/CI 就绪探针；<code>time</code> 为 UTC。</p>
+</section>
+
+<section id="s8">
+  <h2>8. 旧数据迁移与回滚影响</h2>
+  <h3>8.1 迁移规则</h3>
+  <ul>
+    <li>金额：<code>REAL</code> 元 → <code>*_cents BIGINT UNSIGNED</code>，<code>Math.round(元 × 100)</code>；小数超过 2 位的行进入告警清单，需业务确认。</li>
+    <li>日期：<code>TEXT 'YYYY-MM-DD'</code> → <code>DATE</code>；非法值置 NULL 并告警，不静默丢弃。</li>
+    <li>时间：<code>TEXT</code> → <code>DATETIME</code>，统一 <code>YYYY-MM-DD HH:MM:SS</code> 并按 UTC 解释；含 <code>T</code>/<code>Z</code>/毫秒的历史值先归一化。</li>
+    <li>比例：<code>REAL</code> → <code>DECIMAL(5,4)</code>，读取时转 number（响应仍是 <code>0.3</code>）。</li>
+    <li>主键与自增：保留原 ID，结束后 <code>AUTO_INCREMENT = max(id)+1</code>。</li>
+    <li>历史订单/售后金额按“分”等值换算，展示金额不变（如 189.9 元 → 18990 分，页面仍显示 ¥189.90）。</li>
+  </ul>
+  <h3>8.2 对前端的影响</h3>
+  <ul>
+    <li>迁移后同一接口返回的金额数值变为原来的 100 倍，单位由元变为分。</li>
+    <li>时间/日期字符串格式不变，前端日期处理无需改动。</li>
+    <li>旧版前端（v1）直接对接 v2 后端会出现金额放大 100 倍，必须与 FE-01 同批上线。</li>
+  </ul>
+  <h3>8.3 回滚</h3>
+  <ul>
+    <li>不保留 SQLite 双驱动。回滚窗口默认 24 小时：R1 代码+备份回退；R2 反向导出（尽力而为，需业务签字）；超过窗口走 R3 前滚修复。</li>
+    <li>回滚操作步骤见仓库 README「数据库：MySQL」章节。</li>
+  </ul>
+</section>
+
+<section id="s9">
+  <h2>9. 前端改造清单（FE-01）</h2>
+  <ol>
+    <li><code>client/src/utils/index.js</code>：<code>formatPrice(cents)</code>，入参整数分，输出 <code>¥119.70</code>；空值/非法值返回 <code>¥0.00</code> 或 <code>-</code>（按页面约定）。</li>
+    <li>全站替换金额字段：商品、购物车、结算、订单列表/详情、售后列表/详情、寄养门店/房型/预约/结算、后台商品/订单/售后/房态。</li>
+    <li>删除对 <code>price</code>、<code>total_amount</code>、<code>item_amount</code>、<code>refund</code>、<code>room_total</code>、<code>deposit</code>、<code>paid</code>、<code>surcharge</code>、<code>balance</code>、<code>balance_paid</code>、<code>daily_price</code>、<code>min_daily_price</code>、<code>nightly[].price</code> 的读取。</li>
+    <li>表单仍按元输入与提交（§5），显示时用 <code>formatPrice</code>；如需展示输入回填，<code>(cents / 100).toFixed(2)</code>。</li>
+    <li>后台退款审批：<code>refundAmount</code> 仍填元，最大值为“行实付分 / 100”。</li>
+    <li>寄养尾款：<code>balance_cents</code> / <code>balance_paid_cents</code> 判断是否结清；提交 <code>amount</code> 用元。</li>
+  </ol>
+</section>
+
+<section id="s10">
+  <h2>10. 验收与自测</h2>
+  <ul>
+    <li>任意金额接口抓包：所有金额字段为整数 number，无字符串、无浮点尾数。</li>
+    <li>商品 <code>price_cents=3990</code>，加购 3 件下单：<code>total_cents=11970</code>，页面显示 ¥119.70。</li>
+    <li>后台新增商品价格填 <code>39.999</code> / <code>-1</code> / 空：均 400“价格最多两位小数且不能为负”，不落库。</li>
+    <li>房费 9999 分、定金 30%、取消退 50%：<code>refund_cents=1500</code>。</li>
+    <li>迁移前 189.9 元订单，迁移后 <code>total_cents=18990</code>，详情仍显示 ¥189.90。</li>
+    <li>寄养接口不再出现元字段（<code>room_total</code> 等），仅 <code>*_cents</code>。</li>
+  </ul>
+</section>
+
+<footer>CC Shop · API 契约 v2 · 由后端在 S1 落地 · 2026-12-16</footer>
+</main>
+</body>
+</html>

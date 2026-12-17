@@ -2,8 +2,8 @@ const db = require('../db');
 const { shanghaiToday, addDays } = require('./boarding');
 
 const AFTER_SALE_TYPES = ['refund_only', 'return_refund'];
-const AFTER_SALE_STATUSES = ['applied', 'approved', 'rejected', 'refunded', 'cancelled'];
-// 未关闭的售后：同一订单行不可重复申请（与生成列唯一键保持一致）
+const AFTER_SALE_STATUSES = ['applied', 'approved', 'rejected', 'refunded', 'cancelled', 'closed'];
+// 未关闭的售后：同一订单行不可重复申请（与生成列唯一键保持一致；closed 不占用唯一键）
 const ACTIVE_AFTER_SALE_STATUSES = ['applied', 'approved', 'refunded'];
 
 const TYPE_LABELS = {
@@ -17,6 +17,7 @@ const STATUS_LABELS = {
   rejected: '已拒绝',
   refunded: '已退款',
   cancelled: '已撤销',
+  closed: '已关闭',
 };
 
 const REFUND_WINDOW_DAYS = 7;
@@ -46,8 +47,23 @@ async function serializeAfterSale(row, tx = db) {
   const approver = row.reviewed_by
     ? await tx.get('SELECT username FROM users WHERE id = ?', [row.reviewed_by])
     : null;
+  let evidenceUrls = [];
+  if (Array.isArray(row.evidence_urls)) {
+    // mysql2 会把 JSON 列自动解析为数组
+    evidenceUrls = row.evidence_urls;
+  } else {
+    try {
+      const parsed = JSON.parse(row.evidence_urls || '[]');
+      if (Array.isArray(parsed)) evidenceUrls = parsed;
+    } catch (e) {
+      evidenceUrls = [];
+    }
+  }
+  // 兼容旧字段：单图 evidence_url 仍返回；数组为空时用旧字段兜底
+  if (!evidenceUrls.length && row.evidence_url) evidenceUrls = [row.evidence_url];
   return {
     ...rest,
+    evidence_urls: evidenceUrls,
     approver_name: approver ? approver.username : null,
     type_label: TYPE_LABELS[row.type] || row.type,
     status_label: STATUS_LABELS[row.status] || row.status,
@@ -106,15 +122,45 @@ function genAfterSaleNo() {
 }
 
 // 售后号唯一，极小概率冲突时重试；同一订单行活跃唯一冲突直接抛出
-async function insertAfterSale(values, tx = db) {
+async function insertAfterSale(
+  {
+    orderId,
+    orderItemId,
+    userId,
+    productId,
+    productName,
+    quantity,
+    itemAmountCents,
+    type,
+    reason,
+    evidenceUrl = '',
+    evidenceUrls = [],
+  },
+  tx = db
+) {
+  const urls = evidenceUrls.length ? evidenceUrls : evidenceUrl ? [evidenceUrl] : [];
+  const legacyEvidenceUrl = evidenceUrl || urls[0] || '';
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       const info = await tx.run(
         `INSERT INTO after_sales
            (after_sale_no, order_id, order_item_id, user_id, product_id, product_name, quantity,
-            item_amount_cents, type, reason, evidence_url, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'applied')`,
-        [genAfterSaleNo(), ...values]
+            item_amount_cents, type, reason, evidence_url, evidence_urls, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'applied')`,
+        [
+          genAfterSaleNo(),
+          orderId,
+          orderItemId,
+          userId,
+          productId,
+          productName,
+          quantity,
+          itemAmountCents,
+          type,
+          reason,
+          legacyEvidenceUrl,
+          JSON.stringify(urls),
+        ]
       );
       return info.insertId;
     } catch (e) {

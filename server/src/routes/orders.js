@@ -3,6 +3,7 @@ const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired } = require('../middleware/auth');
 const { HttpError, ORDER_STATUSES, getOrderWithItems, changeStatus } = require('../services/order');
 const { latestAfterSaleForItem } = require('../services/afterSale');
+const F = require('../services/freight');
 
 const router = createRouter();
 router.use(authRequired);
@@ -39,12 +40,13 @@ function genOrderNo() {
 }
 
 // 订单号带唯一约束，极小概率冲突时重新生成，避免把 500 抛给用户
-async function insertOrder(tx, userId, totalCents, address) {
+async function insertOrder(tx, userId, totalCents, address, { freightCents = 0, province = '' } = {}) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       const info = await tx.run(
-        'INSERT INTO orders (order_no, user_id, status, total_cents, address) VALUES (?, ?, ?, ?, ?)',
-        [genOrderNo(), userId, 'pending', totalCents, address]
+        `INSERT INTO orders (order_no, user_id, status, total_cents, freight_cents, address, province)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [genOrderNo(), userId, 'pending', totalCents, freightCents, address, province]
       );
       return info.insertId;
     } catch (e) {
@@ -61,10 +63,12 @@ router.post('/', async (req, res) => {
   if (address.length > 200) {
     throw new HttpError(400, '收货地址不能超过 200 个字符');
   }
+  const province = typeof req.body?.province === 'string' ? req.body.province.trim() : '';
+  if (province.length > 40) throw new HttpError(400, '省份不能超过 40 个字符');
 
   const orderId = await db.withTransaction(async (tx) => {
     const cart = await tx.all(
-      `SELECT ci.product_id, ci.quantity, p.name, p.price_cents, p.stock, p.status
+      `SELECT ci.product_id, ci.quantity, p.name, p.price_cents, p.stock, p.status, p.weight_g
        FROM cart_items ci JOIN products p ON p.id = ci.product_id
        WHERE ci.user_id = ?
        ORDER BY ci.product_id`,
@@ -72,8 +76,24 @@ router.post('/', async (req, res) => {
     );
     if (!cart.length) throw new HttpError(400, '购物车为空');
 
-    const totalCents = cart.reduce((sum, item) => sum + item.price_cents * item.quantity, 0);
-    const newOrderId = await insertOrder(tx, req.user.id, totalCents, address);
+    const goodsCents = cart.reduce((sum, item) => sum + item.price_cents * item.quantity, 0);
+    const pieceCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+    const weightGrams = cart.reduce((sum, item) => sum + (item.weight_g || 0) * item.quantity, 0);
+
+    // P-08：按当前启用模板计算运费；无模板时保持 v2 的 0 运费
+    const template = await F.getActiveTemplate(tx);
+    const freightCents = F.computeFreightCents(template, {
+      goodsCents,
+      pieceCount,
+      weightGrams,
+      province,
+    });
+    const totalCents = goodsCents + freightCents;
+
+    const newOrderId = await insertOrder(tx, req.user.id, totalCents, address, {
+      freightCents,
+      province,
+    });
 
     for (const item of cart) {
       if (item.status !== 'on_sale') throw new HttpError(400, `「${item.name}」已下架`);
@@ -115,6 +135,8 @@ router.get('/', async (req, res) => {
   ]);
   for (const order of list) {
     order.items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
+    order.goods_cents = order.total_cents - (order.freight_cents || 0);
+    order.freight_cents = order.freight_cents || 0;
   }
 
   res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
@@ -127,6 +149,8 @@ router.get('/:id', async (req, res) => {
   ]);
   if (!order) return res.status(404).json({ code: 404, message: '订单不存在' });
   order.items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
+  order.goods_cents = order.total_cents - (order.freight_cents || 0);
+  order.freight_cents = order.freight_cents || 0;
   // 订单详情携带每个商品行的最新售后摘要，便于前端展示入口与进度
   for (const item of order.items) {
     item.after_sale = await latestAfterSaleForItem(item.id);

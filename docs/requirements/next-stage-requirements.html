@@ -1,0 +1,1490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cc-shop-plan 下一阶段需求分析（MySQL 迁移 + P1/P2/P3）</title>
+<style>
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:#f7f8fa;color:#1c2530;font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+  .topbar{background:#0f172a;color:#e8eef7;padding:20px 32px;border-bottom:3px solid #2f6fed}
+  .topbar h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.5px}
+  .topbar .sub{margin-top:6px;font-size:12.5px;color:#9fb0c6}
+  .layout{display:flex;align-items:flex-start;max-width:1320px;margin:0 auto;padding:24px 20px 40px;gap:28px}
+  nav.toc{position:sticky;top:24px;flex:0 0 232px;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:14px 14px 16px;font-size:13px}
+  nav.toc strong{display:block;font-size:11.5px;color:#7b8a9c;letter-spacing:1.2px;margin:0 0 8px 8px}
+  nav.toc a{display:block;color:#3d4b5c;text-decoration:none;padding:3px 8px;border-left:2px solid transparent}
+  nav.toc a:hover{color:#2f6fed;border-left-color:#2f6fed;background:#f3f7ff}
+  nav.toc a.sub{padding-left:22px;font-size:12.5px;color:#5c6b7c}
+  main{flex:1 1 auto;min-width:0;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:30px 36px 40px}
+  h2{font-size:19px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e8ef;scroll-margin-top:20px}
+  h2:first-child{margin-top:0}
+  h3{font-size:15.5px;margin:26px 0 8px;color:#22303f;scroll-margin-top:20px}
+  h4{font-size:14px;margin:16px 0 6px;color:#33445a}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:4px 0}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid #e3e8ef;padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f3f6fa;font-weight:600;color:#33445a}
+  tbody tr:nth-child(even) td{background:#fbfcfe}
+  code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;background:#f4f6f9;border:1px solid #e6ebf2;border-radius:4px;padding:1px 5px;color:#b03a2e}
+  pre{background:#0f172a;color:#dbe6f5;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.65;margin:12px 0}
+  pre code{background:none;border:0;color:inherit;padding:0}
+  .tag{display:inline-block;font-size:11px;line-height:1.6;padding:1px 7px;border-radius:99px;border:1px solid;vertical-align:1px;white-space:nowrap;font-weight:500}
+  .t-doc{color:#1b5e20;border-color:#a5d6a7;background:#eef9ef}
+  .t-todo{color:#a15c07;border-color:#f0c987;background:#fff8ea}
+  .t-sug{color:#1d4ed8;border-color:#bcd0f7;background:#eef4ff}
+  .p1{color:#b42318;border-color:#f3b6b0;background:#fff1f0}
+  .p2{color:#a15c07;border-color:#f0c987;background:#fff8ea}
+  .p3{color:#475569;border-color:#cfd8e3;background:#f4f6f9}
+  .note{border-left:3px solid #f0c987;background:#fffaf1;padding:10px 14px;margin:16px 0;border-radius:0 6px 6px 0;font-size:13.5px}
+  .note.info{border-color:#bcd0f7;background:#f5f8ff}
+  .note.warn{border-color:#f3b6b0;background:#fff5f4}
+  .lede{color:#4a5a6c;font-size:14px}
+  .legend td:first-child{white-space:nowrap;width:150px}
+  .meta{color:#5a6b7d;font-size:13px;margin:2px 0 10px}
+  .meta b{color:#33445a;font-weight:600}
+  table.kv td:first-child{width:104px;white-space:nowrap;background:#fafbfd;font-weight:600;color:#33445a}
+  table.ac td:nth-child(1){white-space:nowrap;width:96px}
+  table.ac td:nth-child(2){width:180px}
+  footer{max-width:1320px;margin:0 auto;padding:0 20px 44px;color:#8a97a8;font-size:12.5px}
+  footer a{color:#6b7c90}
+  @media(max-width:960px){
+    .layout{display:block;padding:16px 14px 30px}
+    nav.toc{position:static;margin-bottom:18px;max-height:none}
+    main{padding:22px 18px 30px}
+    .topbar{padding:16px 18px}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>cc-shop-plan 下一阶段需求分析</h1>
+  <div class="sub">SQLite → MySQL 迁移方案 · 工程收尾 · 寄养 / 用品 / 增长运营 P1–P3 · Docker + Nginx 部署 · v1.2（13 项决策已冻结） · 2026-12-16</div>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#s1">1. 结论摘要</a>
+    <a href="#s2">2. 基线与本阶段目标</a>
+    <a href="#s3">3. 架构迁移：SQLite → MySQL</a>
+    <a href="#s3-1" class="sub">3.1 迁移原则与不变量</a>
+    <a href="#s3-2" class="sub">3.2 表结构与类型映射</a>
+    <a href="#s3-3" class="sub">3.3 驱动与 SQL 方言改造</a>
+    <a href="#s3-4" class="sub">3.4 事务与并发</a>
+    <a href="#s3-5" class="sub">3.5 数据迁移与种子</a>
+    <a href="#s3-6" class="sub">3.6 开发与 CI 环境</a>
+    <a href="#s3-7" class="sub">3.7 回滚预案与验收</a>
+    <a href="#s4">4. 功能范围与优先级</a>
+    <a href="#s4-1" class="sub">4.1 工程收尾（E）</a>
+    <a href="#s4-2" class="sub">4.2 寄养（B）</a>
+    <a href="#s4-3" class="sub">4.3 用品（P）</a>
+    <a href="#s4-4" class="sub">4.4 增长与运营（G）</a>
+    <a href="#s5">5. 部署与交付（D）</a>
+    <a href="#s5-5" class="sub">5.5 docker-compose 编排</a>
+    <a href="#s5-6" class="sub">5.6 Nginx 配置</a>
+    <a href="#s6">6. 明确不做的范围</a>
+    <a href="#s7">7. 待确认问题</a>
+    <a href="#s7-1" class="sub">7.1 已确认默认值（冻结）</a>
+    <a href="#s8">8. 验收与发布门槛</a>
+    <a href="#s9">9. 变更记录</a>
+  </nav>
+
+  <main>
+    <table class="kv">
+      <tr><td>文档版本</td><td>v1.2（13 项待确认已按默认值冻结，S0 关闭；迁移与部署方案 + 24 个功能项分级）</td></tr>
+      <tr><td>编写日期</td><td>2026-12-16</td></tr>
+      <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> main @ <code>05fb0a6</code>（P0 切片 1–4 已验收合并，后端 30 个用例 / 7 个测试文件，CI 已接入）</td></tr>
+      <tr><td>需求依据</td><td><code>pet-store-requirements.html</code> v0.4（术语、状态机、BR-/AC-/D- 决策）、<code>api-contract-slice1~4.html</code>、<code>P0-CODE-AUDIT-v4.md</code>（T-03~T-07、T-10）、<code>README.md</code>，以及 <code>server/</code>、<code>client/</code> 源码</td></tr>
+      <tr><td>覆盖范围</td><td>SQLite→MySQL 迁移方案（表结构/类型映射、驱动与方言、事务与并发、数据迁移与种子、开发与 CI、回滚与验收）、工程收尾、寄养、用品、增长与运营四类功能的需求项（用户故事、业务规则、验收标准、前后端改动点、依赖）、不做范围、待确认问题</td></tr>
+      <tr><td>标注约定</td><td><span class="tag p1">P1</span> 本阶段必须（可迁移、可运营）；<span class="tag p2">P2</span> 增强（有 P1 前置）；<span class="tag p3">P3</span> 增长实验（需 P2 数据基础）。<span class="tag t-doc">复用</span> / <span class="tag t-sug">改造</span> / <span class="tag t-sug">新增</span> 描述对现有代码的改动性质；<span class="tag t-todo">待确认</span> 表示业务未定义，需澄清后才可作为验收依据</td></tr>
+    </table>
+
+    <div class="note info">本文只做需求与方案层结论，不落地代码。影响 P1 的 <strong>13 项待确认问题已于 2026-12-16 按建议默认值确认并冻结</strong>（Q-01/02/03/05/06/07/08/12/13/15/16/20/21，见 §7.1，决策编号 D-11~D-23），可直接作为验收基线；其余 8 项（Q-04、Q-09、Q-10、Q-11、Q-14、Q-17、Q-18、Q-19）属 P2/P3，仍待确认。P0 已验收的决策（D-01~D-08）继续有效，本阶段不重开。</div>
+
+    <h2 id="s1">1. 结论摘要</h2>
+    <ol>
+      <li><strong>本阶段有两条主线，且强耦合</strong>：①数据库从 SQLite 迁到 MySQL（架构其余部分不变，仍为 Express + 原生 SQL + Vue 3 单体）；②在此基线上补齐"可真实运营"的寄养、用品与运营能力。<strong>迁移必须先做</strong>，因为金额改整数分、SKU、批次、通知、审计等都要落新表结构，重复迁移一次成本更高。</li>
+      <li><strong>迁移的真实难点不是 DDL，而是同步驱动变异步</strong>：现有 <code>better-sqlite3</code> 全同步，<strong>29 处 <code>db.transaction()</code>、约 105 处 <code>db.prepare()/db.exec()</code></strong> 分布在 14 个源文件；改 <code>mysql2/promise</code> 后，路由、服务层与事务回调整条调用链都要 <code>async</code>，且"事务内必须用同一个连接"这条纪律一旦破，会出现<strong>看似成功但未回滚</strong>的数据不一致。这是本阶段第一风险。</li>
+      <li><strong>P0 遗留的 6 项工程债要在迁移前或迁移中收口</strong>：金额 REAL→整数分（T-03）、门店地址必填口径（T-04）、<code>listStoresForAdmin</code> 静默降级（T-05）、笼位冲突文案与 AC-B-25 占用日期（T-06）、T-07 剩余测试（前端自动化、<code>excludeBookingId</code> 选笼、多进程并发）、T-10 文档数字。其中金额与地址口径会直接改表结构，<strong>与迁移同一批次</strong>最省事。</li>
+      <li><strong>功能分级结论</strong>：P1 共 15 项（迁移 1 组 + 工程收尾 5 + 寄养 4 + 用品 3 + 店员账号 1 + 部署 1 组），目标是"能交给真实门店跑一天"；P2 共 9 项，补体验与数据能力（跨店、评价、SKU、物流、批次、会员积分券、看板、审计、收藏晒单）；P3 共 2 项（组合套餐、主粮订阅），依赖 P1/P2 的单据与 SKU 底座；合计 26 项。</li>
+      <li><strong>三条不可违反的硬约束</strong>：①API 契约与前端交互在迁移期保持不变（除金额单位统一为分）；②库存与房态继续"严格不超卖"，由条件更新 + 唯一索引兜底，迁到 MySQL 后语义不变；③时间仍以 <strong>UTC 存储 + Asia/Shanghai 业务日</strong>，不因换库改变"今天"的口径。</li>
+      <li><strong>部署纳入本期</strong>：后端/前端 Dockerfile（前端多阶段构建后交给 Nginx）、docker-compose 编排 API + MySQL + Nginx、Nginx 托管 dist 与 <code>/api</code> 反代及 history 回退、本地与 CI 构建验证、部署说明，全部为 P1（D-01~D-06）；HTTPS/镜像仓库/多环境列 P2，K8s 不做。</li>
+      <li><strong>范围边界清晰</strong>：不做真实支付/真实退款打款、不接物流 API、不引入 ORM/MQ/Redis、不做读写分离与分库分表、不做小程序/App。详见 §6。</li>
+    </ol>
+
+    <h2 id="s2">2. 基线与本阶段目标</h2>
+
+    <h3>2.1 已交付能力（P0 基线，可直接复用）</h3>
+    <table>
+      <thead><tr><th>域</th><th>已交付</th><th>本阶段关系</th></tr></thead>
+      <tbody>
+        <tr><td>账号与权限</td><td>注册/登录/退出、JWT、路由守卫；<code>user</code>/<code>staff</code>/<code>admin</code> 三角色；staff 按 <code>store_id</code> 限定数据范围</td><td><span class="tag t-doc">复用</span>；G-06 补账号管理入口</td></tr>
+        <tr><td>宠物档案</td><td>CRUD、疫苗到期日、体重/绝育/备注；严格按用户隔离；店员仅可看本店有履约的宠物</td><td><span class="tag t-doc">复用</span>；B-18 基于疫苗接种到期日做提醒</td></tr>
+        <tr><td>用品</td><td>12 个宠物类目、商品属性（物种/阶段/品牌/保质期）、列表/搜索/筛选/分页、上下架与软删除、购物车、下单（事务内条件扣减）、模拟支付、取消回补</td><td><span class="tag t-sug">改造</span>：SKU、地址簿、运费、批次、物流</td></tr>
+        <tr><td>寄养</td><td>门店/房型/笼位、房态日历、按晚计价、创建即逐晚占用、定金 30%、48 小时三档取消、确认/拒单/入住/换笼/离店/结算/完成/未到店、超期加收、支付超时惰性取消</td><td><span class="tag t-doc">复用</span>；B-16~B-21 在其上增强</td></tr>
+        <tr><td>售后</td><td>按订单行申请、7 天时限、审批、模拟退款、撤销、分页</td><td><span class="tag t-sug">改造</span>：closed 终态、退货物流、凭证、自动退款</td></tr>
+        <tr><td>工程</td><td>统一响应 <code>{code,data}</code>、错误中间件、CORS 白名单、30 个 API 用例、GitHub Actions（后端 test + 前端 build）</td><td><span class="tag t-sug">改造</span>：CI 增加 MySQL service 与前端单测</td></tr>
+      </tbody>
+    </table>
+
+    <h3>2.2 本阶段目标（可判定）</h3>
+    <table>
+      <thead><tr><th>目标</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>数据库切到 MySQL 8.0，行为等价</td><td>P0 的 30 个用例在 MySQL 下全绿；接口响应结构与字段类型与迁移前快照一致（金额单位变更除外）</td></tr>
+        <tr><td>P0 遗留工程债清零</td><td>T-03/T-04/T-05/T-06/T-07/T-10 全部关闭，并有对应用例或检查项</td></tr>
+        <tr><td>门店可独立完成一天运营</td><td>无需管理员介入即可完成：确认预约 → 入住分配笼位 → 日报 → 离店结算 → 通知用户；用品订单可发货、售后可闭环</td></tr>
+        <tr><td>运营有基本数据与追责能力</td><td>店员账号可自助管理；关键写操作可审计；经营指标可按区间查询</td></tr>
+        <tr><td>一条命令可部署到任意 Docker 主机</td><td><code>docker compose up -d --build</code> 后 Nginx + API + MySQL 全部 healthy，深链刷新不 404，CI 内可复现（AC-DEP-01~13）</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s3">3. 架构迁移：SQLite → MySQL</h2>
+    <p class="lede">目标：只更换持久层，<strong>不改变</strong> Express 路由分层、原生 SQL 风格、Vue 3 前端与部署形态。下表先给结论，再逐项展开。</p>
+
+    <h3 id="s3-1">3.1 迁移原则与不变量</h3>
+    <table>
+      <thead><tr><th>编号</th><th>原则</th><th>含义与判定</th></tr></thead>
+      <tbody>
+        <tr><td>MIG-P1</td><td>行为等价优先</td><td>API 路径、入参、出参结构、状态码、错误文案保持不变；唯一例外是金额字段单位统一为"分"（E-01，需同步契约版本）</td></tr>
+        <tr><td>MIG-P2</td><td>不引入 ORM / 查询构建器</td><td>继续使用原生 SQL，只把 <code>better-sqlite3</code> 换成 <code>mysql2/promise</code>；避免迁移同时改变查询写法导致缺陷定位困难</td></tr>
+        <tr><td>MIG-P3</td><td>不保留双驱动</td><td>不做 <code>DB_DRIVER=sqlite|mysql</code> 双实现（双份测试成本高于收益）；回滚靠"版本回退 + 数据备份"，见 §3.7。<strong>Q-03 已确认</strong>（D-13）</td></tr>
+        <tr><td>MIG-P4</td><td>唯一约束仍是并发兜底</td><td>笼位逐晚 <code>UNIQUE(cage_id, stay_date)</code>、售后同订单行唯一、用户名/邮箱唯一，全部在 MySQL 侧重建，不允许只靠应用层判断</td></tr>
+        <tr><td>MIG-P5</td><td>时间口径不变</td><td>时间戳统一 UTC 写入 <code>DATETIME</code>；"今天/入住日"仍由应用层按 Asia/Shanghai 计算，数据库不承担时区换算</td></tr>
+        <tr><td>MIG-P6</td><td>DDL 版本化</td><td>SQLite 的 <code>PRAGMA table_info + ALTER</code> 增量补列方式改为 <code>schema_migrations</code> 版本化脚本，禁止在启动时静默改表</td></tr>
+        <tr><td>MIG-P7</td><td>金额不参与浮点运算</td><td>库内金额一律整数分（<code>BIGINT</code>），比例用 <code>DECIMAL(5,4)</code> 或万分比整数；JS 侧不出现 <code>0.1+0.2</code> 式累加</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s3-2">3.2 表结构与类型映射</h3>
+    <p>现有 16 张表（含 <code>seed_meta</code>）全部平移，不做分表与字段裁剪。下列映射规则适用于全库。</p>
+
+    <h4>3.2.1 通用类型映射规则</h4>
+    <table>
+      <thead><tr><th>SQLite 现状</th><th>MySQL 8.0 目标</th><th>规则与风险</th></tr></thead>
+      <tbody>
+        <tr><td><code>INTEGER PRIMARY KEY AUTOINCREMENT</code></td><td><code>BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY</code></td><td>主键与所有外键列类型必须<strong>完全一致</strong>（含 UNSIGNED），否则外键建不起来</td></tr>
+        <tr><td><code>INTEGER</code>（0/1 布尔，如 <code>pets.neutered</code>）</td><td><code>TINYINT(1) NOT NULL DEFAULT 0</code></td><td>保留 0/1 语义；mysql2 返回 number，前端判断不变</td></tr>
+        <tr><td><code>INTEGER</code>（数量/计数/晚数/库存）</td><td><code>INT NOT NULL</code></td><td>库存、房态、数量均为整数，禁止改 BIGINT 以外的有符号语义差异</td></tr>
+        <tr><td><code>TEXT</code> 存日期 <code>'YYYY-MM-DD'</code></td><td><code>DATE</code></td><td>连接必须开启 <code>dateStrings: true</code>，否则 mysql2 返回 JS Date 导致字符串比较（<code>date &lt; today</code>）失效</td></tr>
+        <tr><td><code>TEXT</code> 存时间 <code>'YYYY-MM-DD HH:MM:SS'</code>（UTC）</td><td><code>DATETIME</code></td><td>会话 <code>time_zone='+00:00'</code>，写入 <code>UTC_TIMESTAMP()</code>；<code>TIMESTAMP</code> 有 2038 上限且隐式时区转换，不用</td></tr>
+        <tr><td><code>TEXT ... DEFAULT ''</code>（短文本）</td><td><code>VARCHAR(n) NOT NULL DEFAULT ''</code></td><td><code>n</code> 取现有入参校验上限（20/30/40/50/60/120/200/300/500/1000/2000）；TEXT 默认值在 MySQL 需 <code>DEFAULT ('')</code> 表达式写法，统一避开</td></tr>
+        <tr><td><code>TEXT</code> 长文本 / JSON 字符串（<code>nightly_price_snapshot</code>）</td><td><code>LONGTEXT</code></td><td>刻意不用 <code>JSON</code> 类型：mysql2 会自动反序列化成对象，现有 <code>JSON.parse</code> 与字符串比较逻辑会连带改动</td></tr>
+        <tr><td><code>REAL</code> 金额（<code>price</code>、<code>total_amount</code>）</td><td><code>BIGINT UNSIGNED *_cents</code></td><td>与 E-01 同批完成；迁移脚本按 <code>Math.round(元*100)</code> 转换，并输出"小数超过 2 位"的脏数据报告</td></tr>
+        <tr><td><code>REAL</code> 比例（<code>deposit_rate</code>、<code>refund_rate</code>）</td><td><code>DECIMAL(5,4)</code></td><td>mysql2 返回字符串，读取处需 <code>Number()</code>；若不想引入转换，可改存万分比 <code>INT</code>（建议 DECIMAL，语义最直观）</td></tr>
+        <tr><td><code>REAL</code> 体重 / 面积</td><td><code>DECIMAL(6,2)</code></td><td>展示与计算均按数值处理，保留两位</td></tr>
+        <tr><td><code>CHECK (x IN (...))</code></td><td>同语法，8.0.16+ 真正生效</td><td>版本基线定 <strong>MySQL 8.0.30+</strong>；低于 8.0.16 会静默忽略 CHECK，不可接受。<strong>Q-02 已确认</strong>（D-12）：8.0.30+ 单实例容器</td></tr>
+        <tr><td><code>CREATE UNIQUE INDEX ... WHERE status IN (...)</code></td><td>生成列 + <code>UNIQUE KEY</code></td><td>MySQL 无部分索引，转换写法见 §3.3 第 10 条</td></tr>
+        <tr><td><code>UNIQUE(a,b)</code> / <code>CREATE INDEX</code></td><td><code>UNIQUE KEY uk_表_列 / KEY idx_表_列</code></td><td>索引显式命名，便于迁移校验与后续 DDL 评审</td></tr>
+        <tr><td>默认 <code>BINARY</code> 排序规则（区分大小写）</td><td>账号列 <code>utf8mb4_0900_as_cs</code>；正文列 <code>utf8mb4_0900_ai_ci</code></td><td>改用默认 ci 会让 <code>Demo</code> 与 <code>demo</code> 变成同一用户名，属行为变化，必须显式指定</td></tr>
+      </tbody>
+    </table>
+
+    <h4>3.2.2 逐表映射</h4>
+    <table>
+      <thead><tr><th>表</th><th>主键</th><th>关键列（MySQL 类型）</th><th>约束 / 索引</th><th>迁移要点</th></tr></thead>
+      <tbody>
+        <tr><td><code>users</code></td><td><code>id BIGINT UNSIGNED</code></td><td><code>username VARCHAR(20)</code>、<code>email VARCHAR(120)</code>、<code>password_hash VARCHAR(72)</code>、<code>role VARCHAR(10)</code>、<code>store_id BIGINT UNSIGNED NULL</code>、<code>created_at DATETIME</code></td><td>UK(username)、UK(email)、FK store_id→stores、CHECK role</td><td>账号两列用 <code>as_cs</code>；bcrypt hash 长度 60，留 72 余量</td></tr>
+        <tr><td><code>categories</code></td><td><code>id</code></td><td><code>name VARCHAR(50)</code>、<code>slug VARCHAR(50)</code></td><td>UK(name)、UK(slug)</td><td>slug 参与筛选，<code>as_cs</code> 防止大小写混用</td></tr>
+        <tr><td><code>products</code></td><td><code>id</code></td><td><code>name VARCHAR(120)</code>、<code>description VARCHAR(2000)</code>、<code>price_cents BIGINT UNSIGNED</code>、<code>stock INT</code>、<code>image_url VARCHAR(500)</code>、<code>species/stage/brand/shelf_life_days/status</code></td><td>FK category ON DELETE SET NULL、idx(status)</td><td>价格语义变更为分；P-07 会新增 <code>skus</code> 子表，本阶段先不改主表结构</td></tr>
+        <tr><td><code>cart_items</code></td><td><code>id</code></td><td><code>user_id</code>、<code>product_id</code>、<code>quantity INT</code></td><td>UK(user_id, product_id)、FK CASCADE</td><td>P-07 时增加 <code>sku_id</code> 并把唯一键改为 (user_id, sku_id)</td></tr>
+        <tr><td><code>orders</code></td><td><code>id</code></td><td><code>order_no VARCHAR(32)</code>、<code>status VARCHAR(20)</code>、<code>total_cents BIGINT UNSIGNED</code>、<code>address VARCHAR(200)</code>、<code>completed_at DATETIME NULL</code></td><td>UK(order_no)、FK user、idx(user_id,id)、idx(status)</td><td>金额改名与类型变更成对出现；P-08 增 <code>freight_cents</code></td></tr>
+        <tr><td><code>order_items</code></td><td><code>id</code></td><td><code>order_id</code>、<code>product_id NULL</code>、<code>product_name VARCHAR(120)</code>、<code>unit_price_cents BIGINT</code>、<code>quantity INT</code></td><td>FK order CASCADE、FK product SET NULL</td><td>价格快照继续保留；P-07 增 <code>sku_id</code>、<code>sku_spec VARCHAR(60)</code></td></tr>
+        <tr><td><code>pets</code></td><td><code>id</code></td><td><code>user_id</code>、<code>name VARCHAR(60)</code>、<code>species VARCHAR(10)</code>、<code>gender VARCHAR(10)</code>、<code>birthday DATE NULL</code>、<code>weight_kg DECIMAL(6,2)</code>、<code>neutered TINYINT(1)</code>、<code>vaccinated_until DATE</code>、<code>notes VARCHAR(500)</code></td><td>FK user CASCADE、idx(user_id)、CHECK species/gender</td><td>疫苗日期由 TEXT→DATE，需校验历史值合法性</td></tr>
+        <tr><td><code>stores</code></td><td><code>id</code></td><td><code>name VARCHAR(60)</code>、<code>address VARCHAR(200)</code>、<code>phone VARCHAR(30)</code>、<code>business_hours VARCHAR(60)</code>、<code>description VARCHAR(1000)</code>、<code>image_url VARCHAR(500)</code>、<code>status VARCHAR(10)</code></td><td>UK(name)、CHECK status</td><td>E-02 起 address 为必填（<code>NOT NULL DEFAULT ''</code> + 服务层强校验，存量空值补占位）</td></tr>
+        <tr><td><code>boarding_room_types</code></td><td><code>id</code></td><td><code>store_id</code>、<code>name VARCHAR(60)</code>、<code>pet_species VARCHAR(10)</code>、<code>capacity INT</code>、<code>daily_price_cents BIGINT</code>、<code>area_sqm DECIMAL(6,2)</code>、<code>facilities VARCHAR(300)</code>、<code>status</code></td><td>UK(store_id,name)、idx(store_id)、CHECK</td><td>日价已是整数分，无需转换</td></tr>
+        <tr><td><code>boarding_inventory</code></td><td><code>id</code></td><td><code>room_type_id</code>、<code>stay_date DATE</code>、<code>total_count INT</code>、<code>available_count INT</code>、<code>price_cents BIGINT</code></td><td><strong>UK(room_type_id, stay_date)</strong>、CHECK(available_count ≤ total_count)</td><td>核心不超卖约束；DATE 类型下字符串比较需改 <code>stay_date &gt;= ?</code> 仍可用</td></tr>
+        <tr><td><code>boarding_cages</code></td><td><code>id</code></td><td><code>room_type_id</code>、<code>code VARCHAR(20)</code>、<code>name VARCHAR(40)</code>、<code>status</code>、<code>note VARCHAR(200)</code></td><td>UK(room_type_id,code)、idx(room_type_id,status)</td><td>停用前需查未来占用（T-06 文案）</td></tr>
+        <tr><td><code>boarding_bookings</code></td><td><code>id</code></td><td>40+ 列：编号/用户/宠物/门店/房型/快照名/日期（DATE）/晚数/逐晚价格快照（LONGTEXT）/房费与定金（cents）/状态/各类时间戳（DATETIME）/笼位/结算字段</td><td>UK(booking_no)、idx(user_id,id)、idx(status,pay_deadline_at)、idx(pet_id,status)、idx(store_id,status)</td><td>宽表整体平移；<code>nightly_price_snapshot</code> 保留 LONGTEXT 由应用层解析</td></tr>
+        <tr><td><code>boarding_cage_assignments</code></td><td><code>id</code></td><td><code>booking_id</code>、<code>cage_id</code>、<code>room_type_id</code>、<code>check_in_date DATE</code>、<code>check_out_date DATE</code>、<code>status</code>、<code>assigned_at DATETIME</code></td><td>idx(cage_id,status,check_in_date)、idx(booking_id,status)</td><td>status 仅 active/released，换笼留历史</td></tr>
+        <tr><td><code>boarding_cage_occupancy</code></td><td><code>id</code></td><td><code>cage_id</code>、<code>stay_date DATE</code>、<code>booking_id</code>、<code>assignment_id</code></td><td><strong>UK(cage_id, stay_date)</strong> ← 并发兜底</td><td>迁移前必须查重，否则建唯一键失败</td></tr>
+        <tr><td><code>after_sales</code></td><td><code>id</code></td><td><code>after_sale_no VARCHAR(32)</code>、<code>order_id</code>、<code>order_item_id</code>、<code>type</code>、<code>reason VARCHAR(500)</code>、<code>evidence_url VARCHAR(500)</code>、<code>status</code>、<code>refund_cents BIGINT NULL</code>、<code>reject_reason VARCHAR(500)</code></td><td>UK(after_sale_no)、UK 生成列（同订单行活跃唯一）、idx(user_id,id)、idx(status,id)</td><td>部分唯一索引需改写；P-12 会扩 <code>closed</code>、退货物流、多图凭证</td></tr>
+        <tr><td><code>seed_meta</code></td><td><code>key VARCHAR(64)</code></td><td><code>value VARCHAR(255)</code>、<code>created_at DATETIME</code></td><td>PK(key)</td><td>种子幂等标记，迁移原样保留</td></tr>
+      </tbody>
+    </table>
+
+    <h4>3.2.3 必须显式对齐的行为差异</h4>
+    <table>
+      <thead><tr><th>差异</th><th>SQLite 现状</th><th>MySQL 默认</th><th>处理</th></tr></thead>
+      <tbody>
+        <tr><td>字符串大小写</td><td>UNIQUE 与 <code>=</code> 区分大小写</td><td>默认 ci 不区分</td><td>账号、slug、编号列使用 <code>utf8mb4_0900_as_cs</code>，保持"Demo≠demo"</td></tr>
+        <tr><td>排序</td><td>按 UTF-8 字节序（中文按码点）</td><td>按 Unicode 排序规则（中文按拼音近似）</td><td>后台笼位/门店列表排序可能变化，属可接受差异，需在验收说明中登记</td></tr>
+        <tr><td><code>LIKE</code> 转义</td><td><code>\</code> 为默认转义符</td><td>同为 <code>\</code></td><td>一致；但需注意 <code>%</code> 与 <code>_</code> 未转义（现状如此，不扩大范围）</td></tr>
+        <tr><td>空串与 NULL</td><td>列有 DEFAULT ''，基本无 NULL</td><td>保持 <code>NOT NULL DEFAULT ''</code></td><td>禁止把已有列改成可空，避免前端出现 <code>null</code> 渲染</td></tr>
+        <tr><td>自增连续性</td><td>AUTOINCREMENT 严格递增不复用</td><td>重启后可能复用已删除的最大值</td><td>业务不依赖 ID 连续性；订单号/预约号由应用生成，不受影响</td></tr>
+        <tr><td>事务隔离</td><td>SERIALIZABLE（单写锁，读写串行）</td><td>REPEATABLE READ</td><td>并发行为更强，但需靠条件更新/唯一键而不是隔离级别保证正确性，见 §3.4</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s3-3">3.3 驱动与 SQL 方言改造点</h3>
+    <p>影响面（按基线代码统计，用于评审工作量与回归范围，不作为排期）：<strong>16 张表</strong>、<strong>29 处 <code>db.transaction()</code></strong>、<strong>约 105 处 <code>db.prepare()/db.exec()</code></strong>、<strong>14 个后端源文件</strong>、<strong>30 个 API 用例 / 7 个测试文件</strong>。<code>client/</code> 除金额单位与少量交互外基本不动。</p>
+
+    <h4>3.3.1 驱动替换与异步化（最高风险项）</h4>
+    <table>
+      <thead><tr><th>编号</th><th>改造点</th><th>位置</th><th>做法</th><th>风险</th></tr></thead>
+      <tbody>
+        <tr><td>D-01</td><td>驱动替换</td><td><code>server/src/db.js</code></td><td><code>better-sqlite3</code> → <code>mysql2/promise</code> 连接池；导出 <code>all/get/run/tx</code> 四个薄封装，签名与现有调用尽量近似（<code>get(sql, ...params)</code> 返回行或 <code>null</code>）</td><td>参数从"可变参数"改为数组时容易漏传，建议封装层统一收 <code>...params</code></td></tr>
+        <tr><td>D-02</td><td>路由处理函数异步化</td><td>全部 <code>server/src/routes/*.js</code></td><td>每个 handler 改为 <code>async</code>；Express 4 <strong>不会捕获异步异常</strong>，必须加 <code>asyncRoute(fn)</code> 包装或改用统一 try/catch 中间件，否则 <code>throw new HttpError</code> 会变成未处理 rejection、请求挂起</td><td>漏包一个 handler 就是"接口无响应"，需用"每个路由都有异常用例"兜底</td></tr>
+        <tr><td>D-03</td><td>服务层异步化</td><td><code>services/order.js</code>、<code>services/boarding.js</code>、<code>services/afterSale.js</code></td><td>所有导出函数改 <code>async</code>，调用处 <code>await</code>；同步返回值（如 <code>computeSettlement</code>、<code>enumerateStayDates</code>）保持同步，避免无意义扩散</td><td>同步纯函数被误改 async 会导致调用方拿到 Promise 参与运算</td></tr>
+        <tr><td>D-04</td><td>测试夹具</td><td><code>server/test/helpers/*.js</code></td><td>测试内直接查库断言的地方改为 <code>await db.all(...)</code>；断言逻辑不变</td><td>用例是迁移的"等价性证据"，必须先改夹具再改实现</td></tr>
+      </tbody>
+    </table>
+
+    <pre><code>// 迁移前（同步，事务回调内直接用全局 db）
+const createOrder = db.transaction(() =&gt; {
+  const cart = db.prepare('SELECT ... FROM cart_items WHERE user_id = ?').all(userId);
+  const info = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock &gt;= ?')
+                 .run(qty, productId, qty);
+  if (!info.changes) throw new HttpError(400, '库存不足');
+});
+
+// 迁移后（异步，事务内必须使用传入的 tx 连接，禁止再用全局 pool）
+await withTransaction(async (tx) =&gt; {
+  const cart = await tx.all('SELECT ... FROM cart_items WHERE user_id = ?', userId);
+  const result = await tx.run('UPDATE products SET stock = stock - ? WHERE id = ? AND stock &gt;= ?', [qty, productId, qty]);
+  if (!result.affectedRows) throw new HttpError(400, '库存不足');
+});</code></pre>
+
+    <h4>3.3.2 方言对照表</h4>
+    <table>
+      <thead><tr><th>#</th><th>SQLite 写法</th><th>出现位置</th><th>MySQL 写法</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>db.prepare(sql).get/all/run</code></td><td>14 个文件，约 105 处</td><td><code>await tx.get/all/run(sql, params)</code></td><td>参数改数组；<code>get</code> 无结果返回 <code>null</code>（原为 <code>undefined</code>），<code>if (!row)</code> 判断仍成立</td></tr>
+        <tr><td>2</td><td><code>db.transaction(fn)</code></td><td>29 处</td><td><code>withTransaction(async tx =&gt; ...)</code></td><td>取连接 → <code>beginTransaction</code> → 回调 → <code>commit</code> / 异常 <code>rollback</code> → <code>release</code>；<strong>回调内所有 SQL 必须走 <code>tx</code></strong></td></tr>
+        <tr><td>3</td><td><code>info.lastInsertRowid</code></td><td><code>auth.js</code>、<code>orders.js</code>、<code>boarding.js</code>、<code>admin.js</code>、<code>services/*</code></td><td><code>result.insertId</code></td><td>类型为 number；BIGINT 超出安全整数时才需转字符串（本项目不会）</td></tr>
+        <tr><td>4</td><td><code>info.changes</code></td><td>约 20 处（状态守卫、库存扣减、唯一占用）</td><td><code>result.affectedRows</code></td><td>语义一致（条件更新未命中返回 0）；这是"乐观并发控制"的支点，不允许改成先查后改</td></tr>
+        <tr><td>5</td><td><code>datetime('now')</code></td><td><code>db.js</code> 建表默认值、各路由与服务的状态时间戳</td><td><code>UTC_TIMESTAMP()</code></td><td>会话再设 <code>time_zone='+00:00'</code> 双保险；禁止用 <code>NOW()</code>（依赖服务器时区）</td></tr>
+        <tr><td>6</td><td><code>datetime('now', '+30 minutes')</code></td><td><code>routes/boarding.js</code> 支付截止</td><td><code>DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE)</code></td><td>参数绑定分钟数，避免字符串拼接</td></tr>
+        <tr><td>7</td><td><code>INSERT OR IGNORE INTO boarding_cage_occupancy</code></td><td><code>db.js</code> 启动回填</td><td><code>INSERT INTO ... ON DUPLICATE KEY UPDATE id = id</code></td><td>不用 <code>INSERT IGNORE</code>：它会把截断、非空等错误一起吞掉</td></tr>
+        <tr><td>8</td><td><code>PRAGMA table_info(x)</code> + <code>ALTER TABLE ADD COLUMN</code></td><td><code>db.js</code> 共 3 处增量迁移</td><td><code>information_schema.COLUMNS</code> 查询 + 版本化脚本</td><td>改为 <code>schema_migrations</code>（见 §3.5）；MySQL 的 <code>ADD COLUMN IF NOT EXISTS</code> 不可依赖</td></tr>
+        <tr><td>9</td><td><code>PRAGMA journal_mode=WAL</code>、<code>PRAGMA foreign_keys=ON</code>、<code>db.pragma()</code></td><td><code>db.js</code> 开头</td><td>删除</td><td>InnoDB 无 WAL 概念；外键默认启用；<code>db.pragma</code> API 不存在</td></tr>
+        <tr><td>10</td><td><code>CREATE UNIQUE INDEX idx_after_sales_active_item ON after_sales(order_item_id) WHERE status IN ('applied','approved','refunded')</code></td><td><code>db.js</code> 尾部</td><td><code>active_item_flag TINYINT GENERATED ALWAYS AS (CASE WHEN status IN ('applied','approved','refunded') THEN 1 ELSE NULL END) STORED</code>，再建 <code>UNIQUE KEY uk_after_sales_active_item (order_item_id, active_item_flag)</code></td><td>MySQL 不支持部分索引；生成列为 NULL 时不参与唯一性判断，语义等价。<strong>P-12 增加 closed 时必须同步修改生成列表达式</strong></td></tr>
+        <tr><td>11</td><td><code>e.code === 'SQLITE_CONSTRAINT_UNIQUE'</code></td><td><code>auth.js</code>、<code>orders.js</code>、<code>boarding.js</code>、<code>services/boarding.js</code>、<code>services/afterSale.js</code>、<code>admin.js</code>（6 处）</td><td><code>e.code === 'ER_DUP_ENTRY'</code>（errno 1062）</td><td>建议在 db 层统一映射为 <code>DB_DUPLICATE</code> 自定义错误，业务只判这一种，避免驱动错误码散落</td></tr>
+        <tr><td>12</td><td><code>db.exec(多语句 DDL)</code></td><td><code>db.js</code>（约 250 行 DDL）</td><td>拆成迁移脚本 + <code>multipleStatements: true</code> 的迁移专用连接</td><td>业务连接不开启多语句，降低注入面</td></tr>
+        <tr><td>13</td><td><code>GROUP BY c.id</code> 同时选 <code>c.name, c.slug</code></td><td><code>routes/categories.js</code></td><td>保持原样</td><td>MySQL 8 <code>only_full_group_by</code> 允许按主键函数依赖，无需改 SQL；但需在评审中确认不是偶发通过</td></tr>
+        <tr><td>14</td><td><code>LIMIT ? OFFSET ?</code></td><td>商品/订单/预约/售后分页（8 处）</td><td>保持原样</td><td><code>execute()</code> 支持占位符；若改 <code>query()</code> 则是客户端拼接，需确保已 <code>parseInt</code>（现状已做）</td></tr>
+        <tr><td>15</td><td>动态 <code>WHERE</code> 拼接 + 可变参数 <code>.all(...params)</code></td><td><code>products.js</code>、<code>orders.js</code>、<code>admin.js</code>、<code>boarding.js</code>、<code>afterSales.js</code></td><td><code>await tx.all(sql, [...params, limit, offset])</code></td><td>参数顺序错位是迁移期高发缺陷，建议补"筛选 + 分页 + 排序"组合用例</td></tr>
+        <tr><td>16</td><td><code>TEXT NOT NULL DEFAULT ''</code></td><td>全库约 30 列</td><td><code>VARCHAR(n) NOT NULL DEFAULT ''</code></td><td>见 §3.2.1；长文本改 <code>LONGTEXT NULL</code> 时需同步收敛空串</td></tr>
+        <tr><td>17</td><td>布尔列 <code>neutered INTEGER 0/1</code></td><td><code>pets</code></td><td><code>TINYINT(1)</code></td><td>mysql2 返回 0/1 number，前端 <code>=== 1</code> 判断不变</td></tr>
+        <tr><td>18</td><td>时间字符串比较 <code>pay_deadline_at &lt;= datetime('now')</code></td><td><code>services/boarding.js</code> 超时取消</td><td><code>pay_deadline_at &lt;= UTC_TIMESTAMP()</code></td><td>改为 DATETIME 原生比较；历史数据必须是 UTC，迁移脚本统一格式化，禁止写入带 <code>T</code>/<code>Z</code> 的 ISO 串</td></tr>
+        <tr><td>19</td><td>表名/列名大小写不敏感</td><td>全库</td><td>Linux 下 <code>lower_case_table_names=0</code> 时表名区分大小写</td><td>统一小写；禁止在 SQL 中出现 <code>Users</code>/<code>Orders</code> 之类写法</td></tr>
+        <tr><td>20</td><td><code>SUM</code>/<code>COUNT</code>/<code>MIN</code> 与子查询</td><td><code>admin.js</code> 门店/房型/订单列表</td><td>保持原样</td><td>MySQL 返回 <code>DECIMAL</code> 时可能是字符串，统计类查询需显式 <code>Number()</code></td></tr>
+      </tbody>
+    </table>
+
+    <div class="note warn"><strong>迁移期最容易出错的不是语法，而是"事务内的连接"。</strong>现状 <code>releaseBookingInventory()</code>、<code>restoreStock()</code>、<code>syncInventoryForCageDelta()</code>、<code>releaseCageAssignments()</code> 等服务函数在事务回调内直接使用全局 <code>db</code>。改成连接池后，这些函数若仍用全局连接，会<strong>在事务外执行</strong>：主流程回滚了，释放/回补却已提交。规则只有一条：<strong>事务内的所有 SQL 必须显式接收并使用 <code>tx</code></strong>；评审时用"搜索 <code>db.</code> 出现在 transaction 回调内"作为阻断性检查项。</div>
+
+    <h3 id="s3-4">3.4 事务与并发</h3>
+    <table>
+      <thead><tr><th>场景</th><th>现有保障（SQLite）</th><th>MySQL 方案</th><th>验收关注</th></tr></thead>
+      <tbody>
+        <tr><td>下单扣库存</td><td>事务 + <code>UPDATE ... WHERE stock &gt;= ?</code>，<code>changes</code> 判定</td><td>原样保留；<code>affectedRows</code> 判定；同一事务内写订单/明细/清购物车</td><td>20 次并发只成功 1 单（AC-O-01 扩展为多进程）</td></tr>
+        <tr><td>创建预约占房态</td><td>事务内逐晚 <code>available_count - 1 WHERE available_count &gt;= 1</code></td><td>原样保留；行级锁由 InnoDB 提供，冲突时后者等待或超时</td><td>不超卖；失败整体回滚，不残留部分占用</td></tr>
+        <tr><td>入住绑定笼位</td><td><code>UNIQUE(cage_id, stay_date)</code> 逐晚插入，冲突抛错</td><td>唯一键不变，<code>ER_DUP_ENTRY</code> 映射为 409</td><td>并发绑同一笼位仅 1 次成功；无重复逐晚行</td></tr>
+        <tr><td>换笼 / 超期延长</td><td>事务内先校验再写占用，异常整体回滚</td><td>原样保留；必要时对 <code>boarding_cage_assignments</code> 行加 <code>SELECT ... FOR UPDATE</code> 防并发改同一单</td><td>不产生部分占用；409 后预约状态不变</td></tr>
+        <tr><td>状态流转</td><td><code>UPDATE ... WHERE id=? AND status=?</code> 乐观判定</td><td>原样保留（优于先读后写）</td><td>重复提交返回 409 而非重复副作用</td></tr>
+        <tr><td>售后同订单行唯一</td><td>部分唯一索引</td><td>生成列唯一键（§3.3-10）</td><td>并发申请仅 1 条成功</td></tr>
+        <tr><td>批量超时取消</td><td>单事务全量循环</td><td>改为分批（每批 ≤200）提交，避免长事务与锁等待</td><td>大批量待支付单不阻塞正常下单</td></tr>
+      </tbody>
+    </table>
+    <h4>3.4.1 并发纪律（写入团队约定）</h4>
+    <ol>
+      <li><strong>连接池</strong>：<code>connectionLimit = 10</code>（默认），<code>maxIdle</code>/<code>idleTimeout</code> 显式配置；MySQL <code>max_connections</code> ≥ 进程数 × 10 + 5。多进程部署前先做连接数核算，不引入连接池中间件。</li>
+      <li><strong>事务边界</strong>：只包住"必须原子"的写操作；<strong>事务内禁止</strong>发起 HTTP 调用、读写文件、长循环、<code>setTimeout</code> 等待。</li>
+      <li><strong>隔离级别</strong>：保持默认 <code>REPEATABLE READ</code>，不靠提高隔离级别解决业务问题；正确性由条件更新与唯一键保证。</li>
+      <li><strong>死锁与锁等待</strong>：捕获 <code>ER_LOCK_DEADLOCK</code>(1213) 与 <code>ER_LOCK_WAIT_TIMEOUT</code>(1205)，对<strong>幂等事务</strong>最多重试 2 次（指数退避 50ms/150ms）；非幂等场景直接返回 409"操作冲突，请重试"。</li>
+      <li><strong>统一入口</strong>：所有多语句写操作必须走 <code>withTransaction</code>；禁止在路由里手动 <code>beginTransaction</code>，避免连接泄漏。</li>
+      <li><strong>金额与比例</strong>：库内整数分 + 服务层整数运算；<code>DECIMAL</code> 读回统一 <code>Number()</code>；分摊余数用"最大余额法"，保证各项之和等于总额。</li>
+      <li><strong>时间</strong>：写库统一 UTC；业务判断（今天、48 小时档、7 天时限）继续在应用层用 Asia/Shanghai 计算，沿用现有 <code>shanghaiToday()</code>，不允许改由 SQL 计算。</li>
+    </ol>
+
+    <h3 id="s3-5">3.5 数据迁移与种子数据</h3>
+    <h4>3.5.1 迁移流程（一次性脚本 + 维护窗口）</h4>
+    <table>
+      <thead><tr><th>步骤</th><th>动作</th><th>产出 / 校验</th></tr></thead>
+      <tbody>
+        <tr><td>1 冻结</td><td>停止后端写入（演示环境可直接停服）；记录 <code>shop.db</code> 与 WAL 文件时间戳</td><td>迁移窗口说明</td></tr>
+        <tr><td>2 备份</td><td>复制 <code>shop.db</code>、<code>shop.db-wal</code>、<code>shop.db-shm</code> 到备份目录并计算校验和</td><td>可回滚的原始数据快照</td></tr>
+        <tr><td>3 建库</td><td>创建 MySQL schema（<code>utf8mb4</code>），执行版本化 DDL</td><td><code>schema_migrations</code> 记录版本</td></tr>
+        <tr><td>4 迁移</td><td><code>scripts/migrate-sqlite-to-mysql.js</code>：按外键顺序读 SQLite → 转换 → 批量插入（每批 500 行）；保留原 ID；结束后重建 <code>AUTO_INCREMENT</code></td><td>迁移日志（表名、行数、耗时、转换告警）</td></tr>
+        <tr><td>5 校验</td><td>行数比对、金额合计比对、抽样字段比对、外键孤儿检查、唯一键冲突检查</td><td>校验报告（见 3.5.3）</td></tr>
+        <tr><td>6 切换</td><td>部署新版本，指向 MySQL；<code>seed</code> 幂等补数据；跑 30 个既有用例</td><td>回归全绿 + 演示脚本走通</td></tr>
+      </tbody>
+    </table>
+
+    <h4>3.5.2 转换规则</h4>
+    <table>
+      <thead><tr><th>对象</th><th>转换</th><th>注意</th></tr></thead>
+      <tbody>
+        <tr><td>金额 <code>REAL</code> → <code>*_cents</code></td><td><code>Math.round(Number(v) * 100)</code></td><td>输出"小数位 &gt;2"的告警清单，由业务确认是否四舍五入；<code>null</code> 保持 <code>null</code></td></tr>
+        <tr><td>日期 <code>TEXT</code> → <code>DATE</code></td><td>取前 10 位并校验 <code>YYYY-MM-DD</code> 合法</td><td>非法值（如空串）写入 <code>NULL</code> 并列入告警，不静默丢弃</td></tr>
+        <tr><td>时间 <code>TEXT</code> → <code>DATETIME</code></td><td>统一 <code>YYYY-MM-DD HH:MM:SS</code>，按 UTC 解释</td><td>若历史值含 <code>T</code>/<code>Z</code>/毫秒，先归一化再入库</td></tr>
+        <tr><td>比例 <code>REAL</code> → <code>DECIMAL(5,4)</code></td><td>保留 4 位（0.3 → 0.3000）</td><td>读取处需 <code>Number()</code></td></tr>
+        <tr><td>JSON 快照</td><td>字符串原样搬运（<code>LONGTEXT</code>）</td><td>迁移后抽样 <code>JSON.parse</code> 成功</td></tr>
+        <tr><td>布尔 0/1</td><td>原样</td><td><code>null</code> 归一为 0</td></tr>
+        <tr><td>自增序列</td><td><code>ALTER TABLE ... AUTO_INCREMENT = max(id)+1</code></td><td>避免旧 ID 复用造成快照串号</td></tr>
+      </tbody>
+    </table>
+
+    <h4>3.5.3 校验清单（脚本输出，人工签字）</h4>
+    <ul>
+      <li>16 张表行数逐一相等（迁移前后对账表）；</li>
+      <li><code>orders.total_cents</code> 合计 = 原 <code>SUM(total_amount)*100</code>；<code>order_items</code> 与 <code>boarding_bookings</code> 金额同理；</li>
+      <li>每表随机抽样 20 行，逐字段比对（脚本自动 diff）；</li>
+      <li>孤儿检查：<code>order_items.order_id</code>、<code>cart_items.user_id</code>、<code>boarding_*</code> 外键无悬空；</li>
+      <li>唯一键冲突预检：<code>boarding_cage_occupancy(cage_id, stay_date)</code>、<code>after_sales</code> 同订单行活跃重复、<code>users.username/email</code>（含大小写归一后重复）；</li>
+      <li>索引与生成列存在性（<code>SHOW INDEX</code> 对照清单）；</li>
+      <li>种子幂等：连续启动两次，<code>seed_meta</code> 与商品/门店/房型数量不变。</li>
+    </ul>
+
+    <h4>3.5.4 种子数据改造</h4>
+    <ul>
+      <li>删除 <code>PRAGMA table_info</code> 式补列，改为迁移脚本顺序执行；<code>seed.js</code> 只负责数据，不再承担建表。</li>
+      <li>所有 <code>INSERT</code> 改为 <code>INSERT ... ON DUPLICATE KEY UPDATE</code> 或"先查后插"，保持现有<strong>幂等</strong>语义（重启不覆盖管理员删除意图）。</li>
+      <li><code>seed_meta</code> 的 key 语义不变（如房态日历只开一次）；房态开历沿用"仅补齐缺失日期"的策略。</li>
+      <li>演示账号保持不变：<code>admin/admin123</code>、<code>demo/demo123</code>、<code>staff/staff123</code>；密码哈希沿用 bcrypt。</li>
+      <li>不新增演示数据规模（仍为 2 门店、6 房型、未来 60 天房态、12 类目），避免迁移校验噪声。</li>
+    </ul>
+
+    <h3 id="s3-6">3.6 开发与 CI 环境</h3>
+    <table>
+      <thead><tr><th>项</th><th>方案</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>本地数据库</td><td><code>docker-compose.yml</code>：<code>mysql:8.0</code>，<code>utf8mb4</code>，端口 3306，命名卷持久化，健康检查 <code>mysqladmin ping</code></td><td>不引入 Dockerfile 与生产编排（本期不做生产托管）</td></tr>
+        <tr><td>脚本</td><td><code>npm run db:up</code> / <code>db:migrate</code> / <code>db:seed</code> / <code>db:reset</code> / <code>db:migrate:sqlite</code></td><td><code>db:reset</code> = 删库重建 + 迁移 + 种子，替代"删 shop.db"</td></tr>
+        <tr><td>配置</td><td><code>.env.example</code>：<code>DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME/DB_POOL_SIZE/DB_TIMEZONE</code>、<code>JWT_SECRET</code>、<code>PORT</code>、<code>CORS_ORIGIN</code></td><td>沿用现有 <code>JWT_SECRET</code> 生产强校验逻辑；<code>.env</code> 不入库</td></tr>
+        <tr><td>测试库</td><td>每个测试文件独立 schema：<code>cc_shop_test_&lt;pid&gt;_&lt;seq&gt;</code>；<code>before</code> 建 schema + 迁移 + 种子，<code>after</code> <code>DROP DATABASE</code></td><td>替代现有 <code>DB_PATH</code> 临时文件；多进程用例各自独立 schema，避免互相清库</td></tr>
+        <tr><td>CI 后端</td><td>GitHub Actions <code>services.mysql</code>（8.0，health-check），先 <code>db:migrate</code> 再 <code>npm test</code></td><td>测试仍用 <code>node:test</code> + supertest，不换框架</td></tr>
+        <tr><td>CI 并发 job</td><td>单独 job 跑多进程并发用例（2 个进程 × 20 次），独立 schema</td><td>与主用例串行隔离，避免锁等待放大 flake</td></tr>
+        <tr><td>CI 前端</td><td><code>npm ci &amp;&amp; npm run build</code> + 新增 <code>npm run test</code>（Vitest + @vue/test-utils）</td><td>对应 T-07 的"前端自动化"；不引入 Playwright（列为 P2）</td></tr>
+        <tr><td>前端运行时</td><td>不变：Vite 代理 <code>/api → localhost:3000</code>；<code>client/src/api/index.js</code> 的 baseURL 仍为 <code>/api</code></td><td>迁移不改前端网络层</td></tr>
+        <tr><td>生产托管</td><td>本期纳入：前端产物由 Nginx 托管、<code>/api</code> 反代到 API 容器，Express 不再需要静态托管（见 §5）</td><td>仅单机 Docker Compose；云托管、K8s、HTTPS 自动化不在本期</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s3-7">3.7 回滚预案与验收</h3>
+    <table>
+      <thead><tr><th>级别</th><th>触发条件</th><th>动作</th><th>窗口</th></tr></thead>
+      <tbody>
+        <tr><td>R1 代码回滚</td><td>迁移后尚未产生新业务数据</td><td>回退到 <code>05fb0a6</code> 镜像/分支，恢复备份的 <code>shop.db*</code>，重启</td><td>切换后 24 小时内</td></tr>
+        <tr><td>R2 数据回滚</td><td>迁移后已产生少量数据，但必须退回 SQLite</td><td>执行反向导出脚本（MySQL → SQLite，尽力而为），并与备份做差异报告；人工确认丢失范围</td><td>24 小时内，需业务签字</td></tr>
+        <tr><td>R3 前滚修复</td><td>超过 24 小时或数据量大</td><td>不再回 SQLite，按缺陷修复 + 数据订正脚本前滚；每次订正留审计记录</td><td>长期</td></tr>
+      </tbody>
+    </table>
+    <p>不采用"双驱动并存"作为回滚手段（MIG-P3，Q-03 已关闭）：同时维护两套 SQL 与两套测试的缺陷率高于收益，且会在后续 SKU/批次等改造中持续放大。回滚窗口与 R1/R2/R3 分级按上表执行，<strong>24 小时</strong>为默认窗口。</p>
+
+    <h4>3.7.1 迁移验收标准</h4>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-DB-01</td><td>MySQL 8.0 实例，已迁移并种子</td><td>执行 <code>cd server &amp;&amp; npm test</code></td><td>7 个文件、30 个用例全部通过，无 skip；不写仓库内任何 db 文件</td></tr>
+        <tr><td>AC-DB-02</td><td>迁移前抓取 12 个核心接口响应快照</td><td>迁移后同参数重放</td><td>字段名、层级、状态码、错误文案完全一致；仅金额相关字段按 E-01 变更为整数分</td></tr>
+        <tr><td>AC-DB-03</td><td>商品价 189、39.9 元，订单 2 件</td><td>下单并查询订单</td><td>库内 <code>price_cents</code>=18900/3990，<code>total_cents</code> 精确等于明细之和；无 0.0000001 误差</td></tr>
+        <tr><td>AC-DB-04</td><td>库存 1</td><td>两个进程各并发 20 次下单</td><td>仅 1 单成功，其余返回库存不足；<code>stock</code> 最终为 0，任何时刻不为负</td></tr>
+        <tr><td>AC-DB-05</td><td>某房型某晚仅剩 1 个笼位</td><td>两个进程并发创建同一区间预约</td><td>仅 1 单成功；另一单 409"所选日期已满"；<code>available_count</code> 归 0</td></tr>
+        <tr><td>AC-DB-06</td><td>笼位 C1 在 12-20 已有占用</td><td>并发对 C1 12-20 写入第二条占用</td><td>第二次写库失败并映射为 409"该笼位在 12-20 已被占用"；无重复逐晚行</td></tr>
+        <tr><td>AC-DB-07</td><td>同一订单行已有 applied 售后</td><td>并发再申请一次</td><td>仅 1 条成功，另一条 409"该商品售后处理中"；生成列唯一键生效</td></tr>
+        <tr><td>AC-DB-08</td><td>全新 schema</td><td>连续启动后端两次</td><td>种子幂等：账号/类目/商品/门店/房型/房态数量不变，<code>seed_meta</code> 不重复</td></tr>
+        <tr><td>AC-DB-09</td><td>Asia/Shanghai 为 2026-12-16 23:30，UTC 为 15:30</td><td>查询"今天"、创建当日取消的预约</td><td>业务日仍为 12-16；当日取消退 0%；<code>created_at</code> 存 15:30 且展示换算正确</td></tr>
+        <tr><td>AC-DB-10</td><td>SQLite 样本库（含 16 表数据）</td><td>运行迁移脚本</td><td>行数、金额合计、抽样 20 行全部一致；冲突/非法值进入告警清单而非静默丢失</td></tr>
+        <tr><td>AC-DB-11</td><td>已完成迁移且无新数据</td><td>执行 R1 回滚</td><td>30 分钟内恢复 SQLite 版本并可正常下单；数据与备份一致</td></tr>
+        <tr><td>AC-DB-12</td><td>管理员在后台修改门店地址为 200 字</td><td>保存并回读</td><td>不截断（<code>VARCHAR(200)</code> 足够）；201 字返回 400 而非数据库报错</td></tr>
+      </tbody>
+    </table>
+
+    <h3>3.8 迁移与本阶段其他需求的先后关系</h3>
+    <table>
+      <thead><tr><th>顺序</th><th>内容</th><th>理由</th></tr></thead>
+      <tbody>
+        <tr><td>①</td><td>E-01 金额整数分 + 门店地址口径 + 全部 DDL 设计</td><td>表结构一次改到位，避免"先迁后改"两次 DDL 与两次数据迁移</td></tr>
+        <tr><td>②</td><td>MIG：驱动/方言/事务/测试夹具/CI</td><td>其余所有功能都依赖它；先让 30 个用例在 MySQL 下等价通过</td></tr>
+        <tr><td>③</td><td>E-02~E-05 工程收尾</td><td>小改动、可并行；E-05 的测试基建为后续功能提供回归网</td></tr>
+        <tr><td>④</td><td>P1 业务功能（B-16~B-19、P-08/P-11/P-12、G-06）</td><td>通知、地址、售后都依赖新表与分单位金额</td></tr>
+        <tr><td>⑤</td><td>P2 / P3</td><td>SKU 是用品侧多数 P2 项的前置；看板依赖券/退款后的净额口径</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s4">4. 功能范围与优先级</h2>
+    <p class="lede">分级口径：<strong>P1</strong> = 本阶段必须，缺一项就不能算"可迁移、可运营"；<strong>P2</strong> = 体验与数据能力增强，全部以 P1 为前置；<strong>P3</strong> = 增长实验，需 P2 的 SKU/券/数据底座。每项给出用户故事、业务规则、验收标准、前后端改动点与依赖；<strong>数值均为建议默认值</strong>，见 §7。</p>
+
+    <table>
+      <thead><tr><th>域</th><th>P1</th><th>P2</th><th>P3</th><th>合计</th></tr></thead>
+      <tbody>
+        <tr><td>架构迁移（MIG）</td><td>1 组（6 个方案域）</td><td>—</td><td>—</td><td>1</td></tr>
+        <tr><td>工程收尾（E）</td><td>5</td><td>—</td><td>—</td><td>5</td></tr>
+        <tr><td>寄养（B）</td><td>4</td><td>2</td><td>—</td><td>6</td></tr>
+        <tr><td>用品（P）</td><td>3</td><td>3</td><td>—</td><td>6</td></tr>
+        <tr><td>增长与运营（G）</td><td>1</td><td>4</td><td>2</td><td>7</td></tr>
+        <tr><td>部署与交付（D）</td><td>1 组（6 项）</td><td>—</td><td>—</td><td>1</td></tr>
+        <tr><td><strong>合计</strong></td><td><strong>15</strong></td><td><strong>9</strong></td><td><strong>2</strong></td><td><strong>26</strong></td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s4-1">4.1 工程收尾（E）</h3>
+
+    <h3 id="f-e01">E-01 订单与商品金额统一整数分 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 平台管理员 / 财务口径 · <b>改动性质</b> <span class="tag t-sug">改造</span>（对应审计 T-03）· <b>依赖</b> 无（与 MIG 同批）</p>
+    <p><strong>用户故事</strong>：作为运营，我希望订单、商品、退款金额全部以"分"为单位存储和计算，以便对账不出现 0.01 元的浮点误差，也便于后续优惠券与积分按分抵扣。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>库内所有金额列为 <code>*_cents BIGINT UNSIGNED</code>；比例列为 <code>DECIMAL(5,4)</code>；不允许 <code>REAL/DOUBLE</code> 参与金额。</li>
+      <li>API 出参统一整数分：<code>products.price_cents</code>、<code>orders.total_cents</code>、<code>order_items.unit_price_cents</code>、寄养侧沿用既有 <code>*_cents</code>；错误文案中的金额也按分换算后展示。</li>
+      <li>前端输入仍以"元"填写，提交时乘 100 并四舍五入到分；后端只接收整数分，非整数或负数返回 400。</li>
+      <li>展示统一走 <code>formatPrice(cents)</code>（保留两位小数，带 ¥）。</li>
+      <li>多金额分摊（未来运费/优惠/退款）使用"最大余额法"，各项之和必须等于总额。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-E-01</td><td>商品 <code>price_cents=3990</code></td><td>加入购物车 3 件并下单</td><td>订单 <code>total_cents=11970</code>；接口与页面展示 ¥119.70；库内无小数</td></tr>
+        <tr><td>AC-E-02</td><td>后台新增商品</td><td>价格填 <code>39.999</code> / <code>-1</code> / 空</td><td>三种均返回 400 并提示"价格最多两位小数且不能为负"；不落库</td></tr>
+        <tr><td>AC-E-03</td><td>房费总额 9999 分，定金比例 30%</td><td>取消并退 50%</td><td>退款 <code>= Math.round(9999*0.3*0.5) = 1500</code> 分；前后端与库内一致</td></tr>
+        <tr><td>AC-E-04</td><td>迁移前订单总额 189.9 元</td><td>迁移后查询</td><td><code>total_cents=18990</code>；详情页仍显示 ¥189.90；历史金额不变</td></tr>
+        <tr><td>AC-E-05</td><td>任意金额接口</td><td>抓包检查字段类型</td><td>所有金额字段为 JSON number 的整数，无字符串、无浮点尾数</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>db.js</code> 列改名与类型（<code>price</code>→<code>price_cents</code>、<code>total_amount</code>→<code>total_cents</code>、<code>price</code>→<code>unit_price_cents</code>）；<code>seed.js</code> 种子价格转分；<code>services/order.js</code>、<code>routes/orders.js</code>、<code>routes/cart.js</code>、<code>routes/admin.js</code>、<code>services/afterSale.js</code> 去掉 <code>/100</code> 与 <code>toCents</code> 往返转换；出参统一 <code>*_cents</code></td></tr>
+        <tr><td>前端</td><td><code>utils/index.js</code> 的 <code>formatPrice</code> 改为入参分；<code>Home/ProductDetail/Cart/Checkout/OrderDetail/Orders/admin/ProductManage/OrderManage/AfterSale*</code> 全站金额字段替换；表单提交前 <code>Math.round(元*100)</code>；不再出现 <code>¥{{ price }}</code> 直出</td></tr>
+        <tr><td>测试</td><td>新增金额不变量用例（明细之和 = 总额、退款 ≤ 实付、比例边界）；迁移脚本金额对账</td></tr>
+        <tr><td>契约</td><td><strong>Q-01 已确认（D-11）</strong>：出参金额字段统一为整数分 <code>*_cents</code>，原元字段删除，<code>api-contract</code> 升版并标注破坏性变更</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：与 MIG 的 DDL 同批完成；P-08（运费）、P-12（退款）、G-01（券/积分）均依赖本项。<b>已确认</b> <span class="tag t-doc">Q-01</span>（对外彻底改分，字段统一 <code>*_cents</code>，契约升版）</p>
+
+    <h3 id="f-e02">E-02 门店地址必填口径统一 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 平台管理员 · <b>改动性质</b> <span class="tag t-sug">改造</span>（对应审计 T-04）· <b>依赖</b> 无</p>
+    <p><strong>用户故事</strong>：作为运营，我希望新增/编辑门店时地址必须填写，以便用户能找到门店，避免出现"有门店无地址"的空壳数据。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>门店 <code>address</code> 为必填：<code>trim</code> 后非空，长度 ≤ 200。</li>
+      <li>后端在创建与编辑（含 <code>PUT</code> 局部更新时显式传空串）都校验，返回 400"请填写门店地址"。</li>
+      <li>前端表单保存按钮在地址为空时禁用并显示字段级提示，不再只在提交后报错。</li>
+      <li>存量空地址门店：迁移脚本置为 <code>待补全</code> 并列入告警清单；后台列表对这些门店显示"地址待补全"标记，不阻断迁移与启动。</li>
+      <li>公开门店列表/详情不返回空地址店铺（或展示"地址待补全"），前端不出现空白地址行。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-E-06</td><td>管理员已登录</td><td>新增门店，地址为空/全空格</td><td>400"请填写门店地址"；门店未创建</td></tr>
+        <tr><td>AC-E-07</td><td>门店已有地址</td><td>编辑时把地址清空并保存</td><td>400；原地址保持不变</td></tr>
+        <tr><td>AC-E-08</td><td>门店地址 200 字</td><td>保存并回读</td><td>成功且不截断；201 字返回 400</td></tr>
+        <tr><td>AC-E-09</td><td>迁移前存在地址为空的门店</td><td>迁移后查看后台与前台</td><td>后台显示"待补全"标记；前台不出现空白地址；迁移告警清单含该门店</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>routes/admin.js</code> 门店 POST/PUT 的 <code>normalizeText(address, { required: true, max: 200 })</code></td></tr>
+        <tr><td>前端</td><td><code>views/admin/StoreManage.vue</code> 校验规则与禁用态；列表"待补全"标记；<code>api/adminStores.js</code> 无需改</td></tr>
+        <tr><td>契约</td><td><code>api-contract</code> 门店字段表标注 <code>required</code>，与代码一致</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：与 E-03 同属门店模块，可同一批次交付。<b>待确认</b> 无（二选一已定：必填）。</p>
+
+    <h3 id="f-e03">E-03 listStoresForAdmin 不再静默降级 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 平台管理员 · <b>改动性质</b> <span class="tag t-sug">改造</span>（对应审计 T-05）· <b>依赖</b> 无</p>
+    <p><strong>用户故事</strong>：作为管理员，当管理端门店接口出错时，我希望看到明确报错，而不是悄悄拿到一份"只有营业中门店"的列表，从而误以为停用门店被删除。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>只有接口返回 <strong>404（未实现/路由不存在）</strong> 时才回退到公开门店列表；回退时在控制台输出一次性 warn，并在下拉选项标注"仅营业中"。</li>
+      <li>401/403/5xx/网络错误必须抛出，由页面提示"门店加载失败，请重试"，不得渲染半份数据。</li>
+      <li>回退数据只可用于"新建房型时选择门店"，不可用于编辑/停用已停用门店（避免覆盖）。</li>
+      <li>管理端接口恢复后自动走正常路径，无缓存残留。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-E-10</td><td>mock <code>/api/admin/stores</code> 返回 500</td><td>打开房型管理页</td><td>页面显示加载失败并可重试；下拉为空，不出现公开门店列表</td></tr>
+        <tr><td>AC-E-11</td><td>mock 返回 404</td><td>同上</td><td>回退公开列表，选项带"仅营业中"提示，控制台有 warn</td></tr>
+        <tr><td>AC-E-12</td><td>接口正常，存在停用门店</td><td>打开下拉</td><td>停用门店可选（编辑场景需要），数量与后台列表一致</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>前端</td><td><code>api/adminStores.js</code>：<code>catch</code> 内判 <code>err.response?.status === 404</code> 才回退；其余 <code>throw err</code>；调用方（<code>RoomTypeManage.vue</code>、<code>StoreManage.vue</code>、<code>CageManage.vue</code>）补错误提示</td></tr>
+        <tr><td>后端</td><td>无改动（管理端门店接口已存在）</td></tr>
+        <tr><td>测试</td><td>前端单测 mock 404/500 两条分支</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：E-05 的前端测试基建（否则只能手工验证）。</p>
+
+    <h3 id="f-e04">E-04 笼位冲突文案与 AC-B-25 占用日期 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 门店店员 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">改造</span>（对应审计 T-06）· <b>依赖</b> 无</p>
+    <p><strong>用户故事</strong>：作为店员，笼位冲突时我希望看到具体是哪一天冲突；作为管理员，停用笼位被拒时我希望看到它未来被占用的日期，以便安排换笼。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>笼位冲突统一文案：<code>该笼位在 {YYYY-MM-DD} 已被占用，请更换笼位或调整日期</code>；换笼场景文案一致，日期取冲突的第一晚。</li>
+      <li>停用/删除笼位的 409 响应新增 <code>data.conflict_dates</code>（未来占用日期数组，最多 10 个）；文案按"列出前 3 个 + 等 N 天"拼装。</li>
+      <li>无未来占用的笼位可正常停用/删除；停用后不出现在可选笼位列表（现有行为保持）。</li>
+      <li>AC-B-25 的验收描述与实现文案逐字对齐，契约同步。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-E-13</td><td>笼位 C1 在 12-20、12-21 被占用</td><td>对 C1 提交同区间入住</td><td>409，文案含 <code>2026-12-20</code>，且只提示第一处冲突</td></tr>
+        <tr><td>AC-E-14</td><td>C1 在 12-20/12-21/12-22/12-23 有占用</td><td>管理员停用 C1</td><td>409，提示"12-20、12-21、12-22 等 4 天"，并返回 <code>conflict_dates</code> 4 项</td></tr>
+        <tr><td>AC-E-15</td><td>C2 无未来占用</td><td>停用 C2</td><td>200；C2 从可选笼位列表消失，历史预约详情仍显示 C2 编号</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>services/boarding.js</code>（占用冲突文案与冲突日期查询）、<code>routes/admin.js</code>（笼位 PUT/DELETE 返回 <code>conflict_dates</code>）、<code>routes/staffBoarding.js</code>（入住/换笼文案）</td></tr>
+        <tr><td>前端</td><td><code>views/admin/CageManage.vue</code>、<code>views/staff/StaffBookingDetail.vue</code> 展示冲突日期；<code>utils/boarding.js</code> 文案工具</td></tr>
+        <tr><td>契约</td><td>错误响应新增 <code>data.conflict_dates</code> 字段说明；AC-B-25 文案更新</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：无。可作为迁移前的独立小批次，先关闭 T-06。</p>
+
+    <h3 id="f-e05">E-05 T-07 剩余测试补齐（前端自动化 / 选笼 / 多进程并发） <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 测试工程师 · <b>改动性质</b> <span class="tag t-sug">新增</span>（对应审计 T-07）· <b>依赖</b> MIG（多进程用例需独立 MySQL schema）、E-03</p>
+    <p><strong>用户故事</strong>：作为测试，我希望离店日期上界、换笼选笼排除自身、多进程并发这三类风险都有自动化用例，以便每次改动都能被拦在 CI 里。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>前端自动化采用 <strong>Vitest + @vue/test-utils</strong>（jsdom），不引入 Playwright（列为 P2），CI 增加 <code>client: npm test</code>。</li>
+      <li>必须覆盖：离店日期选择器禁用未来日期与早于入住日的日期；未加载预约时全部禁用；选笼列表中 <code>excludeBookingId</code> 生效（在住换笼不把自己算冲突）。</li>
+      <li>后端补接口级用例：<code>GET /api/staff/boarding/:id/cages</code>（或现有选笼接口）带与不带 <code>excludeBookingId</code> 的差异。</li>
+      <li>多进程并发：<code>child_process.fork</code> 起 2 个进程，各自独立应用实例与独立 schema，对同一商品库存 1 并发下单 20 次，断言仅 1 单成功、库存不为负。</li>
+      <li>CI 拆为三个 job：后端主用例、后端并发用例、前端构建 + 单测；任一失败阻断合并。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-E-16</td><td>预约入住日 12-20，今天 12-16</td><td>组件测试选择离店日期</td><td>12-17~12-16 可选，12-17 之后与 12-20 之前不可选；提交前二次校验拦截</td></tr>
+        <tr><td>AC-E-17</td><td>预约 A 在住占用 C1</td><td>调用选笼接口带 <code>excludeBookingId=A</code></td><td>C1 出现在可选列表；不带时 C1 被排除</td></tr>
+        <tr><td>AC-E-18</td><td>库存 1</td><td>两进程各 20 次并发下单</td><td>成功 1 次，其余库存不足；<code>stock=0</code>；无死锁导致的 500</td></tr>
+        <tr><td>AC-E-19</td><td>CI 推送</td><td>任一用例失败</td><td>流水线失败并定位到具体 job；前端单测失败同样阻断</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>前端</td><td>新增 <code>client/test/</code>（vitest 配置、setup、两个组件用例）；<code>package.json</code> 增 <code>test</code> 脚本与 devDependencies</td></tr>
+        <tr><td>后端</td><td><code>server/test/staff-cage-select.test.js</code>、<code>server/test/concurrency.multiprocess.test.js</code>、测试 schema 生命周期工具</td></tr>
+        <tr><td>CI</td><td><code>.github/workflows/ci.yml</code> 新增 MySQL service 与三 job；并发 job 单独运行</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：MIG 的测试库生命周期（§3.6）；后续所有 P1 功能的回归网都建立在它之上。</p>
+
+    <h3 id="s4-2">4.2 寄养（B）</h3>
+
+    <h3 id="f-b16">B-16 预约确认 / 入住 / 离店通知 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 · <b>改动性质</b> <span class="tag t-sug">新增</span>（复用 P0 的 N-01 站内消息设想）· <b>依赖</b> 无（迁移后新表）</p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望在预约确认、宠物入住、离店结算这三个时点收到站内通知，以便安排送接与付款，而不用反复刷新订单列表。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>通知在<strong>状态变更的同一事务内</strong>写入，不依赖外部通道，不因通知失败而回滚主流程（写入为单条 INSERT，失败仅记日志）。</li>
+      <li>三类必做事件：定金支付成功（<code>confirmed</code>）、入住登记成功（<code>checked_in</code>）、离店登记成功（<code>checked_out</code>）；同通道顺带覆盖拒单/取消（复用，不额外设计）。</li>
+      <li>幂等：<code>UNIQUE(user_id, dedupe_key)</code>，<code>dedupe_key = booking:{id}:{event}</code>；重复支付被拒、状态重放均不产生第二条。</li>
+      <li>内容：标题 + 正文 + 跳转（预约详情）；入住通知含门店、笼位编号、预计离店日；离店通知含尾款金额与支付入口。</li>
+      <li>用户仅可见本人通知；未读计数在顶部入口展示；已读状态可单条/全部标记。</li>
+      <li>保留 90 天，清理任务不在本期（惰性清理或运维手工）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-N-01</td><td>预约 <code>pending_payment</code></td><td>支付定金成功</td><td>用户收到 1 条"预约已确认"；重复调用支付返回 400 且不新增通知</td></tr>
+        <tr><td>AC-N-02</td><td>预约 <code>confirmed</code>，已分配笼位 C1</td><td>门店办理入住</td><td>收到"已入住"，正文含门店名、C1、"预计 12-22 离店"</td></tr>
+        <tr><td>AC-N-03</td><td>预约 <code>checked_in</code></td><td>离店登记，尾款 120 元</td><td>收到"已离店"，正文含尾款 ¥120.00 与支付入口；未结清仍发送</td></tr>
+        <tr><td>AC-N-04</td><td>用户 A 有通知，用户 B 登录</td><td>请求 A 的通知详情/已读接口</td><td>404 或 403；B 的列表不含 A 的通知</td></tr>
+        <tr><td>AC-N-05</td><td>同一事件重复触发 3 次</td><td>查询通知列表</td><td>仅 1 条；未读数不重复累加</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>notifications</code>（user_id、type、title、body、ref_type、ref_id、dedupe_key、read_at、created_at）；<code>services/notification.js</code> 提供 <code>notify(tx, ...)</code>；在 <code>routes/boarding.js</code>（支付/取消）、<code>routes/staffBoarding.js</code>（入住/离店/拒单）事务内调用；<code>routes/notifications.js</code> 列表/未读数/已读</td></tr>
+        <tr><td>前端</td><td><code>App.vue</code> 顶部铃铛 + 未读角标；<code>views/Notifications.vue</code> 列表与跳转；轮询 60s（不引入 WebSocket）</td></tr>
+        <tr><td>测试</td><td>幂等、越权、三类事件正文、并发重复触发</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：B-18（疫苗提醒）与 P-11（低库存预警）复用本通知服务；建议先做 B-16。<b>已确认</b> <span class="tag t-doc">Q-05</span>（仅站内通知，不接短信/微信/邮件）</p>
+
+    <h3 id="f-b17">B-17 每日照片日报 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 门店店员 / 宠物主 · <b>改动性质</b> <span class="tag t-sug">新增</span>（P0 的 B-11 在住记录升级）· <b>依赖</b> B-16（可选：日报生成提醒）</p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望每天看到一张照片和一段文字，了解宠物在店里的进食、精神状态，减少分离焦虑。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>只有 <code>checked_in</code> 的预约可写日报；每个预约每个自然日最多 1 条（<code>UNIQUE(booking_id, report_date)</code>），重复提交返回 409。</li>
+      <li>字段：文字 ≤ 500 字（必填）、照片 URL 1~3 张（仅 <code>http/https</code> 绝对链接）、可选结构化项（进食/饮水/排便/精神，枚举）。</li>
+      <li>店员只能对本门店在住预约写；用户只能看本人预约的日报；跨店/跨用户统一 404。</li>
+      <li>离店后日报保留只读，不随离店删除；预约取消/拒单不产生日报。</li>
+      <li>补写：允许补写最近 3 天（<code>report_date</code> ∈ [今天-3, 今天]），超出返回 400。<strong>Q-06 已确认</strong>（D-17：照片仅用 URL，不做真实上传）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-B-26</td><td>预约在住</td><td>当天写第 2 条日报</td><td>409"今日日报已提交"；原日报不被覆盖</td></tr>
+        <tr><td>AC-B-27</td><td>预约 <code>confirmed</code> 未入住</td><td>尝试写日报</td><td>400"仅入住期间可提交日报"</td></tr>
+        <tr><td>AC-B-28</td><td>照片地址为 <code>javascript:alert(1)</code></td><td>提交</td><td>400；不落库</td></tr>
+        <tr><td>AC-B-29</td><td>用户 B 登录</td><td>请求用户 A 预约的日报列表</td><td>404，不返回正文与照片</td></tr>
+        <tr><td>AC-B-30</td><td>在住第 2 天</td><td>用户查看预约详情</td><td>按日期倒序展示日报卡片（照片缩略图 + 文字 + 记录人）</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>boarding_daily_reports</code>；<code>routes/staffBoarding.js</code> 写/改接口；<code>routes/boarding.js</code> 详情聚合日报摘要；照片 URL 复用 <code>normalizeExternalUrl</code></td></tr>
+        <tr><td>前端</td><td><code>views/staff/StaffBookingDetail.vue</code> 日报表单；<code>views/boarding/BookingDetail.vue</code> 日报时间轴；图片懒加载与失败兜底</td></tr>
+        <tr><td>测试</td><td>唯一性、状态守卫、URL 白名单、越权</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：B-16（如需日报生成后给用户发"今日日报"通知，复用通知服务，属可选增强）。<b>已确认</b> <span class="tag t-doc">Q-06</span>（照片用 URL，允许补写最近 3 天）</p>
+
+    <h3 id="f-b18">B-18 疫苗到期提醒 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> B-16（通知服务）、现有 <code>pets.vaccinated_until</code></p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望在疫苗到期前 30 天和 7 天收到提醒，避免到期后无法预约寄养。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>基准为 <code>pets.vaccinated_until</code>；在到期前 <strong>30 天、7 天、到期当天</strong> 各生成 1 条提醒。<strong>Q-07 已确认</strong>（D-18：三档阈值；过期后再提醒一次）。</li>
+      <li>幂等键 <code>pet:{pet_id}:vaccine:{vaccinated_until}:{threshold}</code>；宠物改疫苗日期后按新日期重新计时。</li>
+      <li>无定时任务：沿用 P0 的"惰性触发"模式——用户访问宠物列表/预约页时触发一次扫描（限本用户），或管理端手动触发；不因扫描失败阻塞主请求。</li>
+      <li>已过期仍提醒一次"疫苗已过期，暂不可预约"，并在宠物卡片与预约选择处标红。</li>
+      <li>提醒只影响提示，不改变 BR-05 的硬校验（到期日 ≥ 离店日）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-N-06</td><td>疫苗到期日为今天+30</td><td>用户打开"我的宠物"</td><td>生成 1 条"疫苗将于 30 天后到期"；再次打开不重复生成</td></tr>
+        <tr><td>AC-N-07</td><td>已生成 30 天提醒</td><td>把到期日改为今天+7</td><td>按新日期生成 7 天提醒；旧提醒保留（历史）</td></tr>
+        <tr><td>AC-N-08</td><td>疫苗已过期</td><td>用户进入预约创建页</td><td>该宠物不可选并提示"疫苗已过期"；接口提交仍返回 400</td></tr>
+        <tr><td>AC-N-09</td><td>用户 B 登录</td><td>查询提醒列表</td><td>不出现用户 A 宠物的提醒</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>services/petReminder.js</code>（扫描 + 去重写入）；<code>routes/pets.js</code> 列表接口前置调用；复用 <code>notifications</code> 表，type=<code>vaccine_expiring</code></td></tr>
+        <tr><td>前端</td><td><code>views/Pets.vue</code> 到期徽标与提示；<code>views/boarding/BookingCreate.vue</code> 宠物不可选原因；通知中心展示</td></tr>
+        <tr><td>测试</td><td>三个阈值边界、幂等、改期、越权</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：B-16（通知写入与读取）。<b>已确认</b> <span class="tag t-doc">Q-07</span>（30/7/0 天各一次，过期再提醒一次）</p>
+
+    <h3 id="f-b19">B-19 附加服务（喂药 / 遛弯） <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span>（P0 的 B-05 附加服务子项落地）· <b>依赖</b> E-01（分单位）</p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望在预约时加购喂药、遛弯等服务并按次/按天计费，以便一次下单完成全部安排。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>服务目录由管理员维护：名称、计价方式（<code>per_stay</code> 每次 / <code>per_night</code> 每晚 / <code>per_unit</code> 按数量）、单价（分）、适用物种、启停用。</li>
+      <li>预约创建时选择服务并生成子项快照（名称、单价、数量、金额），后续改价不影响历史预约（沿用 BR-07 快照原则）。</li>
+      <li>数量计算：<code>per_night</code> = 晚数；<code>per_stay</code> = 1；<code>per_unit</code> = 用户填写数量（1~10）。</li>
+      <li>金额：<code>附加合计 = Σ(单价 × 数量)</code>，<code>预约总额 = 房费 + 附加合计</code>；定金 = 总额 × 30%。<strong>Q-08 已确认</strong>（D-19：附加服务计入定金基数）。</li>
+      <li>取消退款按"已付定金 × 档位比例"计算，附加服务不单独退；离店尾款 = 总额 + 超期加收 − 已付。</li>
+      <li>服务与房型物种不匹配时不可选（如犬用遛弯服务对猫）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-B-31</td><td>房费 400 元 / 2 晚，遛弯 30 元/晚，喂药 20 元/次</td><td>两种服务各选 1（喂药 5 次）</td><td>总额 = 400 + 30×2 + 20×5 = 560 元；页面展示逐项明细</td></tr>
+        <tr><td>AC-B-32</td><td>预约已创建</td><td>管理员把遛弯改为 40 元/晚</td><td>历史预约仍显示 30 元快照，总额不变（AC-B-14 延伸）</td></tr>
+        <tr><td>AC-B-33</td><td>总额 560 元，已付定金 168 元，距入住 &gt;48h</td><td>用户取消</td><td>退 168 元（100% 定金）；房态与附加子项一并失效</td></tr>
+        <tr><td>AC-B-34</td><td>猫预约</td><td>查看服务列表</td><td>仅显示适用物种含 cat 的服务；强行提交不匹配服务返回 400</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>boarding_services</code>、<code>boarding_order_items</code>；<code>routes/admin.js</code> 服务 CRUD；<code>routes/boarding.js</code> 创建预约接收 <code>services[]</code> 并在事务内校验计价；<code>services/boarding.js</code> 金额与取消退款口径</td></tr>
+        <tr><td>前端</td><td><code>views/boarding/BookingCreate.vue</code> 服务多选与数量步进、金额实时汇总；<code>views/admin/BoardingServiceManage.vue</code>（新页面 + 菜单）；<code>BookingDetail.vue</code> 明细展示</td></tr>
+        <tr><td>测试</td><td>三种计价方式、快照不变、退款口径、物种匹配</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：E-01；G-02（组合套餐）依赖本项。<b>已确认</b> <span class="tag t-doc">Q-08</span>（附加服务计入定金基数）</p>
+
+    <h3 id="f-b20">B-20 跨店寄养（预约改签） <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 门店店员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> B-19、现有房态与笼位模型</p>
+    <p><strong>用户故事</strong>：作为宠物主，我临时搬家或出行路线变化时，希望把已确认的寄养预约改到另一家门店，而不是取消再重订。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>仅 <code>confirmed</code>（已付定金、未入住）可改签；<code>checked_in</code> 及终态不可改（在住只支持同房型换笼）。</li>
+      <li>目标门店须启用，目标房型物种匹配；日期可同时调整，但须重新通过可订校验（每晚余量 ≥ 1）。</li>
+      <li>事务内：释放原门店逐晚房态 + 原预分配笼位占用 → 占用目标门店新房态 → 写改签日志；任一步失败整体回滚。</li>
+      <li>差价按"新总额 − 原总额"计算：多退（模拟退款）少补（模拟支付）；未补差前改签不生效（Q-09）。</li>
+      <li>改签日志记录原/新门店、房型、日期、金额差、操作人、原因、时间，用户与店员均可在详情查看。</li>
+      <li>已入住不允许跨店迁移（避免在途责任不清），列入不做范围。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-B-35</td><td>预约在 A 店 12-20~12-22，状态 confirmed</td><td>改签至 B 店同房型同日期</td><td>成功；A 店该两晚 <code>available_count</code> 恢复，B 店各减 1；状态仍 confirmed；日志完整</td></tr>
+        <tr><td>AC-B-36</td><td>B 店 12-21 已满</td><td>提交改签</td><td>409"所选日期已满"；A 店占用不变（整体回滚）</td></tr>
+        <tr><td>AC-B-37</td><td>原总额 400 元，新店 460 元</td><td>改签</td><td>需补 60 元；未补前状态与占用不变；补齐后写日志并生效</td></tr>
+        <tr><td>AC-B-38</td><td>预约已 <code>checked_in</code></td><td>调用改签接口</td><td>400"已入住预约不可改签"；状态与房态不变</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>boarding_booking_changes</code>；<code>routes/boarding.js</code> 改签接口（事务 + 房态迁移）；<code>services/boarding.js</code> 复用逐晚占用/释放函数</td></tr>
+        <tr><td>前端</td><td><code>views/boarding/BookingDetail.vue</code> "改签"入口与门店/房型/日期选择；补差价支付弹窗；改签记录时间轴</td></tr>
+        <tr><td>测试</td><td>房态双向一致、并发改签、差价、状态守卫</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：B-19（总额含附加后差价口径）；MIG 已完成。<b>待确认</b> <span class="tag t-todo">Q-09</span>（"跨店寄养"是否指改签，还是多店共享库存）</p>
+
+    <h3 id="f-b21">B-21 离店评价 <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 · <b>改动性质</b> <span class="tag t-sug">新增</span>（P0 的 B-14）· <b>依赖</b> 无（基于 <code>completed</code> 预约）</p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望离店后对门店服务打分并写评价，帮助其他用户选择门店。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>仅本人 <code>completed</code> 预约可评价，一单一评（<code>UNIQUE(booking_id)</code>）。</li>
+      <li>评分 1~5 星（整数，必填）；文字 ≤ 500 字（可选）；照片 0~3 张（http/https）。</li>
+      <li>提交后不可修改（建议值，Q-10）；后台可隐藏违规评价（<code>status=hidden</code>），隐藏后不计入门店均分但用户仍可见自己的评价。</li>
+      <li>门店均分 = 可见评价的算术平均，保留 1 位小数；评价数同步展示。</li>
+      <li>评价内容不参与搜索与排序加权（本期不做）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-B-39</td><td>预约 <code>checked_out</code> 未完成</td><td>提交评价</td><td>400"完成寄养后才可评价"</td></tr>
+        <tr><td>AC-B-40</td><td>已评价过一次</td><td>再次提交</td><td>409；原评价不变</td></tr>
+        <tr><td>AC-B-41</td><td>门店有 3 条评价（5/4/3 星）</td><td>查看门店详情</td><td>均分 4.0，评价数 3；隐藏 1 条后均分与数量同步变化</td></tr>
+        <tr><td>AC-B-42</td><td>用户 B 登录</td><td>评价用户 A 的预约</td><td>404/403；不产生评价</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>boarding_reviews</code>；<code>routes/boarding.js</code> 提交/查询；<code>routes/stores.js</code> 详情聚合均分；<code>routes/admin.js</code> 隐藏/恢复</td></tr>
+        <tr><td>前端</td><td><code>BookingDetail.vue</code> 评价表单（评分组件 + 图片 URL）；<code>StoreDetail.vue</code> 评分与评价列表；后台评价管理页</td></tr>
+        <tr><td>测试</td><td>状态守卫、唯一、均分计算、越权、隐藏</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：无强依赖；若与 G-04 晒单共用图片与审核组件，建议同期做。<b>待确认</b> <span class="tag t-todo">Q-10</span>（是否允许修改、是否展示门店回复）</p>
+
+    <h3 id="s4-3">4.3 用品（P）</h3>
+
+    <h3 id="f-p07">P-07 SKU（规格 / 口味） <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">改造</span>（推翻 P0 决策 D-05"v1 不做 SKU"，属显式需求变更）· <b>依赖</b> MIG、E-01</p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望同一款猫粮能选 2kg/5kg 和鸡肉/鱼肉口味，并看到对应价格与库存，而不是每个规格单独建一个商品。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>两级模型：商品（SPU，展示与类目）→ SKU（规格 + 口味，独立价格、库存、条码、上下架）。</li>
+      <li>商品列表展示价格区间（<code>min~max</code>）；详情页必须先选 SKU 才能加购，未选时按钮禁用并提示。</li>
+      <li>购物车行绑定 <code>sku_id</code>，唯一键由 <code>(user_id, product_id)</code> 改为 <code>(user_id, sku_id)</code>；同 SKU 合并数量。</li>
+      <li>下单按 SKU 条件扣减（<code>UPDATE skus SET stock = stock - ? WHERE id=? AND stock>=?</code>）；订单行快照 SKU 名称/规格/单价。</li>
+      <li>存量商品迁移：自动生成一条默认 SKU（规格"默认"、<code>sku_code=DEFAULT</code>），价格与库存从主表搬入；前端对单 SKU 商品隐藏选择器。</li>
+      <li>有未完成订单引用的 SKU 不可删除，只能下架；下架 SKU 不出现在可选列表且不可加购。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-P-01</td><td>商品有 2 个 SKU（2kg ¥189 / 5kg ¥399，库存各 5）</td><td>查看列表与详情</td><td>列表显示 ¥189~¥399；详情可选规格，切换时价格与库存同步</td></tr>
+        <tr><td>AC-P-02</td><td>未选择规格</td><td>点击加入购物车</td><td>按钮禁用并提示"请选择规格"；不产生购物车行</td></tr>
+        <tr><td>AC-P-03</td><td>SKU-A 库存 5</td><td>下单 3 件并查看订单</td><td>仅 SKU-A 库存变为 2；订单行含规格快照；SKU-B 不变</td></tr>
+        <tr><td>AC-P-04</td><td>存量单规格商品（price 189、stock 10）</td><td>执行迁移</td><td>生成默认 SKU（18900 分、库存 10）；前台展示与加购行为与迁移前一致</td></tr>
+        <tr><td>AC-P-05</td><td>SKU 被历史订单引用</td><td>后台删除该 SKU</td><td>400"该规格已被订单引用，仅可下架"；下架后不可加购，历史订单仍可查看规格</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>product_skus</code>（product_id、spec、flavor、price_cents、stock、barcode、status、UNIQUE(product_id, spec, flavor)）；<code>routes/products.js</code> 列表价格区间与详情 SKU 列表；<code>routes/cart.js</code>、<code>routes/orders.js</code>、<code>services/order.js</code> 改 <code>sku_id</code>；<code>routes/admin.js</code> SKU CRUD；迁移脚本生成默认 SKU</td></tr>
+        <tr><td>前端</td><td><code>ProductDetail.vue</code> 规格选择器（el-radio-group + 库存置灰）；<code>Home.vue</code> 价格区间；<code>Cart.vue</code> 行展示规格；<code>admin/ProductManage.vue</code> SKU 子表编辑</td></tr>
+        <tr><td>测试</td><td>SKU 扣减、合并、快照、默认 SKU 迁移、下架守卫</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：MIG、E-01；P-10（批次）、G-02（套餐）、G-03（订阅）均以 SKU 为前置。<b>待确认</b> <span class="tag t-todo">Q-11</span>（存量商品是否允许"无 SKU"过渡）</p>
+
+    <h3 id="f-p08">P-08 收货地址簿与运费模板 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span>（P0 的 U-04 + 运费）· <b>依赖</b> E-01</p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望保存多个收货地址并在结算时直接选择；作为商家，我希望按件数/重量/满额设置运费，而不是所有订单免运费。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>地址簿字段：收货人（≤40）、手机（≤20，格式校验）、省/市/区（≤40）、详细地址（≤120）、邮编（可选）、是否默认；每人最多 20 条。</li>
+      <li>默认地址唯一：设置新默认时旧默认自动取消；删除默认地址后自动把最新一条设为默认（无地址则无默认）。</li>
+      <li>下单可选地址簿或手填；订单落库仍保存<strong>地址文本快照</strong>（沿用 <code>orders.address</code>），地址簿后续修改不影响历史订单。</li>
+      <li>运费模板：计费方式 <code>by_piece</code>（首件 + 续件）/ <code>by_weight</code>（首重 + 续重）/ <code>free_over</code>（满额包邮）；每种含默认区域价与偏远区域加价。<strong>Q-12 已确认</strong>（D-14：三种计费方式并存，默认区域 + 偏远加价）。</li>
+      <li>运费计入 <code>orders.freight_cents</code>；<code>total_cents = 商品金额 + 运费 − 优惠</code>（优惠在 G-01）。</li>
+      <li>运费金额四舍五入到分；包邮阈值边界为"≥ 阈值即包邮"。</li>
+      <li>退款是否退运费：默认不退（整单取消退全部），与售后规则统一。<strong>Q-13 已确认</strong>（D-15：不退运费；部分退款不返券）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-O-08</td><td>已有默认地址 A</td><td>把地址 B 设为默认</td><td>A 的默认标记取消，B 为默认；列表中默认唯一</td></tr>
+        <tr><td>AC-O-09</td><td>删除默认地址</td><td>回到地址列表</td><td>最新一条自动成为默认；若为空则提示"请先添加地址"</td></tr>
+        <tr><td>AC-O-10</td><td>模板：首件 8 元、续件 3 元，买 3 件</td><td>结算</td><td>运费 = 8 + 3×2 = 14 元（<code>freight_cents=1400</code>）；总额含运费</td></tr>
+        <tr><td>AC-O-11</td><td>模板：满 99 包邮，商品 99 元</td><td>结算</td><td>运费 0（等于阈值即包邮）；98.99 元时收运费</td></tr>
+        <tr><td>AC-O-12</td><td>地址簿地址被修改</td><td>查看历史订单</td><td>订单仍显示下单时的地址快照，不随地址簿变化</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>user_addresses</code>、<code>freight_templates</code>（含区域规则 JSON 或子表）；<code>routes/addresses.js</code> CRUD；<code>routes/orders.js</code> 计算运费并落 <code>freight_cents</code>；<code>routes/admin.js</code> 模板 CRUD；默认地址事务内切换</td></tr>
+        <tr><td>前端</td><td><code>views/Addresses.vue</code>（新页面 + 个人中心入口）；<code>Checkout.vue</code> 地址选择与运费明细；<code>admin/FreightTemplateManage.vue</code>；结算金额拆分展示（商品/运费/合计）</td></tr>
+        <tr><td>测试</td><td>默认唯一、删除回退、三种计费、包邮边界、快照</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：E-01；P-09、G-01 依赖本项。<b>已确认</b> <span class="tag t-doc">Q-12</span>（三种计费并存，默认区域 + 偏远加价）、<span class="tag t-doc">Q-13</span>（不退运费）</p>
+
+    <h3 id="f-p09">P-09 物流跟踪 <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> P-08（订单地址与运费）</p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望在订单详情看到快递公司、运单号和物流节点，知道猫粮到哪了。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>发货时必填快递公司（枚举/字典）与运单号（6~32 位字母数字），否则不允许流转到 <code>shipped</code>。</li>
+      <li>物流节点由后台手工追加（时间 + 描述），按时间倒序展示；同一运单最多 50 条。</li>
+      <li><strong>不接外部物流 API</strong>，不自动抓取轨迹；用户可复制运单号自行查询（可选外链，需白名单）。</li>
+      <li>订单详情展示物流卡片；未发货时展示"待发货"。</li>
+      <li>签收仍由后台置 <code>completed</code>，不做用户确认收货（沿用现状，P2 再议）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-O-13</td><td>订单 <code>paid</code></td><td>发货时运单号为空</td><td>400"请填写运单号"；状态仍为 <code>paid</code></td></tr>
+        <tr><td>AC-O-14</td><td>已发货订单</td><td>用户打开详情</td><td>展示快递公司、运单号、节点列表（倒序）</td></tr>
+        <tr><td>AC-O-15</td><td>用户 B 登录</td><td>请求 A 的物流接口</td><td>404/403，不返回运单信息</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>orders</code> 增 <code>carrier</code>、<code>tracking_no</code>；新表 <code>order_shipment_events</code>；<code>routes/admin.js</code> 发货与追加节点；<code>routes/orders.js</code> 详情聚合</td></tr>
+        <tr><td>前端</td><td><code>OrderDetail.vue</code> 物流卡片与时间轴；<code>admin/OrderManage.vue</code> 发货表单与节点录入</td></tr>
+        <tr><td>测试</td><td>发货守卫、节点顺序、越权</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：P-08（地址与运费展示同区）。<b>待确认</b> 是否需要快递公司字典表。</p>
+
+    <h3 id="f-p10">P-10 批次与保质期 <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 平台管理员 / 仓库 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> P-07（SKU）</p>
+    <p><strong>用户故事</strong>：作为仓库管理员，我希望按批次记录生产日期与到期日，出库优先发临期批次，避免过期损耗与客诉。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>批次维度：SKU × 批次号（同 SKU 下唯一）、生产日期、到期日期、数量、入库时间、供应商（可选）。</li>
+      <li>SKU 可售库存 = 其所有未过期批次数量之和；<code>skus.stock</code> 由批次汇总写入（或触发式同步），两者必须一致（校验任务）。</li>
+      <li>出库建议 FEFO（先到期先出）：下单时按到期日升序分配批次，写入 <code>order_item_batches</code>；演示环境可只做"建议 + 手工调整"（Q-14）。</li>
+      <li>临期阈值 30 天：列表与后台标"临期"，可配置是否禁售；已过期批次禁售且不计入可售库存。</li>
+      <li>批次数量调整需留操作记录（G-07 审计）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-P-06</td><td>SKU 有两个批次：A 到期 30 天后（10 件）、B 到期 180 天后（10 件）</td><td>下单 3 件</td><td>优先扣批次 A，剩余 7；SKU 库存 17</td></tr>
+        <tr><td>AC-P-07</td><td>批次到期日为昨天</td><td>前台查看商品</td><td>该批次不计入可售库存；若全部批次过期则商品显示"暂时缺货"</td></tr>
+        <tr><td>AC-P-08</td><td>批次剩余 25 天到期</td><td>后台批次列表</td><td>标记"临期"，并按到期日排序靠前</td></tr>
+        <tr><td>AC-P-09</td><td>批次合计 17，SKU 库存 20</td><td>执行一致性校验</td><td>报告不一致并列出差异；不得静默通过</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>product_batches</code>、<code>order_item_batches</code>；<code>services/inventory.js</code>（FEFO 分配、库存汇总、一致性校验）；<code>routes/admin.js</code> 批次 CRUD；<code>routes/orders.js</code> 扣减改为按批次</td></tr>
+        <tr><td>前端</td><td><code>admin/BatchManage.vue</code>（批次列表/临期筛选/入库）；<code>ProductDetail.vue</code> 展示最近到期日；<code>OrderDetail.vue</code> 可选展示批次</td></tr>
+        <tr><td>测试</td><td>FEFO 顺序、过期过滤、一致性校验、并发扣减</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：P-07；若 SKU 未上线，本项无法落地。<b>待确认</b> <span class="tag t-todo">Q-14</span>（强管控 FEFO 还是仅展示）</p>
+
+    <h3 id="f-p11">P-11 低库存预警 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> B-16（通知服务）</p>
+    <p><strong>用户故事</strong>：作为运营，我希望库存低于阈值时在后台看到预警清单，避免热销品突然断货。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>阈值：全局默认 10 + 商品级覆盖；<code>stock ≤ threshold</code> 即进入预警（等于阈值也预警）。<strong>Q-15 已确认</strong>（D-20：全局 10 + 单品覆盖，仅站内汇总提醒）。</li>
+      <li>预警列表按"缺口 = 阈值 − 库存"降序，展示商品名、当前库存、阈值、最近 7 天销量（可选）。</li>
+      <li>后台顶部显示预警数量角标，点击进入列表；补货后（库存 &gt; 阈值）自动移出。</li>
+      <li>每日首次由管理员访问后台时，为管理员生成 1 条站内汇总提醒（幂等键含日期），不发送外部消息。</li>
+      <li>已下架/已删除商品不计入预警。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-P-10</td><td>阈值 10，库存 10</td><td>打开预警列表</td><td>该商品在列表中（等于阈值即预警）</td></tr>
+        <tr><td>AC-P-11</td><td>商品在预警中</td><td>补货到 11</td><td>自动移出列表，角标减 1</td></tr>
+        <tr><td>AC-P-12</td><td>商品已下架</td><td>查看预警</td><td>不出现在预警列表</td></tr>
+        <tr><td>AC-P-13</td><td>同一天管理员多次进入后台</td><td>查看通知</td><td>仅 1 条汇总提醒（幂等）</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>products</code> 增 <code>low_stock_threshold INT NULL</code> 与全局配置项；<code>routes/admin.js</code> 预警列表/角标/阈值更新；复用 <code>services/notification.js</code></td></tr>
+        <tr><td>前端</td><td><code>admin/AdminLayout.vue</code> 角标；<code>admin/StockAlert.vue</code>（新页面）；<code>ProductManage.vue</code> 阈值字段</td></tr>
+        <tr><td>测试</td><td>边界、补货移出、下架过滤、通知幂等</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：B-16；若 P-07 上线则阈值与预警需下移到 SKU 维度（同一需求预留）。<b>已确认</b> <span class="tag t-doc">Q-15</span>（全局默认 10 + 单品覆盖，仅站内汇总）</p>
+
+    <h3 id="f-p12">P-12 售后增强（closed 终态 / 退货物流 / 凭证 / 自动退款） <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">改造</span> · <b>依赖</b> E-01</p>
+    <p><strong>用户故事</strong>：作为宠物主，我希望退货时能填寄回单号并看到"已关闭"的最终状态；作为运营，我希望审批通过后系统自动完成模拟退款，减少一次手工点击。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>状态机补 <code>closed</code> 终态：<code>refunded → closed</code>（退款成功后自动）、用户撤销 <code>applied → closed</code>、<code>rejected</code> 后用户可重新申请。<strong>Q-16 已确认</strong>（D-16：<code>closed</code> 后允许重新申请；凭证仅 URL，不做真实上传）。</li>
+      <li><code>closed</code> 为终态，不可再流转；同一订单行的唯一性判断需包含 <code>closed</code>？——<strong>不包含</strong>：关闭后允许重新申请，故生成列表达式保持 <code>applied/approved/refunded</code> 三种（与 P0 一致），并在 P-12 验收中显式回归。</li>
+      <li>退货退款（<code>return_refund</code>）：审批通过后用户必须填写退货物流公司 + 单号，后台"确认收货"后才执行退款；仅退款（<code>refund_only</code>）审批通过即自动退款。</li>
+      <li>自动退款：默认开启；审批通过后在同一事务内模拟退款并置 <code>refunded</code>，随后置 <code>closed</code>；重复调用幂等（已退款直接返回当前状态）。</li>
+      <li>凭证：支持 1~3 张图片 URL（http/https），兼容旧字段 <code>evidence_url</code>（单图）；非法协议返回 400。</li>
+      <li>每次状态变更写审计（G-07 上线前先写应用日志）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-AS-09</td><td>售后 <code>refunded</code></td><td>执行关闭</td><td>状态 <code>closed</code>；再次流转返回 400（终态）</td></tr>
+        <tr><td>AC-AS-10</td><td>退货退款单 <code>approved</code></td><td>未填退货单号直接确认收货</td><td>400"请先填写退货物流单号"；不退款</td></tr>
+        <tr><td>AC-AS-11</td><td>仅退款单 <code>approved</code></td><td>审批通过</td><td>自动退款：<code>refunded</code> → <code>closed</code>；重复调用不重复退款</td></tr>
+        <tr><td>AC-AS-12</td><td>退款金额 50 元，行实付 40 元</td><td>审批</td><td>400"退款金额不得超过实付"；状态仍 <code>applied</code></td></tr>
+        <tr><td>AC-AS-13</td><td>凭证为 <code>data:image/png;base64,...</code></td><td>提交售后</td><td>400；不落库</td></tr>
+        <tr><td>AC-AS-14</td><td>售后已 <code>closed</code></td><td>用户对同一订单行再次申请</td><td>允许生成新单（唯一键不含 closed）；历史单保留可查</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>services/afterSale.js</code> 状态机与自动退款；<code>after_sales</code> 增 <code>return_carrier</code>、<code>return_tracking_no</code>、<code>evidence_urls</code>、<code>closed_at</code>；<code>routes/afterSales.js</code> 退货单号回填；<code>routes/admin.js</code> 确认收货/退款/关闭；生成列表达式回归</td></tr>
+        <tr><td>前端</td><td><code>AfterSaleDetail.vue</code> 凭证多图与退货物流表单；<code>admin/AfterSaleManage.vue</code> 确认收货与自动退款结果；<code>utils/afterSale.js</code> 状态映射补 <code>closed</code></td></tr>
+        <tr><td>测试</td><td>状态机全路径、自动退款幂等、唯一键、凭证白名单、越权</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：E-01；G-05（GMV 净额）依赖退款口径。<b>已确认</b> <span class="tag t-doc">Q-16</span>（closed 后允许重新申请；凭证仅 URL）、<span class="tag t-doc">Q-13</span>（不退运费）</p>
+
+    <h3 id="s4-4">4.4 增长与运营（G）</h3>
+
+    <h3 id="f-g06">G-06 店员账号管理 <span class="tag p1">P1</span></h3>
+    <p class="meta"><b>角色</b> 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span>（P0 的 A-09）· <b>依赖</b> 现有 <code>users.role/store_id</code></p>
+    <p><strong>用户故事</strong>：作为管理员，我希望在后台创建店员账号、绑定门店、重置密码与停用账号，而不是直接改数据库。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>仅 <code>admin</code> 可创建/编辑店员；字段：用户名、邮箱、初始密码、所属门店、状态（启用/停用）。</li>
+      <li>用户名与邮箱唯一（大小写敏感沿用 E-01/§3.2.3）；初始密码 ≥ 8 位；首次登录不强制改密（本期不做）。</li>
+      <li>停用后立即失效：鉴权中间件已按库校验用户，停用即对旧 token 返回 401（现有实现已具备，需补状态字段）。</li>
+      <li>重置密码由管理员直接设置新密码；不发送邮件/短信。</li>
+      <li>店员不可修改自己的门店归属，也不可创建账号；跨店数据仍按 <code>store_id</code> 隔离。</li>
+      <li>所有账号操作写审计（G-07 上线后自动覆盖）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-AUTH-06</td><td>管理员已登录</td><td>创建店员并绑定门店 A</td><td>创建成功；该店员登录后只能看到门店 A 的预约</td></tr>
+        <tr><td>AC-AUTH-07</td><td>店员已登录（持有 token）</td><td>管理员停用该账号</td><td>店员下一次请求返回 401"登录状态已失效"</td></tr>
+        <tr><td>AC-AUTH-08</td><td>店员账号</td><td>调用创建店员接口</td><td>403</td></tr>
+        <tr><td>AC-AUTH-09</td><td>管理员重置密码</td><td>店员用旧密码登录</td><td>401；新密码登录成功</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>users</code> 增 <code>status</code>（active/disabled）；<code>routes/admin.js</code> 店员 CRUD 与重置密码；<code>middleware/auth.js</code> 增加停用判断</td></tr>
+        <tr><td>前端</td><td><code>admin/StaffManage.vue</code>（新页面 + 菜单）；创建/编辑弹窗、门店下拉、停用二次确认</td></tr>
+        <tr><td>测试</td><td>权限、停用即时生效、唯一性、重置密码</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：无。是 G-07 审计的主体来源之一。</p>
+
+    <h3 id="f-g01">G-01 会员 / 积分 / 优惠券 <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> E-01、P-08（运费与总额拆分）、P-12（退款口径）</p>
+    <p><strong>用户故事</strong>：作为老客，我希望消费累积积分、升级会员并领券，下单时自动享受对应优惠；作为运营，我希望用券拉动复购。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>会员等级按<strong>近 12 个月累计实付</strong>：V1 &lt; 1000 元、V2 1000~4999 元、V3 ≥ 5000 元；对应商品折扣 100% / 98% / 95%（建议值 Q-17），仅作用于商品金额，不含运费。</li>
+      <li>积分：实付 1 元累计 1 分（退款按比例扣回，可为负但展示为 0）；100 分抵 1 元，单笔最多抵订单商品金额的 20%（建议值）。</li>
+      <li>优惠券：满减（门槛 + 面额）与折扣（上限金额）；领取上限、每人限领、有效期；下单核销，取消/整单退款返还，部分退款不返还（Q-13）。</li>
+      <li>叠加顺序固定：<strong>会员折扣 → 优惠券 → 积分抵扣 → 加运费</strong>；全程整数分，折扣向下取整到分。</li>
+      <li>金额落库拆分：<code>product_cents</code>、<code>freight_cents</code>、<code>discount_cents</code>、<code>points_discount_cents</code>、<code>total_cents</code>，且必须满足恒等式。</li>
+      <li>并发领券不超发：库存券用条件更新 <code>remaining &gt; 0</code>，扣减失败即"已领完"。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-G-01</td><td>累计实付 999 / 1000 / 4999 / 5000 元</td><td>查看会员等级</td><td>999→V1、1000→V2、4999→V2、5000→V3；边界明确</td></tr>
+        <tr><td>AC-G-02</td><td>商品 200 元、运费 10 元、V3、满 100 减 20 券、200 积分</td><td>下单</td><td>商品 200×0.95=190；券减 20=170；积分抵 2 元=168；+运费 10=178 元；恒等式成立</td></tr>
+        <tr><td>AC-G-03</td><td>同一张券</td><td>两个订单先后使用</td><td>第二次提示"优惠券已使用"；不重复抵扣</td></tr>
+        <tr><td>AC-G-04</td><td>券剩余 1 张</td><td>两用户并发领取</td><td>仅 1 人成功，另一人"已领完"；<code>remaining</code> 不为负</td></tr>
+        <tr><td>AC-G-05</td><td>订单实付 178 元，整单退款</td><td>退款完成</td><td>积分扣回 178 分；券返还且恢复可用；会员累计实付同步减少</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>member_levels</code>、<code>user_points_ledger</code>、<code>coupons</code>、<code>user_coupons</code>；<code>services/pricing.js</code>（统一计价与恒等式校验）；<code>routes/orders.js</code> 接入；<code>routes/admin.js</code> 券模板与发放；退款钩子扣积分/返券</td></tr>
+        <tr><td>前端</td><td><code>views/Member.vue</code>（等级/积分/券）、<code>views/Coupons.vue</code>；<code>Checkout.vue</code> 选券与积分抵扣、金额明细；后台券管理页</td></tr>
+        <tr><td>测试</td><td>等级边界、叠加顺序、恒等式、并发领券、退款回滚</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：E-01、P-08、P-12；G-05 的 GMV 需扣除优惠与退款。<b>待确认</b> <span class="tag t-todo">Q-17</span>（等级门槛、折扣、积分比例与抵扣上限、券叠加规则）</p>
+
+    <h3 id="f-g02">G-02 寄养 + 用品组合套餐 <span class="tag p3">P3</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> B-19、P-07、P-08</p>
+    <p><strong>用户故事</strong>：作为出行用户，我希望"寄养 3 晚 + 一袋主粮"打包更便宜，一次下单完成。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>套餐 = 房型（固定晚数区间，如"3 晚"）+ 指定 SKU 组合 + 可选附加服务；有套餐价与有效期。</li>
+      <li>可售量 = min(房型该区间余量, 各 SKU 可售量, 服务不限)；任一不足则不可售并提示具体缺口。</li>
+      <li>仍遵守 BR-01"不混合结算"：下单拆成 1 张寄养预约 + 1 张用品订单，套餐优惠金额按各单原价比例分摊（最大余额法），两单合计等于套餐价。</li>
+      <li>退订其一不影响另一单，但优惠按比例回滚；整体退款需分别发起。</li>
+      <li>套餐不参与优惠券叠加（避免价格穿透，建议值）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-G-06</td><td>套餐含房型 3 晚 + 猫粮 1 袋，猫粮库存 0</td><td>查看套餐</td><td>显示"主粮缺货"，不可下单；不占用房态</td></tr>
+        <tr><td>AC-G-07</td><td>套餐价 599，原价合计 660（寄养 480 + 用品 180）</td><td>下单</td><td>生成两张单，优惠分摊后金额 436 + 163 = 599；两张单均可独立查看</td></tr>
+        <tr><td>AC-G-08</td><td>两单已生成</td><td>取消用品订单</td><td>寄养单不受影响；优惠按比例回滚并在两张单显示调整后金额</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>packages</code>、<code>package_items</code>；<code>services/package.js</code>（可售校验、拆单、分摊）；<code>routes/packages.js</code>；下单复用现有两条链路</td></tr>
+        <tr><td>前端</td><td><code>views/PackageDetail.vue</code> 与购买流程；<code>admin/PackageManage.vue</code>；两张单在"我的预约/我的订单"分别展示并互相标注</td></tr>
+        <tr><td>测试</td><td>可售 min 计算、拆单金额、部分退订、房态不串</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：B-19、P-07、P-08；建议在 P2 全部稳定后再启动。<b>待确认</b> 套餐是否允许与优惠券叠加。</p>
+
+    <h3 id="f-g03">G-03 主粮订阅 <span class="tag p3">P3</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> P-07、P-08、G-01（可选优惠）</p>
+    <p><strong>用户故事</strong>：作为猫粮消耗稳定的用户，我希望设置每 30 天自动送一袋，随时可暂停或跳过。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>订阅对象：SKU + 数量 + 周期（30/60 天）+ 收货地址 + 开始日期；每人最多 10 个订阅。</li>
+      <li>首期立即生成订单并模拟支付；后续每周期到期自动生成订单（演示环境用惰性触发：访问订阅页时补生成到期订单，不引入常驻调度器）。</li>
+      <li>幂等：同一订阅同一周期只生成 1 单（<code>UNIQUE(subscription_id, period_no)</code>）。</li>
+      <li>暂停后不再生成；恢复时从下一个周期开始，不补历史周期。</li>
+      <li>取消后终止，已生成订单不受影响；连续 2 次因库存不足生成失败自动暂停（建议值）。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-G-09</td><td>订阅周期 30 天，已到期</td><td>用户进入订阅页</td><td>补生成 1 张订单；重复刷新不重复生成</td></tr>
+        <tr><td>AC-G-10</td><td>订阅已暂停</td><td>到期后进入页面</td><td>不生成订单；页面显示"已暂停，下次扣款日 —"</td></tr>
+        <tr><td>AC-G-11</td><td>SKU 库存不足</td><td>到期生成</td><td>生成失败并记录原因，页面提示"库存不足，已暂停"</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>subscriptions</code>、<code>subscription_orders</code>；<code>services/subscription.js</code>（到期计算、幂等生成）；<code>routes/subscriptions.js</code></td></tr>
+        <tr><td>前端</td><td><code>views/Subscriptions.vue</code> 管理与暂停/跳过；商品详情"订阅省心购"入口；后台订阅列表（只读）</td></tr>
+        <tr><td>测试</td><td>周期计算、幂等、暂停/恢复、库存不足</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：P-07、P-08；无真实扣款（模拟支付）。<b>待确认</b> 周期类型与失败重试策略。</p>
+
+    <h3 id="f-g04">G-04 收藏与晒单 <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 宠物主 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> P-07（晒单需 SKU 快照；收藏可先行）</p>
+    <p><strong>用户故事</strong>：作为用户，我希望收藏想买的商品，并在收货后晒图评价，帮助别人决策。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>收藏：<code>UNIQUE(user_id, product_id)</code>，支持取消；"我的收藏"按收藏时间倒序，下架商品仍显示但标"已下架"。</li>
+      <li>晒单：仅 <code>completed</code> 订单行可晒，一单一商品行一条；1~5 星 + 文字 ≤ 500 + 图 ≤ 3（http/https）。</li>
+      <li>晒单需审核：<code>pending → visible / hidden</code>；仅 <code>visible</code> 展示在商品详情，用户自己可见全部状态。</li>
+      <li>晒单不参与搜索排序；违规可隐藏，隐藏原因仅后台可见。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-G-12</td><td>用户已登录</td><td>对同一商品连续收藏两次</td><td>仅 1 条记录；第二次为幂等成功或提示已收藏</td></tr>
+        <tr><td>AC-G-13</td><td>订单未完成</td><td>提交晒单</td><td>400"订单完成后才可晒单"</td></tr>
+        <tr><td>AC-G-14</td><td>晒单 <code>pending</code></td><td>其他用户查看商品详情</td><td>不展示该晒单；审核为 <code>visible</code> 后展示</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>favorites</code>、<code>product_reviews</code>；<code>routes/favorites.js</code>、<code>routes/reviews.js</code>；<code>routes/admin.js</code> 审核</td></tr>
+        <tr><td>前端</td><td>商品卡与详情收藏按钮；<code>views/Favorites.vue</code>；<code>views/WriteReview.vue</code>；<code>ProductDetail.vue</code> 晒单区；后台审核列表</td></tr>
+        <tr><td>测试</td><td>唯一、状态守卫、审核可见性、越权</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：P-07（订单行快照）；与 B-21 可共用图片/评分组件。</p>
+
+    <h3 id="f-g05">G-05 后台经营指标（入住率 / ADR / RevPAR / GMV / 复购率） <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> E-01、P-12、G-01（净额口径）</p>
+    <p><strong>用户故事</strong>：作为经营者，我希望按门店与时间区间看到入住率、ADR、RevPAR、GMV 与复购率，判断经营质量而不是只看订单数。</p>
+    <p><strong>业务规则</strong></p>
+    <ol>
+      <li>口径（建议值 Q-18，需财务确认后冻结）：
+        <ul>
+          <li><strong>入住率</strong> = Σ 已占用笼位晚 ÷ Σ 可售笼位晚（按房型 × 日期汇总，剔除停用笼位）。</li>
+          <li><strong>ADR</strong> = 房费收入（含超期加收，扣退款）÷ 已售间夜。</li>
+          <li><strong>RevPAR</strong> = 房费收入 ÷ 可售间夜。</li>
+          <li><strong>GMV</strong> = 用品实付（含运费，扣退款）+ 寄养实收（定金 + 尾款 + 超期 − 退款）。</li>
+          <li><strong>复购率</strong> = 区间内 ≥2 笔有效订单的用户数 ÷ 区间内 ≥1 笔有效订单的用户数；有效 = 已支付/已发货/已完成（不含取消、拒单）。</li>
+        </ul>
+      </li>
+      <li>时间窗默认近 30 天，按 Asia/Shanghai 自然日切分；支持按门店筛选。</li>
+      <li>结果缓存在进程内 5 分钟（不引入 Redis）；页面显示"数据截至 HH:mm"。</li>
+      <li>支持导出 CSV（当前筛选条件）；导出不改变任何数据。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-G-15</td><td>构造：10 个笼位 × 10 天 = 100 笼位晚，已占 40 晚</td><td>查询入住率</td><td>40.0%；停用笼位不计入分母</td></tr>
+        <tr><td>AC-G-16</td><td>房费收入 12000 元，已售 40 间夜</td><td>查询 ADR / RevPAR</td><td>ADR = 300 元；RevPAR = 120 元</td></tr>
+        <tr><td>AC-G-17</td><td>5 笔订单中 1 笔取消、1 笔退款 100 元</td><td>查询 GMV</td><td>取消单不计；退款从 GMV 扣除；金额与手工核对一致</td></tr>
+        <tr><td>AC-G-18</td><td>10 个下单用户中 3 人有 2 笔以上有效订单</td><td>查询复购率</td><td>30.0%；取消单用户不计入分子与分母</td></tr>
+        <tr><td>AC-G-19</td><td>Asia/Shanghai 12-16 23:30</td><td>查询"近 30 天"</td><td>区间右端为 12-16，不出现 12-17 的数据</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>services/metrics.js</code>（5 个聚合查询 + 缓存）；<code>routes/admin.js</code> 指标与导出接口；只读，不写库</td></tr>
+        <tr><td>前端</td><td><code>admin/Dashboard.vue</code> 指标卡 + 趋势图（纯 CSS/轻量 SVG，不引图表库）+ CSV 导出按钮</td></tr>
+        <tr><td>测试</td><td>构造数据集核对 5 个指标、边界日、缓存刷新</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：E-01、P-12、G-01；指标口径需财务/运营签字后冻结。<b>待确认</b> <span class="tag t-todo">Q-18</span></p>
+
+    <h3 id="f-g07">G-07 操作审计日志 <span class="tag p2">P2</span></h3>
+    <p class="meta"><b>角色</b> 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> G-06（操作人身份与停用语义）</p>
+    <p><strong>用户故事</strong>：作为管理员，我希望知道谁在什么时候改了哪个商品/预约/退款，出现纠纷时能追溯。</p>
+    <p><strong>业务规则</strong> </p>
+    <ol>
+      <li>记录范围：<code>/api/admin/*</code> 与 <code>/api/staff/*</code> 下的写操作（POST/PUT/DELETE），以及状态流转类操作。</li>
+      <li>字段：操作人 id/角色/门店、动作（如 <code>booking.checkin</code>）、对象类型与 id、变更前摘要、变更后摘要、IP、UA、时间（UTC）。</li>
+      <li>只追加：不提供更新/删除接口；保留 180 天（Q-19），超期由运维脚本归档。</li>
+      <li>敏感字段脱敏：<code>password_hash</code>、token、完整手机号（中间四位打码）不落库。</li>
+      <li>查询：按操作人/对象/时间区间分页筛选；仅 <code>admin</code> 可见。</li>
+      <li>写入失败不阻断业务（异步落库或 try/catch 记日志），但必须在监控中可见。</li>
+    </ol>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-G-20</td><td>管理员修改商品价格</td><td>查看审计列表</td><td>新增 1 条，含前后价格、操作人、时间；金额为分</td></tr>
+        <tr><td>AC-G-21</td><td>店员办理入住</td><td>查看审计列表</td><td>记录门店、预约号、笼位号；不含用户完整手机号</td></tr>
+        <tr><td>AC-G-22</td><td>普通用户</td><td>调用审计查询接口</td><td>403</td></tr>
+        <tr><td>AC-G-23</td><td>查看类请求（GET）</td><td>查看审计列表</td><td>不产生记录（本期只审计写操作）</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>层</th><th>改动点</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td>新表 <code>audit_logs</code>；<code>middleware/audit.js</code>（包装写操作，捕获 before/after 摘要）；<code>app.js</code> 挂载；<code>routes/admin.js</code> 查询接口</td></tr>
+        <tr><td>前端</td><td><code>admin/AuditLog.vue</code>（筛选 + 分页 + 详情抽屉）</td></tr>
+        <tr><td>测试</td><td>覆盖范围、脱敏、越权、写入失败不阻断</td></tr>
+      </tbody>
+    </table>
+    <p class="meta"><b>依赖</b>：G-06；P-10（批次调整）、P-12（退款）应接入。<b>待确认</b> <span class="tag t-todo">Q-19</span>（保留期、是否审计读操作）</p>
+
+    <h2 id="s5">5. 部署与交付（D）</h2>
+    <p class="lede">范围补充：本期把"能部署、能复现"纳入交付。目标是<strong>一条命令在任意一台装有 Docker 的机器上跑起完整站点</strong>（Nginx + 静态前端 + Express API + MySQL），并让 CI 能构建与冒烟。除数据库外的架构仍不变，不引入 K8s、不接云厂商托管、不做多环境编排平台。</p>
+
+    <h3 id="s5-1">5.1 分级与交付物</h3>
+    <table>
+      <thead><tr><th>编号</th><th>交付物</th><th>优先级</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>D-01</td><td>后端 <code>server/Dockerfile</code></td><td><span class="tag p1">P1</span></td><td>Node 20 Alpine，多阶段（依赖层 + 运行层），非 root 运行，仅生产依赖，内置 HEALTHCHECK</td></tr>
+        <tr><td>D-02</td><td>前端 <code>client/Dockerfile</code></td><td><span class="tag p1">P1</span></td><td>多阶段：Node 构建 <code>dist</code> → 拷贝到 <code>nginx:1.27-alpine</code>；运行镜像不含 Node 与源码</td></tr>
+        <tr><td>D-03</td><td><code>deploy/nginx.conf</code></td><td><span class="tag p1">P1</span></td><td>托管 dist、<code>/api</code> 反代、history 回退、缓存策略、gzip、安全响应头、请求体上限与超时</td></tr>
+        <tr><td>D-04</td><td><code>docker-compose.yml</code></td><td><span class="tag p1">P1</span></td><td>编排 <code>web</code>(Nginx) + <code>api</code> + <code>mysql</code>；健康检查、依赖顺序、数据卷、环境变量、自定义网络</td></tr>
+        <tr><td>D-05</td><td>本地与 CI 构建验证</td><td><span class="tag p1">P1</span></td><td>本地一键起停 + 冒烟脚本；CI 构建两个镜像、校验 compose 配置、起容器跑冒烟</td></tr>
+        <tr><td>D-06</td><td>部署说明 <code>docs/deployment.md</code></td><td><span class="tag p1">P1</span></td><td>前置条件、首次部署、升级、备份/恢复、常见故障、端口与变量清单</td></tr>
+        <tr><td>D-07</td><td>HTTPS / 域名 / 证书自动化</td><td><span class="tag p2">P2</span></td><td>本期只预留 443 与证书挂载说明；不接 ACME 自动续期</td></tr>
+        <tr><td>D-08</td><td>镜像仓库与版本标签</td><td><span class="tag p2">P2</span></td><td>本期本地构建；推送 registry、按 git sha 打标签列为 P2</td></tr>
+        <tr><td>D-09</td><td>多环境（staging / prod）与日志采集</td><td><span class="tag p2">P2</span></td><td>当前仅一套 <code>.env</code>；日志走 <code>docker logs</code>，不接 ELK</td></tr>
+        <tr><td>D-10</td><td>K8s / 蓝绿发布 / 自动伸缩</td><td><span class="tag p3">P3</span></td><td>明确不做</td></tr>
+      </tbody>
+    </table>
+
+    <div class="note info"><strong>Q-20 / Q-21 已确认（D-22 / D-23）</strong>：对外仅暴露宿主 <code>8080</code>（HTTP），HTTPS/域名/证书自动化列 P2（D-07）；本期只在本地构建镜像、单套 <code>.env</code>，不推送 registry、不做 staging/prod 双环境（D-08/D-09 保持 P2）。</div>
+
+    <h3 id="s5-2">5.2 目标拓扑</h3>
+    <pre><code>[浏览器]
+   │  http://localhost:8080
+   ▼
+┌──────────────────────────────┐
+│ web  (nginx:1.27-alpine)     │  托管 /usr/share/nginx/html (dist)
+│   /            → try_files → /index.html
+│   /assets/*    → 长缓存 immutable
+│   /api/*       → proxy_pass http://api:3000
+│   /healthz     → 200 ok
+└──────────────┬───────────────┘
+               │ 容器网络 shop-net
+               ▼
+┌──────────────────────────────┐        ┌───────────────────────────┐
+│ api (node:20-alpine, :3000)  │──────▶ │ mysql:8.0 (:3306)         │
+│  express + mysql2 连接池      │        │  volume: mysql-data       │
+│  /api/health → SELECT 1      │        │  healthcheck: mysqladmin  │
+└──────────────────────────────┘        └───────────────────────────┘</code></pre>
+    <p>对外只暴露 <code>web</code> 的 8080；<code>api</code> 与 <code>mysql</code> 不发布宿主端口（调试时用 <code>docker compose exec</code> 或临时 <code>ports</code> 覆盖文件）。前端开发模式仍是 <code>vite dev</code> + 3000 端口，互不影响。</p>
+
+    <h3 id="s5-3">5.3 后端 Dockerfile 要求</h3>
+    <ul>
+      <li>基线镜像 <code>node:20-alpine</code>（与 CI Node 20 对齐）；<code>WORKDIR /app</code>。</li>
+      <li>依赖层缓存：先 <code>COPY package*.json</code> 再 <code>npm ci --omit=dev</code>，最后 <code>COPY src</code>；<code>better-sqlite3</code> 已从依赖移除，镜像内无原生编译。</li>
+      <li><code>USER node</code>，不以 root 运行；<code>EXPOSE 3000</code>。</li>
+      <li><code>HEALTHCHECK</code> 用 <code>node -e "fetch('http://127.0.0.1:3000/api/health')..."</code>（Alpine 无 curl），间隔 10s、超时 3s、重试 5 次。</li>
+      <li>启动命令：先执行迁移（<code>node scripts/migrate.js</code>，带最多 30 次重试以等待 MySQL），再 <code>node src/index.js</code>；种子仍由 <code>index.js</code> 内幂等逻辑完成。</li>
+      <li><code>.dockerignore</code> 排除 <code>node_modules</code>、<code>shop.db*</code>、<code>test/</code>、日志。</li>
+      <li>SQLite 一次性迁移脚本<strong>不放进运行镜像</strong>（需要 <code>better-sqlite3</code> 作为 devDependency），在宿主机执行。</li>
+    </ul>
+
+    <h3 id="s5-4">5.4 前端 Dockerfile 要求（多阶段）</h3>
+    <ul>
+      <li>构建阶段：<code>node:20-alpine</code> → <code>npm ci</code> → <code>npm run build</code>，产出 <code>/app/dist</code>。</li>
+      <li>运行阶段：<code>nginx:1.27-alpine</code>，仅 <code>COPY --from=build /app/dist /usr/share/nginx/html</code> 与 <code>nginx.conf</code>；<strong>不含 node_modules、源码与 Node 运行时</strong>。</li>
+      <li>构建期环境变量：接口基址保持同源 <code>/api</code>，<strong>不注入绝对 API 域名</strong>，避免跨域与镜像绑定环境。</li>
+      <li><code>EXPOSE 80</code>；容器内 Nginx 前台运行。</li>
+      <li>镜像体积基线：运行镜像应在 60MB 量级（nginx alpine + dist），CI 输出 <code>docker images</code> 作为记录。</li>
+    </ul>
+
+    <h3 id="s5-5">5.5 docker-compose 编排要求</h3>
+    <table>
+      <thead><tr><th>项</th><th>要求</th></tr></thead>
+      <tbody>
+        <tr><td>服务</td><td><code>mysql</code>、<code>api</code>、<code>web</code>；<code>restart: unless-stopped</code></td></tr>
+        <tr><td>启动顺序</td><td><code>api</code> 依赖 <code>mysql: service_healthy</code>；<code>web</code> 依赖 <code>api: service_healthy</code>（或 <code>service_started</code> + 自身健康检查重试）</td></tr>
+        <tr><td>健康检查</td><td>mysql：<code>mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD</code>；api：<code>/api/health</code>；web：<code>/healthz</code></td></tr>
+        <tr><td>数据卷</td><td>命名卷 <code>mysql-data:/var/lib/mysql</code>；配置与代码不打卷，重建镜像即更新</td></tr>
+        <tr><td>环境变量</td><td>来自 <code>.env</code>：<code>MYSQL_ROOT_PASSWORD</code>、<code>MYSQL_DATABASE</code>、<code>DB_USER</code>、<code>DB_PASSWORD</code>、<code>JWT_SECRET</code>、<code>CORS_ORIGIN</code>、<code>WEB_PORT</code>；仓库内只提交 <code>.env.example</code></td></tr>
+        <tr><td>字符集</td><td><code>command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci --default-time-zone=+00:00</code></td></tr>
+        <tr><td>网络</td><td>自定义 bridge <code>shop-net</code>；服务间用服务名互访（<code>mysql</code>、<code>api</code>）</td></tr>
+        <tr><td>日志</td><td><code>json-file</code> + <code>max-size=10m</code>、<code>max-file=3</code>，避免磁盘写满</td></tr>
+        <tr><td>资源</td><td>本期不设 CPU/内存限制，仅在文档给出建议值（MySQL 1G / API 512M）</td></tr>
+      </tbody>
+    </table>
+    <pre><code># 参考骨架（实现时以仓库文件为准）
+services:
+  mysql:
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci --default-time-zone=+00:00
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [shop-net]
+
+  api:
+    build: ./server
+    environment:
+      DB_HOST: mysql
+      DB_NAME: ${MYSQL_DATABASE}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN}
+    depends_on:
+      mysql: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks: [shop-net]
+
+  web:
+    build: ./client
+    ports: ["${WEB_PORT:-8080}:80"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks: [shop-net]
+
+volumes:
+  mysql-data:
+
+networks:
+  shop-net:</code></pre>
+
+    <h3 id="s5-6">5.6 Nginx 配置要求</h3>
+    <table>
+      <thead><tr><th>项</th><th>要求</th><th>理由</th></tr></thead>
+      <tbody>
+        <tr><td>静态托管</td><td><code>root /usr/share/nginx/html; index index.html;</code></td><td>前端多阶段构建产物</td></tr>
+        <tr><td>history 回退</td><td><code>location / { try_files $uri $uri/ /index.html; }</code></td><td>Vue Router 使用 <code>createWebHistory()</code>，直接访问 <code>/boarding/booking/12</code> 刷新必须 200</td></tr>
+        <tr><td>API 反代</td><td><code>location /api/ { proxy_pass http://api:3000; proxy_http_version 1.1; proxy_set_header Host $host; X-Real-IP; X-Forwarded-For; X-Forwarded-Proto; proxy_read_timeout 30s; }</code></td><td>同源访问，免 CORS；保留原始路径</td></tr>
+        <tr><td>API 不缓存</td><td><code>proxy_no_cache</code> + <code>add_header Cache-Control "no-store"</code></td><td>避免订单/库存读到旧数据</td></tr>
+        <tr><td>静态缓存</td><td><code>location /assets/ { expires 1y; add_header Cache-Control "public, immutable"; }</code>；<code>index.html</code> 显式 <code>no-store</code></td><td>Vite 产物带 hash，可长缓存；入口文件必须不缓存才能发版生效</td></tr>
+        <tr><td>gzip</td><td><code>gzip on; gzip_min_length 1024; gzip_types text/css application/javascript application/json image/svg+xml;</code></td><td>减少首屏体积，不压缩图片</td></tr>
+        <tr><td>安全头</td><td><code>X-Content-Type-Options nosniff</code>、<code>X-Frame-Options SAMEORIGIN</code>、<code>Referrer-Policy strict-origin-when-cross-origin</code></td><td>低成本基线加固；不启用严格 CSP（Element Plus 内联样式会冲突，需单独评估）</td></tr>
+        <tr><td>请求体</td><td><code>client_max_body_size 2m;</code></td><td>为后续凭证/日报图片上传预留；本期仍只收 URL</td></tr>
+        <tr><td>健康检查</td><td><code>location = /healthz { access_log off; return 200 "ok"; }</code></td><td>容器健康检查不写访问日志</td></tr>
+        <tr><td>404 语义</td><td>静态缺失资源返回 SPA；<code>/api/</code> 下的 404 由 Express 返回 JSON</td><td>不能把 API 404 也回退成 index.html</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s5-7">5.7 本地与 CI 构建验证</h3>
+    <table>
+      <thead><tr><th>场景</th><th>命令 / 步骤</th><th>判定</th></tr></thead>
+      <tbody>
+        <tr><td>本地首次起站</td><td><code>cp .env.example .env</code> → <code>docker compose up -d --build</code></td><td>三个容器 healthy；<code>http://localhost:8080</code> 可访问且能登录</td></tr>
+        <tr><td>本地冒烟</td><td><code>bash deploy/smoke.sh</code>：<code>/healthz</code>、<code>/api/products</code>、深链 <code>/orders</code> 刷新、静态资源 200</td><td>全部 200；深链返回 HTML 而非 404</td></tr>
+        <tr><td>本地重置</td><td><code>docker compose down -v &amp;&amp; docker compose up -d</code></td><td>数据清空并重新迁移 + 种子；不加 <code>-v</code> 时数据保留</td></tr>
+        <tr><td>CI 镜像构建</td><td>两个 <code>docker build</code>，输出镜像大小；<code>docker compose config -q</code> 校验</td><td>构建失败或 compose 语法错误即阻断</td></tr>
+        <tr><td>CI 集成冒烟</td><td><code>docker compose up -d --build</code> → 轮询健康 → <code>curl</code> 三个断言 → <code>down -v</code></td><td>任一断言失败即失败，并上传容器日志作为产物</td></tr>
+        <tr><td>不加 Docker 的开发方式</td><td>保持现状：<code>server npm run dev</code> + <code>client npm run dev</code>（仅需本地 MySQL）</td><td>文档必须同时保留这条路径，避免开发被容器绑死</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s5-8">5.8 部署说明（runbook 大纲）</h3>
+    <ol>
+      <li><strong>前置</strong>：Docker 24+ / Compose v2；可用端口（默认 8080）；至少 2GB 内存；<code>.env</code> 必填项清单。</li>
+      <li><strong>首次部署</strong>：拉代码 → 生成 <code>.env</code>（<code>JWT_SECRET</code> 用 <code>openssl rand -hex 32</code>）→ <code>up -d --build</code> → 等待 healthy → 冒烟 → 首次登录改密码。</li>
+      <li><strong>升级</strong>：备份数据库 → <code>git pull</code> → <code>up -d --build</code>（迁移随容器启动执行）→ 冒烟 → 观察日志。</li>
+      <li><strong>备份/恢复</strong>：<code>docker compose exec mysql mysqldump ...</code> 定时备份到宿主；恢复用 <code>mysql &lt; dump.sql</code>，恢复后重启 api。</li>
+      <li><strong>回滚</strong>：镜像/代码回退 + 数据库按 §3.7 的 R1/R2/R3 策略处理；文档给出具体命令。</li>
+      <li><strong>常见故障</strong>：api 反复重启（DB 未就绪/密码错）、502（api 不健康）、深链 404（Nginx 未回退）、白屏（index.html 被缓存）、时区偏差（MySQL 时区参数）。</li>
+      <li><strong>变量与端口清单</strong>：表格式列出名称、默认值、是否必填、影响。</li>
+      <li><strong>安全基线</strong>：不改默认演示密码不得对外、生产必须设 <code>JWT_SECRET</code>、MySQL 不暴露宿主端口。</li>
+    </ol>
+
+    <h3 id="s5-9">5.9 验收标准</h3>
+    <table class="ac">
+      <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
+      <tbody>
+        <tr><td>AC-DEP-01</td><td>全新机器，已装 Docker</td><td><code>cp .env.example .env</code> 后 <code>docker compose up -d --build</code></td><td>一次成功；<code>mysql</code>/<code>api</code>/<code>web</code> 均为 healthy；无需手工建库或执行 SQL</td></tr>
+        <tr><td>AC-DEP-02</td><td>首次启动</td><td>观察 api 日志与数据库</td><td>自动完成建表迁移与种子；账号 admin/demo/staff 可登录；连续重启不重复灌种子</td></tr>
+        <tr><td>AC-DEP-03</td><td>站点已起</td><td>浏览器直接访问 <code>/boarding/store/1</code> 并刷新</td><td>返回 200 且渲染页面，不是 Nginx 404 或 API 404</td></tr>
+        <tr><td>AC-DEP-04</td><td>站点已起</td><td><code>curl http://localhost:8080/api/products</code></td><td>返回 <code>{code:0,...}</code>；与直连 3000 端口结果一致；响应头 <code>Cache-Control: no-store</code></td></tr>
+        <tr><td>AC-DEP-05</td><td>构建产物含 hash 资源</td><td>检查 <code>/assets/xxx.js</code> 与 <code>/index.html</code> 响应头</td><td>资源 <code>immutable</code> 且 <code>max-age=31536000</code>；<code>index.html</code> 为 <code>no-store</code></td></tr>
+        <tr><td>AC-DEP-06</td><td>请求 <code>Accept-Encoding: gzip</code></td><td>请求主 JS 与 <code>/api/products</code></td><td>响应含 <code>Content-Encoding: gzip</code>；小于 1KB 的响应不压缩</td></tr>
+        <tr><td>AC-DEP-07</td><td>已有业务数据</td><td><code>docker compose down</code> 后再 <code>up -d</code></td><td>数据仍在（卷保留）；<code>down -v</code> 后数据清空并重新种子</td></tr>
+        <tr><td>AC-DEP-08</td><td><code>.env</code> 缺 <code>JWT_SECRET</code>，<code>NODE_ENV=production</code></td><td>启动 api</td><td>容器退出并打印"必须配置 JWT_SECRET"；不会以默认密钥对外提供服务</td></tr>
+        <tr><td>AC-DEP-09</td><td>MySQL 未就绪</td><td>单独启动 api</td><td>api 重试连接而非立刻崩溃；MySQL healthy 后自动完成迁移并转为 healthy</td></tr>
+        <tr><td>AC-DEP-10</td><td>CI 流水线</td><td>推送含 Dockerfile 变更的提交</td><td>镜像构建、compose 校验、容器冒烟三段全部执行；失败阻断合并</td></tr>
+        <tr><td>AC-DEP-11</td><td>前端运行镜像</td><td><code>docker run --rm --entrypoint sh ... -c "ls /app"</code></td><td>无 <code>node_modules</code>、无 <code>src/</code>；仅静态产物与 nginx 配置；镜像内无 Node</td></tr>
+        <tr><td>AC-DEP-12</td><td>按 <code>docs/deployment.md</code> 从零操作</td><td>由未参与开发的同学照文档执行</td><td>30 分钟内完成部署并走通"登录 → 预约 → 下单"；文档中的命令可直接复制执行</td></tr>
+        <tr><td>AC-DEP-13</td><td>站点运行中</td><td>访问不存在的 <code>/api/not-exist</code></td><td>返回 JSON <code>{code:404}</code>，不被回退成 index.html</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s5-10">5.10 依赖关系</h3>
+    <table>
+      <thead><tr><th>依赖</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>D ← MIG</td><td>容器启动时执行迁移脚本，依赖 §3.5 的版本化 DDL 与幂等种子；<code>/api/health</code> 需包含 DB 连通性检查</td></tr>
+        <tr><td>D ← E-01</td><td>Nginx 与前端不感知金额单位，但冒烟脚本的断言金额需按分编写</td></tr>
+        <tr><td>D → 全部功能</td><td>部署是后续所有演示与验收的载体；建议在 MIG 完成后立即插入，后续功能随版本重建镜像即可</td></tr>
+        <tr><td>D-07/D-08/D-09</td><td>P2，依赖 P1 的 compose 与文档成型；D-10（K8s）不做</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s6">6. 明确不做的范围</h2>
+    <table>
+      <thead><tr><th>排除项</th><th>说明</th><th>若需要</th></tr></thead>
+      <tbody>
+        <tr><td>真实支付与真实退款打款</td><td>继续模拟支付/模拟退款，不接微信、支付宝，不做对账与资金流水</td><td>单独立项</td></tr>
+        <tr><td>真实物流 API 对接</td><td>只存快递公司、运单号与手工节点，不自动抓轨迹</td><td>后续</td></tr>
+        <tr><td>短信 / 微信模板消息 / 邮件通道</td><td>本期只做站内通知；不引入第三方消息服务</td><td>P2 之后</td></tr>
+        <tr><td>文件上传与对象存储</td><td>日报照片、售后凭证、评价图片一律用 <code>http/https</code> URL；不做上传、不做 CDN</td><td>后续</td></tr>
+        <tr><td>发票、多币种、税务计算</td><td>金额只做人民币分</td><td>不规划</td></tr>
+        <tr><td>ORM / 查询构建器 / GraphQL</td><td>继续原生 SQL + mysql2，保持架构不变</td><td>不规划</td></tr>
+        <tr><td>Redis / 消息队列 / 定时任务框架</td><td>通知与超时取消继续"惰性触发"；指标缓存用进程内存</td><td>后续按需</td></tr>
+        <tr><td>读写分离、分库分表、ES 搜索</td><td>单实例 MySQL；商品搜索继续 <code>LIKE</code></td><td>不规划</td></tr>
+        <tr><td>跨店调拨、排班、绩效、连锁结算</td><td>跨店仅支持"预约改签"（B-20），不做库存调拨与门店结算</td><td>后续</td></tr>
+        <tr><td>已入住期间跨店迁移</td><td>在途责任与笼位占用无法安全迁移，只允许同房型换笼</td><td>不规划</td></tr>
+        <tr><td>小程序 / App / 桌面端</td><td>仅 Web（Vue 3 SPA），做基础响应式</td><td>后续</td></tr>
+        <tr><td>推荐算法、搜索排序加权、内容社区</td><td>晒单只展示，不做推荐与热度排序</td><td>后续</td></tr>
+        <tr><td>K8s、蓝绿/灰度、自动伸缩、多环境编排平台</td><td>部署止步于 docker compose 单机</td><td>单独立项</td></tr>
+        <tr><td>HTTPS 证书自动签发、域名与 DNS 管理、镜像仓库与 CI 推送</td><td>P2；本期只在文档预留挂载与变量说明</td><td>P2</td></tr>
+        <tr><td>前端 Playwright E2E 全量套件</td><td>本期用 Vitest 组件测试 + 部署冒烟脚本；浏览器级 E2E 列 P2</td><td>P2</td></tr>
+        <tr><td>生产级监控、告警、链路追踪</td><td>仅容器健康检查与日志</td><td>后续</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s7">7. 待确认问题</h2>
+    <p class="lede"><strong>影响 P1 的 13 项已确认并冻结（2026-12-16，D-11~D-23，见 §7.1）</strong>，其默认值即为验收基线，测试可直接断言具体数值；剩余 8 项（Q-04、Q-09、Q-10、Q-11、Q-14、Q-17、Q-18、Q-19）属 P2/P3，仍按"只断言行为存在、不断言数值"处理。</p>
+    <table>
+      <thead><tr><th>编号</th><th>问题</th><th>建议默认</th><th>影响项</th><th>阻塞度</th></tr></thead>
+      <tbody>
+        <tr><td>Q-01</td><td>金额对外单位是否彻底改为分（移除元字段）</td><td>彻底改分，字段统一 <code>*_cents</code>，契约升版</td><td>E-01、全部金额接口</td><td>高（定契约）</td></tr>
+        <tr><td>Q-02</td><td>MySQL 版本与部署形态</td><td>8.0.30+，单实例容器；托管 RDS 不在本期</td><td>MIG、D</td><td>高</td></tr>
+        <tr><td>Q-03</td><td>迁移是否接受"不保留 SQLite 双驱动"</td><td>接受，回滚靠备份与版本回退（24h 窗口）</td><td>MIG §3.7</td><td>高</td></tr>
+        <tr><td>Q-04</td><td>"跨店寄养"的定义</td><td>已确认预约的改签（换门店/房型/日期），非多店共享笼位</td><td>B-20</td><td>高（决定是否立项）</td></tr>
+        <tr><td>Q-05</td><td>通知渠道</td><td>仅站内；短信/微信不做</td><td>B-16、B-18、P-11</td><td>中</td></tr>
+        <tr><td>Q-06</td><td>日报照片存储方式与补写窗口</td><td>URL + 允许补写最近 3 天</td><td>B-17</td><td>中</td></tr>
+        <tr><td>Q-07</td><td>疫苗提醒阈值与过期后是否再提醒</td><td>30/7/0 天各一次；过期再提醒一次</td><td>B-18</td><td>低</td></tr>
+        <tr><td>Q-08</td><td>附加服务是否计入定金基数</td><td>计入（定金 = 总额 × 30%）</td><td>B-19</td><td>中</td></tr>
+        <tr><td>Q-09</td><td>改签差价未补是否生效</td><td>不生效，补齐后写日志并切换占用</td><td>B-20</td><td>中</td></tr>
+        <tr><td>Q-10</td><td>评价是否可修改、是否要门店回复</td><td>不可修改；门店回复列 P3</td><td>B-21</td><td>低</td></tr>
+        <tr><td>Q-11</td><td>SKU 存量兼容策略</td><td>自动生成默认 SKU，不保留"无 SKU"形态</td><td>P-07</td><td>高</td></tr>
+        <tr><td>Q-12</td><td>运费模板维度与偏远地区定义</td><td>按件/按重量/满额包邮三选一，默认区域 + 偏远加价</td><td>P-08</td><td>中</td></tr>
+        <tr><td>Q-13</td><td>退款是否退运费、部分退款是否返券</td><td>不退运费；部分退款不返券</td><td>P-08、P-12、G-01</td><td>中</td></tr>
+        <tr><td>Q-14</td><td>批次是强管控 FEFO 还是仅记录展示</td><td>强管控（按到期日分配）</td><td>P-10</td><td>中</td></tr>
+        <tr><td>Q-15</td><td>低库存阈值来源与提醒渠道</td><td>全局默认 10 + 单品覆盖；仅站内汇总</td><td>P-11</td><td>低</td></tr>
+        <tr><td>Q-16</td><td>售后 closed 后能否重新申请、凭证是否需真实上传</td><td>可重新申请；仍用 URL</td><td>P-12</td><td>中</td></tr>
+        <tr><td>Q-17</td><td>会员等级/折扣/积分比例/抵扣上限/券叠加</td><td>1000/5000 元两档；98%/95%；1 元 1 分、100 分 1 元、最多抵 20%</td><td>G-01</td><td>高（定价格）</td></tr>
+        <tr><td>Q-18</td><td>经营指标口径（ADR/RevPAR/GMV/复购率与时间窗）</td><td>见 G-05 5.1 定义，默认近 30 天</td><td>G-05</td><td>高（需财务签字）</td></tr>
+        <tr><td>Q-19</td><td>审计日志保留期与是否审计读操作</td><td>180 天；只审计写操作</td><td>G-07</td><td>低</td></tr>
+        <tr><td>Q-20</td><td>对外端口与是否绑定域名/HTTPS</td><td>宿主 8080，HTTP；HTTPS 列 P2</td><td>D-01~D-06、D-07</td><td>中</td></tr>
+        <tr><td>Q-21</td><td>容器镜像是否需推送仓库、是否需多环境</td><td>本期不推送、仅一套环境</td><td>D-08、D-09</td><td>低</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="s7-1">7.1 已确认默认值（2026-12-16 冻结）</h3>
+    <p class="lede">以下 13 项由业务方一次性确认，<strong>结论即建议默认值</strong>，已回写到对应业务规则与 AC；决策编号按影响域分组，不按 Q 序号。P2/P3 的 8 项仍待确认，不阻塞本期。</p>
+    <table>
+      <thead><tr><th>决策</th><th>Q</th><th>确认结论（验收基线）</th><th>落地位置</th><th>契约 / 实现影响</th></tr></thead>
+      <tbody>
+        <tr><td>D-11</td><td>Q-01</td><td>金额对外<strong>彻底改分</strong>：库内与接口均为整数 <code>*_cents</code>，删除元字段，前端统一 <code>formatPrice(cents)</code></td><td>E-01 规则 1~5、AC-E-01~05</td><td><strong>破坏性</strong>：<code>price</code>/<code>total_amount</code>/<code>price</code>(订单行) 改名为 <code>*_cents</code>，契约升版；前端全站替换</td></tr>
+        <tr><td>D-12</td><td>Q-02</td><td>MySQL <strong>8.0.30+ 单实例容器</strong>，不接云 RDS</td><td>§3.2.1 CHECK 版本基线、§3.6</td><td>DDL 可用 CHECK 与生成列；<code>docker-compose</code> 固定 <code>mysql:8.0</code></td></tr>
+        <tr><td>D-13</td><td>Q-03</td><td><strong>不保留双驱动</strong>；回滚靠版本回退 + 数据备份，窗口 24 小时</td><td>MIG-P3、§3.7</td><td>仅一套 SQL 与测试；R1/R2/R3 回滚分级生效</td></tr>
+        <tr><td>D-14</td><td>Q-12</td><td>运费模板<strong>三种计费并存</strong>（按件 / 按重量 / 满额包邮），含默认区域价与偏远加价</td><td>P-08 规则 4、AC-O-10/11</td><td><code>freight_templates</code> 需同时支持三种 <code>type</code> 与区域规则</td></tr>
+        <tr><td>D-15</td><td>Q-13</td><td>退款<strong>不退运费</strong>（整单取消除外）；部分退款<strong>不返券</strong></td><td>P-08 规则 7、P-12、G-01</td><td>退款金额 = 商品实付分摊，运费单列；券回滚仅整单</td></tr>
+        <tr><td>D-16</td><td>Q-16</td><td>售后 <code>closed</code> 后<strong>允许重新申请</strong>；凭证<strong>仅 URL</strong>，不做真实上传</td><td>P-12 规则 1/5、AC-AS-14</td><td>生成列唯一键保持 <code>applied/approved/refunded</code>；无文件上传接口</td></tr>
+        <tr><td>D-17</td><td>Q-06</td><td>日报照片<strong>仅 URL</strong>；允许补写最近 <strong>3 天</strong></td><td>B-17 规则 2/5、AC-B-26~30</td><td>沿用 <code>normalizeExternalUrl</code>；无上传与对象存储</td></tr>
+        <tr><td>D-18</td><td>Q-07</td><td>疫苗提醒在到期前 <strong>30/7/0 天</strong>各一次；<strong>过期后再提醒一次</strong></td><td>B-18 规则 1、AC-N-06~09</td><td>幂等键含到期日与阈值；惰性扫描</td></tr>
+        <tr><td>D-19</td><td>Q-08</td><td>附加服务<strong>计入定金基数</strong>（定金 = 总额 × 30%）</td><td>B-19 规则 4、AC-B-31~34</td><td>定金/退款/尾款均基于含附加的总额</td></tr>
+        <tr><td>D-20</td><td>Q-15</td><td>低库存阈值：<strong>全局默认 10 + 单品覆盖</strong>；仅站内汇总提醒</td><td>P-11 规则 1、AC-P-10~13</td><td><code>products.low_stock_threshold</code> 可空；每日一条汇总</td></tr>
+        <tr><td>D-21</td><td>Q-05</td><td>通知<strong>仅站内</strong>，不接短信/微信/邮件</td><td>B-16 规则 1、AC-N-01~05</td><td>只写 <code>notifications</code> 表，无外部通道与密钥</td></tr>
+        <tr><td>D-22</td><td>Q-20</td><td>对外端口 <strong>8080 + HTTP</strong>；HTTPS/域名/证书自动化列 P2</td><td>§5.5、§5.6、AC-DEP-01~13</td><td>Nginx 只监听 80（映射 8080）；不配证书挂载</td></tr>
+        <tr><td>D-23</td><td>Q-21</td><td>本期<strong>本地构建、单环境</strong>；镜像推送与 staging/prod 列 P2</td><td>§5.1 D-08/D-09、§5.7</td><td>CI 只构建与冒烟，不 push registry</td></tr>
+      </tbody>
+    </table>
+    <div class="note info">冻结后如需变更，按"需求变更"处理：更新对应 D 编号与规则/AC，评估受影响任务与已通过用例，并同步给前后端与测试；<strong>不允许在实现中静默偏离默认值</strong>。</div>
+
+    <h2 id="s8">8. 验收与发布门槛</h2>
+    <h3>8.1 单项需求完成定义（DoD）</h3>
+    <ol>
+      <li>该需求项下的 AC 全部可被测试原样执行并通过（含边界与越权）。</li>
+      <li>接口契约文档同步（路径、字段、错误码、新增 <code>data</code> 字段）。</li>
+      <li>DDL 走版本化迁移脚本，代码评审通过；<strong>事务内无全局连接调用</strong>。</li>
+      <li>后端 API 测试覆盖正向 + 至少 1 条失败分支；涉及前端交互的有组件测试或冒烟脚本。</li>
+      <li>前端 <code>npm run build</code> 通过；后端 <code>npm test</code> 全绿。</li>
+      <li>README / 部署说明 / 演示脚本相应更新。</li>
+    </ol>
+
+    <h3>8.2 阶段发布门槛</h3>
+    <table>
+      <thead><tr><th>门槛</th><th>判定</th></tr></thead>
+      <tbody>
+        <tr><td>迁移门槛</td><td>AC-DB-01~AC-DB-12 全过；30 个既有用例在 MySQL 下全绿；契约快照差异仅限金额单位</td></tr>
+        <tr><td>P1 门槛</td><td>AC-E-*、AC-N-*、AC-B-26~34、AC-O-08~12、AC-P-10~13、AC-AS-09~14、AC-AUTH-06~09、AC-DEP-01~13 全过；演示脚本可从零走通"建档 → 预约 → 入住 → 日报 → 离店 → 用品下单 → 售后 → 看板"</td></tr>
+        <tr><td>P2 门槛</td><td>各项 AC 通过；指标口径经业务签字；上线前完成一次数据备份与回滚演练</td></tr>
+        <tr><td>P3 门槛</td><td>P1/P2 全部稳定；套餐/订阅有独立开关（可整体关闭不影响主链路）</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="s9">9. 变更记录</h2>
+    <table>
+      <thead><tr><th>版本</th><th>日期</th><th>变更</th></tr></thead>
+      <tbody>
+        <tr><td>v1.0</td><td>2026-12-16</td><td>首版：基于 P0 基线（main @ 05fb0a6）与既有需求/契约/审计文档，输出 SQLite→MySQL 迁移方案（表结构与类型映射、驱动与方言、事务与并发、数据迁移与种子、开发与 CI、回滚与验收），并拆解工程收尾、寄养、用品、增长运营共 24 个功能项的 P1/P2/P3 分级、用户故事、业务规则、验收标准、改动点与依赖；明确不做范围与 21 项待确认</td></tr>
+        <tr><td>v1.1</td><td>2026-12-16</td><td>范围补充：新增 §5 部署与交付（D-01~D-10）：后端/前端 Dockerfile、Nginx 配置、docker-compose 编排、本地与 CI 构建验证、部署说明，含 AC-DEP-01~13 与依赖关系；同步更新分级总表、待确认（Q-20/Q-21）与发布门槛</td></tr>
+        <tr><td>v1.2</td><td>2026-12-16</td><td>13 项影响 P1 的待确认按建议默认值确认并冻结：新增 §7.1 已确认默认值（D-11~D-23），回写 E-01（金额彻底改分）、B-16~B-19（站内通知、URL 日报、疫苗阈值、附加计入定金）、P-08（三种运费模板、不退运费）、P-11（阈值 10）、P-12（closed 可重开、凭证仅 URL）、§3.2.1/§3.7（MySQL 8.0.30+、不保留双驱动）、§5（8080/HTTP、单环境）；Q-01/02/03/05/06/07/08/12/13/15/16/20/21 标为已关闭，剩余 8 项仍待确认</td></tr>
+      </tbody>
+    </table>
+  </main>
+</div>
+
+<footer>
+  cc-shop-plan 下一阶段需求分析 · v1.0 · 2026-12-16 · 基线 main @ 05fb0a6 · 配套任务清单见 <code>docs/next-stage-task-breakdown.html</code>
+</footer>
+
+</body>
+</html>

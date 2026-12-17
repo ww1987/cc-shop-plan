@@ -44,6 +44,20 @@ function normalizeEvidenceUrl(value) {
   return text;
 }
 
+// P-12：支持 1~3 张凭证 URL，兼容旧的单图 evidenceUrl
+function normalizeEvidenceUrls(body) {
+  const raw = body.evidenceUrls ?? body.evidence_urls;
+  if (raw === undefined || raw === null || raw === '') {
+    const legacy = normalizeEvidenceUrl(body.evidenceUrl ?? body.evidence_url);
+    return { evidenceUrl: legacy, evidenceUrls: legacy ? [legacy] : [] };
+  }
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 3) {
+    throw new HttpError(400, '凭证地址需为 1 到 3 张');
+  }
+  const evidenceUrls = raw.map(normalizeEvidenceUrl);
+  return { evidenceUrl: evidenceUrls[0], evidenceUrls };
+}
+
 async function detailOf(row) {
   const order = await db.get('SELECT order_no FROM orders WHERE id = ?', [row.order_id]);
   return { ...(await A.serializeAfterSale(row)), order_no: order ? order.order_no : null };
@@ -58,7 +72,7 @@ router.post('/', async (req, res) => {
     throw new HttpError(400, `售后类型不合法，可选：${A.AFTER_SALE_TYPES.join(' / ')}`);
   }
   const reason = normalizeText(body.reason, { field: '申请原因', max: 500, required: true });
-  const evidenceUrl = normalizeEvidenceUrl(body.evidenceUrl);
+  const evidence = normalizeEvidenceUrls(body);
 
   const afterSaleId = await db.withTransaction(async (tx) => {
     const item = await tx.get(
@@ -90,18 +104,19 @@ router.post('/', async (req, res) => {
     const itemAmountCents = item.unit_price_cents * item.quantity;
     try {
       return await A.insertAfterSale(
-        [
-          item.order_id,
-          item.id,
-          req.user.id,
-          item.product_id,
-          item.product_name,
-          item.quantity,
+        {
+          orderId: item.order_id,
+          orderItemId: item.id,
+          userId: req.user.id,
+          productId: item.product_id,
+          productName: item.product_name,
+          quantity: item.quantity,
           itemAmountCents,
           type,
           reason,
-          evidenceUrl,
-        ],
+          evidenceUrl: evidence.evidenceUrl,
+          evidenceUrls: evidence.evidenceUrls,
+        },
         tx
       );
     } catch (e) {
@@ -163,6 +178,32 @@ router.post('/:id/cancel', async (req, res) => {
       [afterSale.id]
     );
     if (!info.affectedRows) throw new HttpError(409, '售后状态已被其他操作变更，请刷新后重试');
+    return afterSale.id;
+  });
+
+  res.json({ code: 0, data: await detailOf(await A.getAfterSale(afterSaleId)) });
+});
+
+// 填写退货物流（退货退款单审批通过后）
+router.post('/:id/return-tracking', async (req, res) => {
+  const body = req.body || {};
+  const carrier = normalizeText(body.carrier, { field: '物流公司', max: 50, required: true });
+  const trackingNo = normalizeText(body.trackingNo, { field: '物流单号', max: 32, required: true });
+  if (!/^[A-Za-z0-9]{6,32}$/.test(trackingNo)) {
+    throw new HttpError(400, '物流单号需为 6-32 位字母或数字');
+  }
+
+  const afterSaleId = await db.withTransaction(async (tx) => {
+    const afterSale = await A.getAfterSale(req.params.id, req.user.id, tx);
+    if (!afterSale) throw new HttpError(404, '售后单不存在');
+    if (afterSale.type !== 'return_refund') throw new HttpError(400, '该售后单无需填写退货物流');
+    if (afterSale.status !== 'approved') throw new HttpError(400, '当前售后状态不可填写退货物流');
+    await tx.run(
+      `UPDATE after_sales
+       SET return_carrier = ?, return_tracking_no = ?, updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND status = 'approved'`,
+      [carrier, trackingNo, afterSale.id]
+    );
     return afterSale.id;
   });
 
