@@ -38,6 +38,16 @@
 - 用品售后：按「订单 + 商品行」申请仅退款/退货退款，校验订单状态与完成后 7 天时限（自然日，含第 7 天），同一行未关闭不可重复申请
 - 售后闭环：用户撤销、管理员同意（退款金额 ≤ 行实付）/ 拒绝 / 模拟退款；订单详情每个商品行携带售后摘要；用户与后台售后列表均分页
 
+## 文档索引
+
+| 文档 | 路径 | 说明 |
+| ---- | ---- | ---- |
+| 原始需求 | [pet-store-requirements.html](docs/requirements/pet-store-requirements.html) | P0 业务范围、角色、验收口径 |
+| 下一阶段需求 | [next-stage-requirements.html](docs/requirements/next-stage-requirements.html) | S1~S6 需求、业务规则与 AC |
+| 下一阶段任务拆分 | [next-stage-task-breakdown.html](docs/requirements/next-stage-task-breakdown.html) | BE/FE/QA/OPS 任务与依赖、冻结默认值 |
+| API 契约 v2 | [api-contract-v2.html](docs/contracts/api-contract-v2.html) | 金额整数分与 MySQL 迁移基线 |
+| API 契约 v3 · S4 | [api-contract-v3-s4.html](docs/contracts/api-contract-v3-s4.html) | 运营闭环接口（通知/日报/疫苗/附加服务/运费/低库存/售后/店员账号） |
+
 ## 启动
 
 前置：本机有 Docker（推荐）或已运行的 MySQL 8.0.30+。
@@ -267,6 +277,7 @@ docker-compose.yml 三服务编排（web / api / mysql）
 | POST | /api/admin/staff/:id/reset-password | 重置店员密码 | 管理员 |
 | POST | /api/after-sales/:id/return-tracking | 退货退款单填写退货物流 | 登录 |
 | POST | /api/admin/after-sales/:id/confirm-receipt、/close | 确认收货自动退款并关闭 / 关闭已退款售后 | 管理员 |
+| GET | /api/freight/quote?province=&goodsCents=&count=&weightGram= | 运费实时报价（只读；按启用模板返回运费/是否包邮/偏远标记，未配置模板时免运费） | 公开 |
 | POST | /api/orders | 下单（按启用模板计算运费并落 freight_cents，total_cents = 商品金额 + 运费） | 登录 |
 
 接口契约详见共享目录 `pet-store/api-contract-v3-s4.html`（v3：S4 运营闭环，增量兼容 v2）；v2 契约（金额整数分与 MySQL 迁移）见 `pet-store/api-contract-v2.html`。

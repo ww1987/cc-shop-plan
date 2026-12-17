@@ -48,6 +48,7 @@ app.use('/api/products', require('./routes/products'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/cart', require('./routes/cart'));
 app.use('/api/orders', require('./routes/orders'));
+app.use('/api/freight', require('./routes/freight'));
 app.use('/api/after-sales', require('./routes/afterSales'));
 app.use('/api/pets', require('./routes/pets'));
 app.use('/api/stores', require('./routes/stores'));

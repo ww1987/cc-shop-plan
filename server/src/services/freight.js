@@ -62,9 +62,13 @@ function computeFreightCents(template, { goodsCents, pieceCount, weightGrams, pr
   let baseCents = 0;
 
   if (template.calc_type === 'by_piece') {
+    // 报价场景可不传件数：无商品时不收首件运费
+    if (pieceCount <= 0) return 0;
     const extra = Math.max(0, pieceCount - firstUnit);
     baseCents = template.first_unit_cents + Math.ceil(extra / step) * template.additional_unit_cents;
   } else if (template.calc_type === 'by_weight') {
+    // 报价场景可不传重量：无重量时不收首重运费
+    if (weightGrams <= 0) return 0;
     // 重量向上取整到 0.01kg 后再按首重/续重计算
     const weightKg = Math.ceil((weightGrams / 1000) * 100) / 100;
     const extra = Math.max(0, weightKg - firstUnit);
