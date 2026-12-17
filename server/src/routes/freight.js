@@ -36,6 +36,8 @@ router.get('/quote', async (req, res) => {
         free_shipping: true,
         remote: false,
         rule_name: null,
+        free_over_cents: null,
+        free_shipping_gap_cents: null,
         message: '未配置启用的运费模板，当前按免运费处理',
       },
     });
@@ -49,6 +51,10 @@ router.get('/quote', async (req, res) => {
   });
   const remote = (template.regions || []).some((region) => region.province === province);
   const freeShipping = freightCents === 0;
+  // 仅满额包邮模板且有门槛时返回门槛与差额；其余模板为 null
+  const hasFreeOver = template.calc_type === 'free_over' && template.free_over_cents > 0;
+  const freeOverCents = hasFreeOver ? template.free_over_cents : null;
+  const freeShippingGapCents = hasFreeOver ? Math.max(0, template.free_over_cents - goodsCents) : null;
   let message = null;
   if (freeShipping && template.calc_type === 'free_over') {
     message = '已满足满额包邮条件';
@@ -63,6 +69,8 @@ router.get('/quote', async (req, res) => {
       free_shipping: freeShipping,
       remote,
       rule_name: template.name,
+      free_over_cents: freeOverCents,
+      free_shipping_gap_cents: freeShippingGapCents,
       message,
     },
   });

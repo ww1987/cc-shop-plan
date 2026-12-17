@@ -444,6 +444,8 @@
     "free_shipping": false,
     "remote": true,
     "rule_name": "默认按件运费",
+    "free_over_cents": null,
+    "free_shipping_gap_cents": null,
     "message": null
   }
 }</code></pre>
@@ -451,7 +453,9 @@
     <li>模板选择规则与下单一致：启用的默认模板优先，否则取最近启用的模板。</li>
     <li><code>free_shipping = freight_cents === 0</code>；偏远加价会使包邮订单运费大于 0，此时为 <code>false</code>。</li>
     <li><code>remote</code> 表示省份命中当前模板的偏远区域规则；<code>rule_name</code> 为模板名称。</li>
-    <li>未配置启用模板：<code>freight_cents = 0</code>、<code>total_cents = goods_cents</code>、<code>free_shipping = true</code>、<code>rule_name = null</code>，并在 <code>message</code> 返回「未配置启用的运费模板，当前按免运费处理」。</li>
+    <li><code>free_over_cents</code>：当前满额包邮模板的门槛（分）。仅 <code>calc_type = free_over</code> 且门槛大于 0 时返回，其余模板（按件/按重量/未配置）为 <code>null</code>。</li>
+    <li><code>free_shipping_gap_cents</code>：按商品金额计算的距包邮差额（分），<code>max(0, free_over_cents - goods_cents)</code>。已达标（含刚好等于门槛）为 <code>0</code>；无包邮门槛或非包邮模板为 <code>null</code>；偏远加价不影响该差额。</li>
+    <li>未配置启用模板：<code>freight_cents = 0</code>、<code>total_cents = goods_cents</code>、<code>free_shipping = true</code>、<code>rule_name = null</code>、<code>free_over_cents = null</code>、<code>free_shipping_gap_cents = null</code>，并在 <code>message</code> 返回「未配置启用的运费模板，当前按免运费处理」。</li>
     <li>满额包邮达标时 <code>message = "已满足满额包邮条件"</code>；其余情况 <code>message = null</code>。</li>
     <li>该报价仅用于展示；下单仍按同一模板在事务内重新计算并落库，避免报价与结算不一致。</li>
   </ul>
