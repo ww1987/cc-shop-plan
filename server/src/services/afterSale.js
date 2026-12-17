@@ -42,6 +42,19 @@ function isWithinRefundWindow(order, today = shanghaiToday()) {
   return today <= deadline;
 }
 
+// 已实际退款（含关闭）的历史累计：用于重开校验与审批上限
+const REFUNDED_STATUSES = ['refunded', 'closed'];
+
+async function sumRefundedCents(orderItemId, tx = db) {
+  const row = await tx.get(
+    `SELECT COALESCE(SUM(refund_cents), 0) AS refunded
+     FROM after_sales
+     WHERE order_item_id = ? AND status IN (${REFUNDED_STATUSES.map(() => '?').join(', ')})`,
+    [orderItemId, ...REFUNDED_STATUSES]
+  );
+  return Number(row.refunded) || 0;
+}
+
 async function serializeAfterSale(row, tx = db) {
   const { active_item_flag: activeItemFlag, ...rest } = row;
   const approver = row.reviewed_by
@@ -61,6 +74,9 @@ async function serializeAfterSale(row, tx = db) {
   }
   // 兼容旧字段：单图 evidence_url 仍返回；数组为空时用旧字段兜底
   if (!evidenceUrls.length && row.evidence_url) evidenceUrls = [row.evidence_url];
+  // S4-A1：累计退款口径（含 refunded/closed），剩余可退 = 行实付 − 已累计退款
+  const itemAmountCents = Number(row.item_amount_cents) || 0;
+  const refundedCents = await sumRefundedCents(row.order_item_id, tx);
   return {
     ...rest,
     evidence_urls: evidenceUrls,
@@ -68,6 +84,8 @@ async function serializeAfterSale(row, tx = db) {
     type_label: TYPE_LABELS[row.type] || row.type,
     status_label: STATUS_LABELS[row.status] || row.status,
     can_cancel: row.status === 'applied',
+    refunded_cents: refundedCents,
+    refundable_cents: Math.max(0, itemAmountCents - refundedCents),
   };
 }
 
@@ -178,11 +196,13 @@ module.exports = {
   AFTER_SALE_TYPES,
   AFTER_SALE_STATUSES,
   ACTIVE_AFTER_SALE_STATUSES,
+  REFUNDED_STATUSES,
   TYPE_LABELS,
   STATUS_LABELS,
   REFUND_WINDOW_DAYS,
   refundDeadline,
   isWithinRefundWindow,
+  sumRefundedCents,
   serializeAfterSale,
   getAfterSale,
   latestAfterSaleForItem,

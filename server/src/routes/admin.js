@@ -1158,10 +1158,17 @@ router.post('/after-sales/:id/approve', async (req, res) => {
     const afterSale = await getAfterSaleOr404(req.params.id, tx);
     if (afterSale.status !== 'applied') throw new HttpError(400, '当前售后状态不可审批');
     if (refundCents <= 0) throw new HttpError(400, '退款金额必须大于 0');
-    if (refundCents > afterSale.item_amount_cents) {
+    // S4-A1：锁订单行后按「行实付 − 已累计退款」校验，防止并发审批累计超付
+    await tx.get('SELECT id FROM order_items WHERE id = ? FOR UPDATE', [afterSale.order_item_id]);
+    const refundedCents = await A.sumRefundedCents(afterSale.order_item_id, tx);
+    const refundableCents = Math.max(0, afterSale.item_amount_cents - refundedCents);
+    if (refundableCents <= 0) {
+      throw new HttpError(400, '该商品行已全额退款，不能重复审批');
+    }
+    if (refundCents > refundableCents) {
       throw new HttpError(
         400,
-        `退款金额不能超过该行实付 ¥${(afterSale.item_amount_cents / 100).toFixed(2)}`
+        `退款金额不能超过该行实付 ¥${(afterSale.item_amount_cents / 100).toFixed(2)} 扣除已退 ¥${(refundedCents / 100).toFixed(2)} 后的剩余可退 ¥${(refundableCents / 100).toFixed(2)}`
       );
     }
 

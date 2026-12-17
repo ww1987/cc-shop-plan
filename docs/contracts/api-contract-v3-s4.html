@@ -494,22 +494,26 @@
   <h2>10. 售后增强（P-12 / BE-25）</h2>
   <h3>10.1 状态机</h3>
   <pre><code>applied ──approve(refund_only)──▶ refunded ──auto──▶ closed
-applied ──approve(return_refund)─▶ approved ──confirm-receipt──▶ refunded ──▶ closed
+applied ──approve(return_refund)─▶ approved ──confirm-receipt──▶ closed（确认收货即退款并关闭）
 applied ──reject──▶ rejected（可重新申请）
 applied ──cancel──▶ cancelled（兼容 v2，可重新申请）
-closed 为终态：再次流转 400；closed 后同一订单行可重新申请（唯一键不含 closed）</code></pre>
+closed 为终态：再次流转 400；closed 后若该行仍有剩余可退金额可重新申请，已全额退款则 400</code></pre>
   <ul>
+    <li><strong>G-4 口径：</strong>退货退款以代码「确认收货即 <code>closed</code>」为准，<code>confirm-receipt</code> 不经过可观察的 <code>refunded</code> 中间态（同一事务内完成退款并关闭）。</li>
     <li>仅退款（<code>refund_only</code>）审批通过后<strong>同一事务</strong>内模拟退款并置 <code>refunded</code>，随后自动置 <code>closed</code>；重复审批不重复退款（AC-AS-11）。</li>
     <li>退货退款（<code>return_refund</code>）审批通过保持 <code>approved</code>；用户填写退货物流后，管理员确认收货时若缺少单号返回 400「请先填写退货物流单号」且不退款（AC-AS-10）。</li>
     <li><code>POST /api/admin/after-sales/:id/refund</code> 保留 v2 语义（approved → refunded），用于退货退款人工退款；<code>POST /api/admin/after-sales/:id/close</code> 将 refunded 置为 closed（AC-AS-09）。</li>
-    <li>退款上限仍为该订单行实付，不含运费；超限 400「退款金额不能超过该行实付 ¥x.xx」，状态保持 applied（AC-AS-12）。</li>
+    <li><strong>S4-A1 累计退款口径：</strong><code>已累计退款 = SUM(refund_cents)</code>，仅统计状态为 <code>refunded</code> / <code>closed</code> 的历史售后单；<code>剩余可退 = 订单行实付 − 已累计退款</code>，不含运费。</li>
+    <li>创建售后：已累计退款 ≥ 订单行实付时返回 400「该商品行已全额退款，不能重复申请」；部分退款后允许重开，但审批上限为剩余可退。</li>
+    <li>审批上限：退款金额不得超过剩余可退；超限 400「退款金额不能超过该行实付 ¥x.xx 扣除已退 ¥y.yy 后的剩余可退 ¥z.zz」，状态保持 <code>applied</code>（AC-AS-12）。</li>
+    <li>并发控制：创建与审批均在事务内对 <code>order_items</code> 行加 <code>FOR UPDATE</code> 后统计累计值，保证并发审批累计不超额。</li>
   </ul>
   <h3>10.2 接口新增 / 变更</h3>
   <h4><span class="method post">POST</span> /api/after-sales/:id/return-tracking（用户）</h4>
   <pre><code>{ "carrier": "顺丰", "trackingNo": "SF1234567890" }</code></pre>
   <p>仅 <code>approved</code> 且 <code>type=return_refund</code> 可填；单号 6~32 位字母数字。</p>
   <h4><span class="method post">POST</span> /api/admin/after-sales/:id/confirm-receipt（admin）</h4>
-  <p>校验已填退货物流单号 → <code>refunded</code> → <code>closed</code>，同事务通知用户。</p>
+  <p>校验已填退货物流单号 → 同一事务内退款并直接置 <code>closed</code>（确认收货即关闭），同事务通知用户。</p>
   <h4><span class="method post">POST</span> /api/admin/after-sales/:id/close（admin）</h4>
   <p>仅 <code>refunded</code> 可关闭；已 closed 再次调用 400「当前售后状态不可关闭」。</p>
   <h3>10.3 凭证</h3>
@@ -519,7 +523,7 @@ closed 为终态：再次流转 400；closed 后同一订单行可重新申请�
     <li>出参同时返回 <code>evidence_urls</code> 数组与兼容字段 <code>evidence_url</code>。</li>
   </ul>
   <h3>10.4 状态与出参</h3>
-  <p>状态枚举新增 <code>closed</code>；出参新增 <code>return_carrier</code>、<code>return_tracking_no</code>、<code>evidence_urls</code>、<code>closed_at</code>。每次状态变更写应用日志并给用户发 <code>after_sale_update</code> 通知。</p>
+  <p>状态枚举新增 <code>closed</code>；出参新增 <code>return_carrier</code>、<code>return_tracking_no</code>、<code>evidence_urls</code>、<code>closed_at</code>、<code>refunded_cents</code>（该订单行已累计退款，含 refunded/closed）、<code>refundable_cents</code>（行实付 − 已累计退款，最小 0）；详情与列表口径一致。每次状态变更写应用日志并给用户发 <code>after_sale_update</code> 通知。</p>
 </section>
 
 <section id="s11">

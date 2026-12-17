@@ -1,6 +1,10 @@
 -- 003_s4_operations.sql · S4 运营闭环
 -- 通知 / 寄养日报 / 附加服务 / 运费模板 / 低库存 / 售后 closed / 店员账号状态
 -- 约定沿用 001：主键 BIGINT UNSIGNED、金额整数分、DATETIME(UTC)、日期 DATE
+--
+-- ⚠ 半失败恢复提示：MySQL DDL 会隐式提交，本文件不是原子执行。
+-- 若中途失败，请按失败位置手工补齐已建表/列后重跑；无法判断时从备份恢复，
+-- 或 DROP DATABASE 后用 db:migrate 全量重建，不要只删除 schema_migrations 记录后重试。
 
 -- ---------- 站内通知（B-16） ----------
 CREATE TABLE notifications (

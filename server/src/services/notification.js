@@ -34,7 +34,11 @@ async function notify(
     );
     return info.affectedRows === 1 ? info.insertId : null;
   } catch (error) {
-    // 通知失败不影响主流程（需求 B-16 业务规则）
+    // 死锁/锁等待超时必须交给 withTransaction 重试，不能吞掉（G-1）
+    if (error.errno === 1213 || error.errno === 1205 || ['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(error.code)) {
+      throw error;
+    }
+    // 其他通知失败不影响主流程（需求 B-16 业务规则）
     console.error(`[notification] 写入失败（user=${userId}, type=${type}）：${error.message}`);
     return null;
   }
