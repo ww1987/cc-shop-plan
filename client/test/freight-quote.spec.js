@@ -23,6 +23,7 @@ import {
   freeShippingGap,
   freeShippingGapText,
   isFreeOverMet,
+  isTemplateFreeShipping,
   normalizeFreightQuote,
   remoteSurchargeText,
   weightMissingText,
@@ -78,13 +79,13 @@ describe('运费报价（P-08 / 契约 v3 §8.4）', () => {
     expect(normalizeFreightQuote(null)).toBeNull();
   });
 
-  it('包邮差额：有门槛按门槛减商品金额，无门槛返回 null', () => {
+  it('包邮差额：有门槛按门槛减商品金额，无门槛（含模板本身包邮）返回 null', () => {
     const withFreeOver = normalizeFreightQuote({ ...QUOTE, free_over_cents: 9900 });
     expect(freeShippingGap(withFreeOver)).toBe(3900);
     expect(freeShippingGap(normalizeFreightQuote(QUOTE))).toBeNull();
     expect(
       freeShippingGap(normalizeFreightQuote({ ...QUOTE, freight_cents: 0, free_shipping: true }))
-    ).toBe(0);
+    ).toBeNull();
   });
 
   it('结算页展示报价与包邮差额', async () => {
@@ -176,5 +177,73 @@ describe('运费报价（P-08 / 契约 v3 §8.4）', () => {
     await nextTick();
 
     expect(wrapper.text()).toContain('未填写重量，运费按 0 计');
+  });
+
+  it('D-1：模板本身包邮（无门槛）不显示「已满足包邮条件」，缺重量提示保留', () => {
+    const templateFree = normalizeFreightQuote({
+      ...QUOTE,
+      freight_cents: 0,
+      total_cents: 6000,
+      free_shipping: true,
+      rule_name: '默认按重量运费',
+    });
+
+    expect(isTemplateFreeShipping(templateFree)).toBe(true);
+    expect(freeShippingGap(templateFree)).toBeNull();
+    expect(freeShippingGapText(templateFree)).toBe('');
+    expect(weightMissingText(templateFree)).toContain('未填写重量，运费按 0 计');
+
+    // 补全重量后仍不显示「已满足包邮条件」，与满额包邮口径区分
+    const weighed = normalizeFreightQuote(
+      {
+        ...QUOTE,
+        freight_cents: 0,
+        total_cents: 6000,
+        free_shipping: true,
+        rule_name: '默认按重量运费',
+      },
+      { weightGram: 1500 }
+    );
+    expect(freeShippingGapText(weighed)).toBe('');
+    expect(weightMissingText(weighed)).toBe('');
+  });
+
+  it('D-1：模板本身包邮时结算页只显示免运费与缺重量提示，口径不矛盾', async () => {
+    api.get.mockResolvedValue({
+      ...QUOTE,
+      freight_cents: 0,
+      total_cents: 6000,
+      free_shipping: true,
+      rule_name: '默认按重量运费',
+    });
+    const wrapper = mount(Checkout);
+    await flushPromises();
+    await nextTick();
+
+    const text = wrapper.text();
+    expect(text).toContain('免运费');
+    expect(text).toContain('未填写重量，运费按 0 计');
+    expect(text).not.toContain('已满足包邮条件');
+  });
+
+  it('G-5：偏远加价时运费行展示加价金额而非免运费', async () => {
+    api.get.mockResolvedValue({
+      ...QUOTE,
+      goods_cents: 12000,
+      freight_cents: 800,
+      total_cents: 12800,
+      free_over_cents: 9900,
+      remote: true,
+      message: '已满足满额包邮条件',
+    });
+    const wrapper = mount(Checkout);
+    await flushPromises();
+    await nextTick();
+
+    const text = wrapper.text();
+    expect(text).toContain('¥8.00');
+    expect(text).toContain('偏远地区加价 ¥8.00（运费仅含偏远加价）');
+    expect(text).not.toContain('已满足包邮条件');
+    expect(text).not.toContain('免运费');
   });
 });

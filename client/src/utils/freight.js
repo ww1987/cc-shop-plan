@@ -76,17 +76,24 @@ export function isFreeOverMet(quote) {
   return String(quote.message || '').includes('包邮');
 }
 
-// 包邮差额：仅在拿到模板门槛（free_over_cents）时可算，缺失返回 null
+// D-1：模板本身包邮（无满额门槛）与「满额包邮达成」是两种口径，需区分展示
+export function isTemplateFreeShipping(quote) {
+  if (!quote) return false;
+  return !quote.freeOverCents && quote.freeShipping;
+}
+
+// 包邮差额：仅在拿到模板门槛（free_over_cents）时可算；
+// 模板本身包邮或缺少门槛时没有「差额」概念，返回 null（不再按 0 处理）
 export function freeShippingGap(quote) {
-  if (!quote) return null;
-  if (quote.freeShipping) return 0;
-  if (!quote.freeOverCents) return null;
+  if (!quote || !quote.freeOverCents) return null;
   return Math.max(0, quote.freeOverCents - quote.goodsCents);
 }
 
 // G-5：包邮达成但偏远加价使运费 > 0 时，不再提示「已满足包邮条件」，只留偏远加价说明
+// D-1：模板本身包邮时只是「模板包邮」，不应显示「已满足包邮条件」，仅保留运费/缺重量等提示行
 export function freeShippingGapText(quote) {
   if (!quote) return '';
+  if (isTemplateFreeShipping(quote)) return '';
   if (isFreeOverMet(quote) && quote.remote && quote.freightCents > 0) return '';
   const gap = freeShippingGap(quote);
   if (gap === null) return '';
