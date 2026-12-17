@@ -105,9 +105,14 @@ jobs:
       - name: 容器冒烟 (AC-DEP-03~06/13)
         run: |
           bash deploy/smoke.sh
-          # API 404 必须保持 JSON，不被回退成 index.html
-          body=$(curl -fsS http://localhost:8080/api/not-exist || true)
-          echo "$body" | grep -q '"code":404'
+          # API 404 必须保持 JSON，不被回退成 index.html（AC-DEP-13）
+          # 注意不能用 curl -f：预期内的 404 会让 curl 退出 22 且不输出响应体
+          api404_code=$(curl -sS -o /tmp/api404.json -w '%{http_code}' http://localhost:8080/api/not-exist)
+          if [ "$api404_code" != "404" ] || ! grep -q '"code":404' /tmp/api404.json; then
+            echo "FAIL  /api/not-exist 未返回 JSON 404：HTTP $api404_code，body=$(head -c 200 /tmp/api404.json)"
+            exit 1
+          fi
+          echo "PASS  /api/not-exist 返回统一 JSON 404"
           # 缺失/占位 JWT_SECRET 都必须退出并打印固定文案（AC-DEP-08 / SEC-01）
           for secret in '' 'dev-only-change-me-please-replace'; do
             if docker compose run -T --rm --no-deps -e JWT_SECRET="$secret" api node src/index.js 2>&1 | grep -q '必须配置 JWT_SECRET'; then
