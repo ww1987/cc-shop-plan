@@ -33,7 +33,10 @@ const navGroups = [
   },
   {
     title: '设置',
-    links: [{ no: '07', label: '门店管理', to: '/admin/stores', names: ['admin-stores'] }],
+    links: [
+      { no: '07', label: '门店管理', to: '/admin/stores', names: ['admin-stores'] },
+      { no: '08', label: '店员账号', to: '/admin/staff', names: ['admin-staff'] },
+    ],
   },
 ];
 

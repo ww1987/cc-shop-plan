@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
 import { createAfterSale } from '../api/afterSales';
 import { formatCents } from '../utils';
+import { FREIGHT_NOTE, freightText, orderFreight } from '../utils/freight';
 import {
   AFTER_SALE_TYPES,
   afterSaleDeadline,
@@ -210,6 +211,27 @@ onMounted(fetchOrder);
 
       <section class="block">
         <div class="block-head">
+          <h2>费用明细</h2>
+        </div>
+        <dl class="fee-list">
+          <div class="fee-row">
+            <dt>商品金额</dt>
+            <dd>{{ formatCents(orderFreight(order).goodsCents) }}</dd>
+          </div>
+          <div class="fee-row">
+            <dt>运费<template v-if="order.province">（{{ order.province }}）</template></dt>
+            <dd>{{ freightText(order) }}</dd>
+          </div>
+          <div class="fee-row is-total">
+            <dt>合计</dt>
+            <dd>{{ formatCents(orderFreight(order).totalCents) }}</dd>
+          </div>
+        </dl>
+        <p class="fee-note">{{ FREIGHT_NOTE }}</p>
+      </section>
+
+      <section class="block">
+        <div class="block-head">
           <h2>收货信息</h2>
         </div>
         <p class="address">{{ order.address }}</p>
@@ -251,6 +273,7 @@ onMounted(fetchOrder);
         <p class="apply-limit">
           本行实付 <strong>{{ formatCents(applyLimit) }}</strong> · 退款金额由客服审核时录入，不超过该金额
         </p>
+        <p class="apply-note">退款按商品实付计算，运费不在退款范围内（整单取消除外）。</p>
         <el-form label-position="top" @submit.prevent>
           <el-form-item label="售后类型">
             <el-radio-group v-model="applyForm.type">
@@ -483,6 +506,13 @@ onMounted(fetchOrder);
   font-variant-numeric: tabular-nums;
 }
 
+.apply-note {
+  margin: -8px 0 18px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--muted-2);
+}
+
 .apply-hint {
   flex: 0 0 100%;
   width: 100%;
@@ -510,6 +540,40 @@ onMounted(fetchOrder);
   font-size: 13px;
   line-height: 1.8;
   color: var(--ink-soft);
+}
+
+.fee-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fee-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.fee-row dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.fee-row.is-total {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.fee-note {
+  margin-top: 10px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--muted-2);
 }
 
 .footer-bar {

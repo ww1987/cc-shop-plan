@@ -198,6 +198,77 @@ export function conflictTotalOf(error) {
   return Number.isFinite(total) && total > 0 ? Math.floor(total) : 0;
 }
 
+// ---------- 每日照片日报（B-17）----------
+export const DAILY_REPORT_BACKFILL_DAYS = 3;
+export const DAILY_REPORT_PHOTO_MAX = 3;
+export const DAILY_REPORT_CONTENT_MAX = 500;
+
+export const REPORT_FIELDS = [
+  {
+    key: 'eating',
+    label: '进食',
+    options: [
+      { value: 'good', label: '正常吃完' },
+      { value: 'normal', label: '吃了一半' },
+      { value: 'poor', label: '食欲不佳' },
+      { value: 'refused', label: '拒食' },
+    ],
+  },
+  {
+    key: 'drinking',
+    label: '饮水',
+    options: [
+      { value: 'good', label: '充足' },
+      { value: 'normal', label: '正常' },
+      { value: 'poor', label: '偏少' },
+    ],
+  },
+  {
+    key: 'poop',
+    label: '排便',
+    options: [
+      { value: 'normal', label: '正常' },
+      { value: 'soft', label: '偏软' },
+      { value: 'hard', label: '偏硬' },
+      { value: 'none', label: '未排便' },
+    ],
+  },
+  {
+    key: 'spirit',
+    label: '精神',
+    options: [
+      { value: 'good', label: '活泼' },
+      { value: 'normal', label: '一般' },
+      { value: 'poor', label: '精神不振' },
+    ],
+  },
+];
+
+export function reportFieldLabel(key, value) {
+  const field = REPORT_FIELDS.find((item) => item.key === key);
+  return field?.options.find((option) => option.value === value)?.label || '';
+}
+
+// 可写日报的日期窗口：[今天 - 3, 今天]
+export function reportDateBounds(today = todayISO()) {
+  return { min: addDays(today, -DAILY_REPORT_BACKFILL_DAYS), max: today };
+}
+
+export function isReportDateDisabled(date, today = todayISO()) {
+  const iso = toISODate(date);
+  const { min, max } = reportDateBounds(today);
+  return iso < min || iso > max;
+}
+
+export function validateReportDate(iso, today = todayISO()) {
+  const { min, max } = reportDateBounds(today);
+  if (!iso) return '请选择日报日期';
+  if (iso < min || iso > max) {
+    return `日报只能补写最近 ${DAILY_REPORT_BACKFILL_DAYS} 天（${min} ~ ${max}）`;
+  }
+  return '';
+}
+
 // 门店离店登记：实际离店日不早于入住日、不晚于今天（Asia/Shanghai）；预约未加载时全部禁用
 export function isActualCheckOutDisabled(booking, iso, today = todayISO()) {
   if (!booking?.check_in_date) return true;

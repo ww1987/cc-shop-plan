@@ -12,7 +12,7 @@ import {
   weekdayLabel,
 } from '../../utils/boarding';
 import { formatCents } from '../../utils';
-import { petSpeciesLabel } from '../../utils/pet';
+import { petSpeciesLabel, vaccineStatus } from '../../utils/pet';
 import { useAuthStore } from '../../stores/auth';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
@@ -90,6 +90,19 @@ const summary = computed(() => {
 
 const selectedPet = computed(() => pets.value.find((pet) => pet.id === form.petId) || null);
 
+// 疫苗已过期的宠物不可预约（AC-N-08）：接口仍会硬校验，这里提前禁用并给出原因
+const petVaccine = computed(() => {
+  const map = {};
+  for (const pet of pets.value) map[pet.id] = vaccineStatus(pet.vaccinated_until);
+  return map;
+});
+
+function petDisabled(pet) {
+  // 契约 v3 §5.4 提供 vaccine_status；无该字段时按到期日兜底计算
+  if (pet.vaccine_status) return pet.vaccine_status === 'expired';
+  return petVaccine.value[pet.id]?.state === 'expired';
+}
+
 let availabilityTimer = null;
 async function refreshAvailability() {
   availability.value = null;
@@ -122,7 +135,7 @@ async function fetchPets() {
   petsLoading.value = true;
   try {
     pets.value = await listPets();
-    if (pets.value.length === 1) form.petId = pets.value[0].id;
+    if (pets.value.length === 1 && !petDisabled(pets.value[0])) form.petId = pets.value[0].id;
   } catch (e) {
     pets.value = [];
   } finally {
@@ -252,16 +265,25 @@ onMounted(async () => {
                     v-for="pet in pets"
                     :key="pet.id"
                     class="pet-option"
-                    :class="{ 'is-active': form.petId === pet.id }"
+                    :class="{ 'is-active': form.petId === pet.id, 'is-disabled': petDisabled(pet) }"
                   >
-                    <input v-model="form.petId" type="radio" :value="pet.id" class="sr-only" />
+                    <input
+                      v-model="form.petId"
+                      type="radio"
+                      :value="pet.id"
+                      class="sr-only"
+                      :disabled="petDisabled(pet)"
+                    />
                     <span class="pet-avatar" aria-hidden="true">{{ pet.name.slice(0, 1) }}</span>
                     <span class="pet-info">
                       <strong>{{ pet.name }}</strong>
                       <small>
                         {{ petSpeciesLabel(pet.species) }}<template v-if="pet.breed"> · {{ pet.breed }}</template>
                       </small>
-                      <small class="pet-vaccine">疫苗至 {{ pet.vaccinated_until }}</small>
+                      <small class="pet-vaccine">
+                        疫苗至 {{ pet.vaccinated_until }}
+                        <template v-if="petDisabled(pet)"> · 疫苗已过期，暂不可预约</template>
+                      </small>
                     </span>
                     <span v-if="selectedPet?.id === pet.id" class="pet-check" aria-hidden="true">✓</span>
                   </label>
@@ -492,6 +514,16 @@ onMounted(async () => {
 .pet-option.is-active {
   border-color: var(--brand-600);
   background: var(--brand-100);
+}
+
+.pet-option.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+  background: var(--el-fill-color-light);
+}
+
+.pet-option.is-disabled:hover {
+  border-color: var(--line-strong);
 }
 
 .sr-only {

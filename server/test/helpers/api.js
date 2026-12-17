@@ -28,11 +28,11 @@ async function newUser() {
   return { token: res.body.data.token, user: res.body.data.user, username };
 }
 
-async function createProduct(adminToken, { name = '测试商品', price = 10, stock = 10 } = {}) {
+async function createProduct(adminToken, { name = '测试商品', price = 10, stock = 10, ...rest } = {}) {
   const res = await request(app)
     .post('/api/admin/products')
     .set(auth(adminToken))
-    .send({ name, price, stock });
+    .send({ name, price, stock, ...rest });
   if (res.status !== 200) throw new Error(`创建商品失败: ${res.status} ${res.text}`);
   return res.body.data;
 }
@@ -93,7 +93,15 @@ async function listCages(adminToken, roomTypeId) {
 
 const createBooking = (
   token,
-  { roomTypeId, petId, checkIn = today(), checkOut, contactName = '张三', contactPhone = '13800000000' }
+  {
+    roomTypeId,
+    petId,
+    checkIn = today(),
+    checkOut,
+    contactName = '张三',
+    contactPhone = '13800000000',
+    services,
+  }
 ) =>
   request(app)
     .post('/api/boarding/bookings')
@@ -105,6 +113,7 @@ const createBooking = (
       checkOutDate: checkOut,
       contactName,
       contactPhone,
+      ...(services ? { services } : {}),
     });
 
 async function createPaidBooking(token, options) {

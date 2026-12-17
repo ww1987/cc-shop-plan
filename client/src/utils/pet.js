@@ -55,16 +55,32 @@ export function formatAge(birthday) {
   return rest ? `${years} 岁 ${rest} 个月` : `${years} 岁`;
 }
 
-// 疫苗状态：用于档案卡片与后续寄养准入提示
-export function vaccineStatus(dateStr) {
-  if (!dateStr) return { state: 'none', label: '未登记' };
-  const target = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(target.getTime())) return { state: 'none', label: '未登记' };
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const days = Math.round((target - today) / 86400000);
-  if (days < 0) return { state: 'expired', label: `已过期 ${Math.abs(days)} 天`, days };
-  if (days === 0) return { state: 'soon', label: '今日到期', days };
-  if (days <= 30) return { state: 'soon', label: `${days} 天后到期`, days };
-  return { state: 'valid', label: '有效', days };
+// 疫苗提醒阈值（B-18）：到期前 30 天、7 天、到期当天各一次，过期后仍提示一次
+export const VACCINE_REMINDER_THRESHOLDS = [30, 7, 0];
+
+// 疫苗状态：用于档案卡片、首页提示与寄养准入
+// level 供页面区分强调程度：expired / today / 7 / 30 / ok / none
+export function vaccineStatus(dateStr, today = new Date()) {
+  if (!dateStr) return { state: 'none', level: 'none', label: '未登记', days: null };
+  const target = new Date(`${String(dateStr).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(target.getTime())) {
+    return { state: 'none', level: 'none', label: '未登记', days: null };
+  }
+  const base = new Date(today);
+  base.setHours(0, 0, 0, 0);
+  const days = Math.round((target - base) / 86400000);
+  if (days < 0) {
+    return { state: 'expired', level: 'expired', label: `已过期 ${Math.abs(days)} 天`, days };
+  }
+  if (days === 0) return { state: 'soon', level: 'today', label: '今日到期', days };
+  if (days <= 7) return { state: 'soon', level: '7', label: `${days} 天后到期`, days };
+  if (days <= 30) return { state: 'soon', level: '30', label: `${days} 天后到期`, days };
+  return { state: 'valid', level: 'ok', label: '有效', days };
 }
+
+// 是否需要提醒（30 天内到期或已过期）
+export function needsVaccineAttention(pet) {
+  const status = vaccineStatus(pet?.vaccinated_until);
+  return status.level !== 'ok' && status.level !== 'none';
+}
+

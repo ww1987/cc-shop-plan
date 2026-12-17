@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cc-shop-plan 下一阶段任务拆解（迁移 / 前后端 / 测试 / 部署）</title>
+<style>
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:#f7f8fa;color:#1c2530;font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+  .topbar{background:#0f172a;color:#e8eef7;padding:20px 32px;border-bottom:3px solid #2f6fed}
+  .topbar h1{margin:0;font-size:20px;font-weight:600;letter-spacing:.5px}
+  .topbar .sub{margin-top:6px;font-size:12.5px;color:#9fb0c6}
+  .layout{display:flex;align-items:flex-start;max-width:1360px;margin:0 auto;padding:24px 20px 40px;gap:28px}
+  nav.toc{position:sticky;top:24px;flex:0 0 226px;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:14px 14px 16px;font-size:13px}
+  nav.toc strong{display:block;font-size:11.5px;color:#7b8a9c;letter-spacing:1.2px;margin:0 0 8px 8px}
+  nav.toc a{display:block;color:#3d4b5c;text-decoration:none;padding:3px 8px;border-left:2px solid transparent}
+  nav.toc a:hover{color:#2f6fed;border-left-color:#2f6fed;background:#f3f7ff}
+  main{flex:1 1 auto;min-width:0;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:30px 36px 40px}
+  h2{font-size:19px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e8ef;scroll-margin-top:20px}
+  h2:first-child{margin-top:0}
+  h3{font-size:15.5px;margin:24px 0 8px;color:#22303f;scroll-margin-top:20px}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:4px 0}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13px}
+  th,td{border:1px solid #e3e8ef;padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:#f3f6fa;font-weight:600;color:#33445a}
+  tbody tr:nth-child(even) td{background:#fbfcfe}
+  code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;background:#f4f6f9;border:1px solid #e6ebf2;border-radius:4px;padding:1px 5px;color:#b03a2e}
+  pre{background:#0f172a;color:#dbe6f5;padding:16px 18px;border-radius:8px;overflow:auto;font-size:12.5px;line-height:1.6;margin:12px 0}
+  pre code{background:none;border:0;color:inherit;padding:0}
+  .tag{display:inline-block;font-size:11px;line-height:1.6;padding:1px 7px;border-radius:99px;border:1px solid;vertical-align:1px;white-space:nowrap;font-weight:500}
+  .p1{color:#b42318;border-color:#f3b6b0;background:#fff1f0}
+  .p2{color:#a15c07;border-color:#f0c987;background:#fff8ea}
+  .p3{color:#475569;border-color:#cfd8e3;background:#f4f6f9}
+  .s{color:#166534;border-color:#a7d7b4;background:#f0fdf4}
+  .m{color:#1d4ed8;border-color:#bcd0f7;background:#eef4ff}
+  .l{color:#b42318;border-color:#f3b6b0;background:#fff1f0}
+  .note{border-left:3px solid #f0c987;background:#fffaf1;padding:10px 14px;margin:16px 0;border-radius:0 6px 6px 0;font-size:13.5px}
+  .note.info{border-color:#bcd0f7;background:#f5f8ff}
+  .note.warn{border-color:#f3b6b0;background:#fff5f4}
+  .lede{color:#4a5a6c;font-size:14px}
+  table.kv td:first-child{width:110px;white-space:nowrap;background:#fafbfd;font-weight:600;color:#33445a}
+  table.task td:nth-child(1){white-space:nowrap;width:74px;font-weight:600;color:#33445a}
+  table.task td:nth-child(2){width:200px}
+  table.task td:nth-child(4){width:128px}
+  table.task td:nth-child(5){width:52px;text-align:center}
+  footer{max-width:1360px;margin:0 auto;padding:0 20px 44px;color:#8a97a8;font-size:12.5px}
+  footer a{color:#6b7c90}
+  @media(max-width:1000px){
+    .layout{display:block;padding:16px 14px 30px}
+    nav.toc{position:static;margin-bottom:18px}
+    main{padding:22px 18px 30px}
+    .topbar{padding:16px 18px}
+    table.task td:nth-child(2),table.task td:nth-child(4){width:auto}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>cc-shop-plan 下一阶段任务拆解</h1>
+  <div class="sub">MySQL 迁移 · 工程收尾 · 寄养 / 用品 / 增长运营 · Docker + Nginx 部署 · v1.2（S0 已冻结） · 2026-12-16</div>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#t1">1. 说明与统计口径</a>
+    <a href="#t2">2. 里程碑与切片</a>
+    <a href="#t2-1" class="sub">2.1 S0 冻结结论</a>
+    <a href="#t3">3. 依赖关系与关键路径</a>
+    <a href="#t4">4. 后端任务（BE）</a>
+    <a href="#t5">5. 前端任务（FE）</a>
+    <a href="#t6">6. 测试任务（QA）</a>
+    <a href="#t7">7. 部署与运维任务（OPS）</a>
+    <a href="#t8">8. 需求 ↔ 任务追溯</a>
+    <a href="#t9">9. 风险与缓解</a>
+    <a href="#t10">10. 协作约定与完成定义</a>
+    <a href="#t11">11. 变更记录</a>
+  </nav>
+
+  <main>
+    <table class="kv">
+      <tr><td>文档版本</td><td>v1.2（S0 已冻结，13 项前置决策关闭；新增 §2.1 决策-任务对照）</td></tr>
+      <tr><td>编写日期</td><td>2026-12-16</td></tr>
+      <tr><td>上游文档</td><td><code>docs/next-stage-requirements.html</code> v1.1（需求项、业务规则、AC 编号、Q 编号的唯一来源）</td></tr>
+      <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> main @ <code>05fb0a6</code>；P0 切片 1–4 已验收</td></tr>
+      <tr><td>用途</td><td>把需求项拆成可分配、可验收、有依赖的任务；<strong>不排期、不估算工时</strong>，只标注相对规模与先后关系</td></tr>
+      <tr><td>规模口径</td><td><span class="tag s">S</span> 单文件/单接口小改；<span class="tag m">M</span> 跨 2~3 个模块或含迁移脚本；<span class="tag l">L</span> 跨层改造或涉及并发/数据迁移，需评审</td></tr>
+    </table>
+
+    <div class="note info">任务编号规则：<code>BE</code> 后端、<code>FE</code> 前端、<code>QA</code> 测试、<code>OPS</code> 部署运维。依赖列只写<strong>直接前置</strong>；间接依赖沿链推导。AC 编号、Q 编号一律引用需求文档，不在此处重复定义。</div>
+
+    <h2 id="t1">1. 说明与统计口径</h2>
+    <table>
+      <thead><tr><th>线</th><th>任务数</th><th>其中 P1</th><th>P2</th><th>P3</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>后端（BE）</td><td>36</td><td>22</td><td>12</td><td>2</td><td>含迁移 8 项、金额改造、通知/日报/附加服务、SKU/批次、券与积分、指标、审计、套餐与订阅</td></tr>
+        <tr><td>前端（FE）</td><td>28</td><td>17</td><td>9</td><td>2</td><td>含金额单位切换、通知中心、各后台新页面、测试基建</td></tr>
+        <tr><td>测试（QA）</td><td>23</td><td>16</td><td>7</td><td>0</td><td>含迁移等价回归、并发、契约快照、部署冒烟、全链路演示</td></tr>
+        <tr><td>部署运维（OPS）</td><td>9</td><td>9</td><td>—</td><td>—</td><td>Dockerfile ×2、Nginx、compose、环境变量、冒烟、CI、文档、备份回滚</td></tr>
+        <tr><td><strong>合计</strong></td><td><strong>96</strong></td><td><strong>64</strong></td><td><strong>28</strong></td><td><strong>4</strong></td><td>P3 任务随需求可整体裁剪</td></tr>
+      </tbody>
+    </table>
+    <p>任务与需求项不是一一对应：一个需求通常拆为"后端 + 前端 + 测试"三条，部署单独成线。<strong>不建议按人切分后各自为战</strong>：迁移与金额改造必须由同一人/同一批次完成，避免"一半同步一半异步"的中间态。</p>
+
+    <h2 id="t2">2. 里程碑与切片</h2>
+    <table>
+      <thead><tr><th>切片</th><th>目标</th><th>包含任务</th><th>完成标志</th></tr></thead>
+      <tbody>
+        <tr><td>S0 决策与契约冻结 <span class="tag s">已完成</span></td><td>把会改表结构/价格口径的问题先定下来</td><td>13 项 P1 相关 Q 按默认值冻结（D-11~D-23，见 §2.1）；DDL 评审；契约升版</td><td>已冻结（2026-12-16）；DDL 评审通过，契约破坏性变更已标注</td></tr>
+        <tr><td>S1 迁移与金额</td><td>MySQL 上跑通全部既有能力，金额改分</td><td>BE-01~BE-08、BE-35、BE-36、FE-01、QA-01~QA-08、OPS-05</td><td>AC-DB-01~12 通过；30 个既有用例在 MySQL 全绿；金额无浮点</td></tr>
+        <tr><td>S2 工程收尾</td><td>关闭 P0 审计遗留</td><td>BE-09、BE-10、FE-02~FE-06、QA-09</td><td>T-03~T-07、T-10 全部关闭</td></tr>
+        <tr><td>S3 部署交付</td><td>一条命令起站</td><td>OPS-01~OPS-09、BE-07、FE-27</td><td>AC-DEP-01~13 通过；CI 可复现</td></tr>
+        <tr><td>S4 运营闭环（P1 业务）</td><td>门店可独立跑一天</td><td>BE-11~BE-25、BE-26、FE-07~FE-20、QA-10~QA-19</td><td>P1 业务 AC 全过；演示脚本走通</td></tr>
+        <tr><td>S5 体验与数据（P2）</td><td>SKU、跨店、物流、批次、券、看板、审计</td><td>BE-16/17/18/19/22/23/27~32、FE-11/12/13/16/17/21~24、QA-20~QA-22</td><td>P2 各项 AC 通过；指标口径签字</td></tr>
+        <tr><td>S6 增长实验（P3）</td><td>套餐与订阅</td><td>BE-33、BE-34、FE-25、FE-26、QA-23（演示回归）</td><td>可整体关闭不影响主链路</td></tr>
+      </tbody>
+    </table>
+    <div class="note">S3 与 S2/S4 无强依赖，可与 S2 并行；但 <strong>S1 必须先于 S3</strong>（容器启动要跑迁移脚本与健康检查）。S5 的 SKU（BE-18/19）必须先于批次（BE-23）、套餐（BE-33）、订阅（BE-34）。</div>
+
+    <h3 id="t2-1">2.1 S0 冻结结论与任务前置（2026-12-16）</h3>
+    <p>以下 13 项已确认，<strong>任务表中原"待确认"前置全部关闭</strong>，可直接开工并按默认值写断言；剩余 8 项（Q-04、Q-09、Q-10、Q-11、Q-14、Q-17、Q-18、Q-19）属 P2/P3，不阻塞 S1~S4。</p>
+    <table>
+      <thead><tr><th>Q</th><th>决策</th><th>已确认结论（摘要）</th><th>受影响任务</th><th>前置说明（相对 v1.1 的变化）</th></tr></thead>
+      <tbody>
+        <tr><td>Q-01</td><td>D-11</td><td>金额彻底改分，接口统一 <code>*_cents</code></td><td>BE-08、FE-01、QA-02、QA-03</td><td>契约破坏性变更；BE-08 与 FE-01 必须同批；契约快照差异仅允许金额字段</td></tr>
+        <tr><td>Q-02</td><td>D-12</td><td>MySQL 8.0.30+ 单实例容器</td><td>BE-01、BE-03、OPS-04、OPS-05</td><td>compose 固定 <code>mysql:8.0</code>；DDL 可使用 CHECK 与生成列</td></tr>
+        <tr><td>Q-03</td><td>D-13</td><td>不保留双驱动，24 小时回滚窗口</td><td>BE-01、BE-35、OPS-05、QA-08</td><td>无需 <code>DB_DRIVER</code> 分支；QA-08 按 R1/R2/R3 演练</td></tr>
+        <tr><td>Q-12</td><td>D-14</td><td>三种运费计费并存 + 区域加价</td><td>BE-21、FE-15、QA-16</td><td>模板表需 <code>type</code> + 区域规则，不再做"只按件"降级</td></tr>
+        <tr><td>Q-13</td><td>D-15</td><td>不退运费；部分退款不返券</td><td>BE-21、BE-25、FE-19、QA-16、QA-18</td><td>退款按商品分摊，运费单列；券回滚仅整单</td></tr>
+        <tr><td>Q-16</td><td>D-16</td><td><code>closed</code> 后可重新申请；凭证仅 URL</td><td>BE-25、FE-19、QA-18</td><td>生成列唯一键不含 <code>closed</code>；无上传接口与存储</td></tr>
+        <tr><td>Q-06</td><td>D-17</td><td>日报照片 URL；补写 3 天</td><td>BE-13、FE-08、QA-11</td><td>沿用 URL 白名单；不引入对象存储</td></tr>
+        <tr><td>Q-07</td><td>D-18</td><td>30/7/0 天各一次 + 过期再提醒</td><td>BE-14、FE-09、QA-10</td><td>幂等键含阈值；无需定时任务</td></tr>
+        <tr><td>Q-08</td><td>D-19</td><td>附加服务计入定金基数</td><td>BE-15、FE-10、QA-12</td><td>定金/尾款/退款均基于含附加总额</td></tr>
+        <tr><td>Q-15</td><td>D-20</td><td>阈值全局 10 + 单品覆盖，仅站内</td><td>BE-24、FE-18、QA-19</td><td>阈值字段可空；每日一条汇总</td></tr>
+        <tr><td>Q-05</td><td>D-21</td><td>仅站内通知</td><td>BE-11、BE-12、BE-14、BE-24、FE-07、FE-09、FE-18</td><td>删除任何外部通道/密钥相关子任务</td></tr>
+        <tr><td>Q-20</td><td>D-22</td><td>宿主 8080 + HTTP</td><td>OPS-03、OPS-04、FE-28</td><td>Nginx 仅监听 80 并映射 8080；不配证书</td></tr>
+        <tr><td>Q-21</td><td>D-23</td><td>本地构建、单环境</td><td>OPS-07、OPS-08</td><td>CI 只构建与冒烟，不 push registry</td></tr>
+      </tbody>
+    </table>
+    <div class="note info">冻结后变更按"需求变更"处理：更新对应 D/Q、任务依赖与已通过用例，并同步前后端与测试；任务实现不得静默偏离默认值。</div>
+
+    <h2 id="t3">3. 依赖关系与关键路径</h2>
+    <pre><code>S0 决策
+ └─▶ BE-03 DDL / BE-01 连接池 / BE-02 异步化 / BE-04 事务句柄 / BE-05 方言
+      └─▶ BE-35 数据迁移 ─▶ BE-36 测试库 ─▶ QA-01 等价回归 ─▶ QA-04 并发
+           └─▶ BE-08 金额分 ─▶ FE-01 金额展示 ─▶ QA-03 金额不变量
+                ├─▶ S2 工程收尾（BE-09/10 + FE-02~06）
+                ├─▶ S3 部署（OPS-* / BE-07）
+                └─▶ S4 P1 业务
+                     ├─ BE-11 通知 ─▶ BE-12 / BE-14 / BE-24
+                     ├─ BE-20 地址簿 ─▶ BE-21 运费 ─▶ BE-27 券与积分
+                     ├─ BE-25 售后增强 ─▶ BE-31 指标
+                     ├─ BE-18/19 SKU ─▶ BE-23 批次 / BE-33 套餐 / BE-34 订阅
+                     └─ BE-26 店员账号 ─▶ BE-32 审计</code></pre>
+    <p><strong>关键路径</strong>：S0（已冻结） → BE-03 → BE-04 → BE-35 → QA-01 → BE-08 → S4。任一项延期都会顺延整个阶段，因此这一链上的任务不与他人并行抢占，且必须先写测试再改实现（先让既有用例在 MySQL 跑起来，再逐个修复）。</p>
+
+    <h2 id="t4">4. 后端任务（BE）</h2>
+    <p>本节任务的 Q 前置均已关闭（§2.1），不再构成阻塞；金额、运费、售后、通知相关实现按 D-11~D-21 的默认值执行。</p>
+    <table class="task">
+      <thead><tr><th>编号</th><th>任务</th><th>覆盖需求</th><th>依赖</th><th>规模</th><th>关键交付 / 改动点</th></tr></thead>
+      <tbody>
+        <tr><td>BE-01</td><td>引入 mysql2 连接池与 db 薄封装</td><td>MIG §3.3 D-01</td><td>—</td><td><span class="tag l">L</span></td><td>导出 <code>all/get/run/withTransaction</code>；参数统一数组；<code>dateStrings:true</code>、<code>timezone:'+00:00'</code>、<code>connectionLimit=10</code>；移除 better-sqlite3 运行时依赖</td></tr>
+        <tr><td>BE-02</td><td>异步化改造与异常兜底</td><td>MIG D-02/D-03</td><td>BE-01</td><td><span class="tag l">L</span></td><td><code>asyncRoute</code> 包装；所有路由 handler、服务函数改 async；错误中间件保持状态码与文案；确认无未处理 rejection</td></tr>
+        <tr><td>BE-03</td><td>版本化 DDL 与 <code>schema_migrations</code></td><td>MIG §3.2/§3.5</td><td>S0</td><td><span class="tag l">L</span></td><td>16 表 DDL、索引与生成列、<code>utf8mb4_0900_as_cs</code>、CHECK；迁移执行器（按版本、幂等、失败中断）</td></tr>
+        <tr><td>BE-04</td><td>事务句柄改造（29 处）</td><td>MIG §3.4</td><td>BE-01/02/03</td><td><span class="tag l">L</span></td><td><code>withTransaction(async tx)</code>；服务函数接收 <code>tx</code>（释放房态、回补库存、同步房态、释放笼位等）；事务内禁止全局连接</td></tr>
+        <tr><td>BE-05</td><td>SQL 方言替换与错误码统一</td><td>MIG §3.3</td><td>BE-04</td><td><span class="tag l">L</span></td><td><code>UTC_TIMESTAMP()</code>、<code>DATE_ADD</code>、<code>ON DUPLICATE KEY UPDATE</code>、<code>affectedRows</code>、<code>insertId</code>；<code>ER_DUP_ENTRY</code>→<code>DB_DUPLICATE</code>；移除 PRAGMA</td></tr>
+        <tr><td>BE-06</td><td>种子数据与启动顺序</td><td>MIG §3.5.4</td><td>BE-03</td><td><span class="tag m">M</span></td><td>seed 改幂等 upsert；<code>index.js</code> 先迁移后种子；重启不覆盖管理员删除意图</td></tr>
+        <tr><td>BE-07</td><td><code>GET /api/health</code></td><td>D-01/AC-DEP-09</td><td>BE-01</td><td><span class="tag s">S</span></td><td>返回 <code>{code:0,data:{status,db,version,time}}</code>；DB ping；不写日志、不加鉴权</td></tr>
+        <tr><td>BE-08</td><td>金额整数分后端改造</td><td>E-01</td><td>BE-05</td><td><span class="tag l">L</span></td><td>列改名、种子、下单/支付/取消/售后/寄养金额全链去浮点；出参 <code>*_cents</code>；输入校验最多两位小数</td></tr>
+        <tr><td>BE-09</td><td>门店地址必填校验</td><td>E-02</td><td>BE-05</td><td><span class="tag s">S</span></td><td><code>routes/admin.js</code> POST/PUT 强校验；迁移脚本补占位并告警</td></tr>
+        <tr><td>BE-10</td><td>笼位冲突文案与 <code>conflict_dates</code></td><td>E-04</td><td>BE-05</td><td><span class="tag m">M</span></td><td>统一文案；停用/删除返回未来占用日期（≤10）；入住/换笼冲突取第一晚</td></tr>
+        <tr><td>BE-11</td><td>通知表、服务与三类事件接入</td><td>B-16</td><td>BE-04</td><td><span class="tag m">M</span></td><td><code>notifications</code> + <code>UNIQUE(user_id,dedupe_key)</code>；支付/入住/离店事务内写入；拒单/取消复用</td></tr>
+        <tr><td>BE-12</td><td>通知读取接口</td><td>B-16</td><td>BE-11</td><td><span class="tag s">S</span></td><td>列表（分页）、未读数、单条/全部已读；严格按 <code>user_id</code> 隔离</td></tr>
+        <tr><td>BE-13</td><td>每日日报接口</td><td>B-17</td><td>BE-11</td><td><span class="tag m">M</span></td><td><code>boarding_daily_reports</code>；<code>UNIQUE(booking_id,report_date)</code>；照片 URL 白名单；补写窗口 3 天</td></tr>
+        <tr><td>BE-14</td><td>疫苗到期提醒扫描</td><td>B-18</td><td>BE-11</td><td><span class="tag m">M</span></td><td>30/7/0 天阈值；幂等键含到期日；惰性触发限本用户；过期提示</td></tr>
+        <tr><td>BE-15</td><td>附加服务目录与计价</td><td>B-19</td><td>BE-08</td><td><span class="tag l">L</span></td><td><code>boarding_services</code>、<code>boarding_order_items</code>；三种计价；总额/定金/取消退款/尾款口径统一</td></tr>
+        <tr><td>BE-16</td><td>跨店改签（事务内房态迁移）</td><td>B-20</td><td>BE-04、BE-15</td><td><span class="tag l">L</span></td><td>仅 confirmed；释放原店逐晚余量与预分配笼位；差价补退；<code>boarding_booking_changes</code> 日志</td></tr>
+        <tr><td>BE-17</td><td>离店评价与门店均分</td><td>B-21</td><td>BE-05</td><td><span class="tag m">M</span></td><td><code>boarding_reviews</code>（booking 唯一）；均分聚合；后台隐藏；越权 404</td></tr>
+        <tr><td>BE-18</td><td>SKU 模型与存量迁移</td><td>P-07</td><td>BE-08</td><td><span class="tag l">L</span></td><td><code>product_skus</code>；默认 SKU 生成脚本；库存/价格搬移；一致性校验</td></tr>
+        <tr><td>BE-19</td><td>SKU 接入购物车/下单/后台</td><td>P-07</td><td>BE-18</td><td><span class="tag l">L</span></td><td><code>cart_items.sku_id</code> 唯一键调整；SKU 条件扣减；订单行规格快照；后台 SKU CRUD 与下架守卫</td></tr>
+        <tr><td>BE-20</td><td>收货地址簿</td><td>P-08</td><td>BE-05</td><td><span class="tag m">M</span></td><td><code>user_addresses</code>；默认唯一事务切换；删除默认回退；上限 20 条</td></tr>
+        <tr><td>BE-21</td><td>运费模板与计算</td><td>P-08</td><td>BE-20、BE-08</td><td><span class="tag l">L</span></td><td>三种计费 + 区域加价；<code>freight_cents</code>；恒等式校验；包邮边界</td></tr>
+        <tr><td>BE-22</td><td>物流信息与节点</td><td>P-09</td><td>BE-21</td><td><span class="tag m">M</span></td><td><code>carrier/tracking_no</code>；<code>order_shipment_events</code>；发货必填校验；详情聚合</td></tr>
+        <tr><td>BE-23</td><td>批次与 FEFO 扣减</td><td>P-10</td><td>BE-19</td><td><span class="tag l">L</span></td><td><code>product_batches</code>、<code>order_item_batches</code>；到期升序分配；过期过滤；库存一致性校验</td></tr>
+        <tr><td>BE-24</td><td>低库存阈值与预警</td><td>P-11</td><td>BE-11</td><td><span class="tag m">M</span></td><td>全局默认 + 单品覆盖；预警列表/角标；每日汇总提醒幂等</td></tr>
+        <tr><td>BE-25</td><td>售后 closed / 自动退款 / 退货物流 / 多图凭证</td><td>P-12</td><td>BE-08</td><td><span class="tag l">L</span></td><td>状态机补终态；自动退款幂等；退货单号前置；生成列表达式回归；凭证数组</td></tr>
+        <tr><td>BE-26</td><td>店员账号管理</td><td>G-06</td><td>BE-05</td><td><span class="tag m">M</span></td><td><code>users.status</code>；创建/停用/重置密码/绑定门店；鉴权拦截停用账号</td></tr>
+        <tr><td>BE-27</td><td>会员 / 积分 / 优惠券模型</td><td>G-01</td><td>BE-08</td><td><span class="tag l">L</span></td><td>等级、积分流水、券模板与用户券；并发领券条件更新</td></tr>
+        <tr><td>BE-28</td><td>统一计价与退款回滚</td><td>G-01</td><td>BE-27、BE-21、BE-25</td><td><span class="tag l">L</span></td><td>会员折扣→券→积分→运费；恒等式校验；退款返券/扣积分/减累计</td></tr>
+        <tr><td>BE-29</td><td>收藏接口</td><td>G-04</td><td>BE-05</td><td><span class="tag s">S</span></td><td><code>favorites</code> 唯一键；列表含下架标记</td></tr>
+        <tr><td>BE-30</td><td>晒单与审核</td><td>G-04</td><td>BE-19</td><td><span class="tag m">M</span></td><td><code>product_reviews</code>；订单行唯一；<code>pending/visible/hidden</code>；仅可见展示</td></tr>
+        <tr><td>BE-31</td><td>经营指标聚合与导出</td><td>G-05</td><td>BE-25、BE-28</td><td><span class="tag l">L</span></td><td>入住率/ADR/RevPAR/GMV/复购率；5 分钟内存缓存；CSV 导出</td></tr>
+        <tr><td>BE-32</td><td>审计中间件与查询</td><td>G-07</td><td>BE-26</td><td><span class="tag l">L</span></td><td><code>audit_logs</code>；写操作留痕、脱敏、只追加；分页筛选</td></tr>
+        <tr><td>BE-33</td><td>组合套餐拆单与分摊</td><td>G-02</td><td>BE-15、BE-19、BE-21</td><td><span class="tag l">L</span></td><td><code>packages</code>；可售 min；拆两张单；最大余额法分摊；退订回滚</td></tr>
+        <tr><td>BE-34</td><td>主粮订阅与惰性生成</td><td>G-03</td><td>BE-19、BE-21</td><td><span class="tag l">L</span></td><td><code>subscriptions</code>；<code>UNIQUE(subscription_id,period_no)</code>；暂停/恢复；库存不足自动暂停</td></tr>
+        <tr><td>BE-35</td><td>SQLite→MySQL 数据迁移脚本</td><td>MIG §3.5</td><td>BE-03</td><td><span class="tag l">L</span></td><td>保留 ID、金额转换、日期归一、批量插入、<code>--dry-run/--verify</code>、告警清单与校验报告</td></tr>
+        <tr><td>BE-36</td><td>测试库生命周期工具</td><td>MIG §3.6</td><td>BE-35</td><td><span class="tag m">M</span></td><td>按进程建/删 schema、迁移 + 种子、并发 job 隔离；替换 <code>DB_PATH</code> 夹具</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="t5">5. 前端任务（FE）</h2>
+    <p>前端改造集中在三处：金额单位、后台新增页面、通知/日报等交互。网络层与路由模式不变；所有新页面沿用 Element Plus 与现有 <code>theme.css</code> tokens，不引入 UI 框架或图表库。</p>
+    <table class="task">
+      <thead><tr><th>编号</th><th>任务</th><th>覆盖需求</th><th>依赖</th><th>规模</th><th>关键交付 / 改动点</th></tr></thead>
+      <tbody>
+        <tr><td>FE-01</td><td>金额改分展示与表单换算</td><td>E-01</td><td>BE-08</td><td><span class="tag l">L</span></td><td><code>utils/index.js</code> 的 <code>formatPrice(cents)</code>；商品/购物车/结算/订单/售后/寄养/后台全站字段替换；表单提交 <code>Math.round(元*100)</code></td></tr>
+        <tr><td>FE-02</td><td>门店地址必填与"待补全"标记</td><td>E-02</td><td>BE-09</td><td><span class="tag s">S</span></td><td><code>StoreManage.vue</code> 表单规则、禁用态、列表标记</td></tr>
+        <tr><td>FE-03</td><td><code>listStoresForAdmin</code> 仅 404 回退</td><td>E-03</td><td>FE-05</td><td><span class="tag s">S</span></td><td><code>api/adminStores.js</code> 错误分支；三个调用页面补错误提示</td></tr>
+        <tr><td>FE-04</td><td>笼位冲突文案与停用占用日期</td><td>E-04</td><td>BE-10</td><td><span class="tag m">M</span></td><td><code>CageManage.vue</code> 冲突日期提示；<code>StaffBookingDetail.vue</code> 文案；<code>utils/boarding.js</code> 拼装工具</td></tr>
+        <tr><td>FE-05</td><td>前端测试基建（Vitest）</td><td>E-05</td><td>—</td><td><span class="tag m">M</span></td><td><code>client/test/</code>、<code>vitest.config.js</code>、jsdom、<code>npm test</code>、Element Plus 组件 stub</td></tr>
+        <tr><td>FE-06</td><td>离店日期上界与选笼组件测试</td><td>E-05</td><td>FE-05</td><td><span class="tag m">M</span></td><td>日期禁用矩阵、未加载全禁用、提交前二次校验、<code>excludeBookingId</code> 选笼列表渲染</td></tr>
+        <tr><td>FE-07</td><td>通知中心</td><td>B-16</td><td>BE-12</td><td><span class="tag m">M</span></td><td><code>App.vue</code> 铃铛 + 未读角标（60s 轮询）；<code>views/Notifications.vue</code>；点击跳预约详情</td></tr>
+        <tr><td>FE-08</td><td>每日日报（填写 + 查看）</td><td>B-17</td><td>BE-13</td><td><span class="tag m">M</span></td><td><code>StaffBookingDetail.vue</code> 表单（照片 URL、结构化项）；<code>BookingDetail.vue</code> 时间轴；图片失败兜底</td></tr>
+        <tr><td>FE-09</td><td>疫苗到期提示</td><td>B-18</td><td>BE-14</td><td><span class="tag s">S</span></td><td><code>Pets.vue</code> 到期/过期徽标；<code>BookingCreate.vue</code> 宠物禁用原因</td></tr>
+        <tr><td>FE-10</td><td>附加服务选择与后台服务目录</td><td>B-19</td><td>BE-15</td><td><span class="tag l">L</span></td><td><code>BookingCreate.vue</code> 多选/数量/实时汇总；<code>BookingDetail.vue</code> 明细；<code>admin/BoardingServiceManage.vue</code></td></tr>
+        <tr><td>FE-11</td><td>预约改签页</td><td>B-20</td><td>BE-16</td><td><span class="tag l">L</span></td><td>改签表单（门店/房型/日期）、差价补退弹窗、改签记录时间轴</td></tr>
+        <tr><td>FE-12</td><td>离店评价与门店评分</td><td>B-21</td><td>BE-17</td><td><span class="tag m">M</span></td><td><code>BookingDetail.vue</code> 评价表单；<code>StoreDetail.vue</code> 均分与评价列表；后台评价管理</td></tr>
+        <tr><td>FE-13</td><td>SKU 选择与后台 SKU 维护</td><td>P-07</td><td>BE-19</td><td><span class="tag l">L</span></td><td><code>ProductDetail.vue</code> 规格选择（库存置灰）；<code>Home.vue</code> 价格区间；<code>Cart.vue</code> 规格行；<code>ProductManage.vue</code> SKU 子表</td></tr>
+        <tr><td>FE-14</td><td>收货地址簿</td><td>P-08</td><td>BE-20</td><td><span class="tag m">M</span></td><td><code>views/Addresses.vue</code> + 个人中心入口；<code>Checkout.vue</code> 选择地址与默认态</td></tr>
+        <tr><td>FE-15</td><td>运费模板与结算金额明细</td><td>P-08</td><td>BE-21</td><td><span class="tag m">M</span></td><td><code>admin/FreightTemplateManage.vue</code>；结算页拆分商品/运费/合计；包邮提示</td></tr>
+        <tr><td>FE-16</td><td>物流展示与后台发货</td><td>P-09</td><td>BE-22</td><td><span class="tag m">M</span></td><td><code>OrderDetail.vue</code> 物流卡片与节点倒序；<code>admin/OrderManage.vue</code> 发货表单与节点录入</td></tr>
+        <tr><td>FE-17</td><td>批次与临期管理</td><td>P-10</td><td>BE-23</td><td><span class="tag m">M</span></td><td><code>admin/BatchManage.vue</code>（到期排序、临期筛选、入库表单）；商品详情展示最近到期日</td></tr>
+        <tr><td>FE-18</td><td>低库存预警</td><td>P-11</td><td>BE-24</td><td><span class="tag s">S</span></td><td>后台角标；<code>admin/StockAlert.vue</code>；<code>ProductManage.vue</code> 阈值字段</td></tr>
+        <tr><td>FE-19</td><td>售后增强 UI</td><td>P-12</td><td>BE-25</td><td><span class="tag l">L</span></td><td>多图凭证、退货物流表单、<code>closed</code> 状态映射与时间轴、自动退款结果展示</td></tr>
+        <tr><td>FE-20</td><td>店员账号管理页</td><td>G-06</td><td>BE-26</td><td><span class="tag m">M</span></td><td><code>admin/StaffManage.vue</code>；门店下拉（E-03 修复后）、停用二次确认、重置密码</td></tr>
+        <tr><td>FE-21</td><td>会员中心 / 优惠券 / 结算选券</td><td>G-01</td><td>BE-28</td><td><span class="tag l">L</span></td><td><code>views/Member.vue</code>、<code>views/Coupons.vue</code>、结算页选券与积分抵扣；后台券管理</td></tr>
+        <tr><td>FE-22</td><td>收藏与晒单</td><td>G-04</td><td>BE-30</td><td><span class="tag m">M</span></td><td>商品卡/详情收藏按钮；<code>views/Favorites.vue</code>；<code>views/WriteReview.vue</code>；商品详情晒单区；后台审核</td></tr>
+        <tr><td>FE-23</td><td>经营指标看板</td><td>G-05</td><td>BE-31</td><td><span class="tag l">L</span></td><td><code>admin/Dashboard.vue</code>：5 个指标卡 + 趋势（纯 CSS/SVG）、时间窗与门店筛选、CSV 导出</td></tr>
+        <tr><td>FE-24</td><td>审计日志页</td><td>G-07</td><td>BE-32</td><td><span class="tag m">M</span></td><td><code>admin/AuditLog.vue</code>：筛选、分页、详情抽屉（前后 diff 高亮）</td></tr>
+        <tr><td>FE-25</td><td>组合套餐购买页</td><td>G-02</td><td>BE-33</td><td><span class="tag l">L</span></td><td><code>views/PackageDetail.vue</code>、可售提示、下单后两张单相互标注</td></tr>
+        <tr><td>FE-26</td><td>订阅管理</td><td>G-03</td><td>BE-34</td><td><span class="tag m">M</span></td><td><code>views/Subscriptions.vue</code> 暂停/恢复/取消；商品详情"订阅"入口</td></tr>
+        <tr><td>FE-27</td><td>后台菜单与路由分组</td><td>D / 全量</td><td>FE-07~FE-26 陆续</td><td><span class="tag m">M</span></td><td><code>AdminLayout.vue</code> 分组（服务/商品/售后/运营/设置）；路由守卫按角色；深链刷新自测</td></tr>
+        <tr><td>FE-28</td><td>部署相关前端产物校验</td><td>D-02/D-03</td><td>OPS-02/03</td><td><span class="tag s">S</span></td><td><code>client/.dockerignore</code>；确认 <code>base</code> 为 <code>/</code>、静态路径无绝对域名；构建产物深链可被 Nginx 回退</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="t6">6. 测试任务（QA）</h2>
+    <p>测试不是"最后跑一遍"：<strong>QA-01 必须在 BE-04 之前准备好</strong>（先把 30 个既有用例搬到 MySQL 上跑红，再逐个修绿），这是迁移期唯一可靠的等价性证据。</p>
+    <table class="task">
+      <thead><tr><th>编号</th><th>任务</th><th>关联需求</th><th>依赖</th><th>规模</th><th>验收锚点 / 做法</th></tr></thead>
+      <tbody>
+        <tr><td>QA-01</td><td>迁移等价回归（既有 30 用例）</td><td>MIG</td><td>BE-36</td><td><span class="tag l">L</span></td><td>7 文件 30 用例在 MySQL 全绿；不写仓库 db 文件；失败项逐个定位到方言/事务/类型</td></tr>
+        <tr><td>QA-02</td><td>接口契约快照对比</td><td>MIG/MIG-P1</td><td>QA-01</td><td><span class="tag m">M</span></td><td>迁移前抓 12 个核心响应，迁移后同参重放；差异仅允许金额字段</td></tr>
+        <tr><td>QA-03</td><td>金额不变量</td><td>E-01</td><td>BE-08</td><td><span class="tag m">M</span></td><td>明细之和=总额、退款≤实付、分摊余数、历史迁移金额</td></tr>
+        <tr><td>QA-04</td><td>多进程并发（下单/预约/绑笼）</td><td>MIG/E-05</td><td>BE-36</td><td><span class="tag l">L</span></td><td>2 进程 × 20 次；库存不为负；房态不超卖；无死锁 500</td></tr>
+        <tr><td>QA-05</td><td>唯一约束与错误码映射</td><td>MIG §3.3-10/11</td><td>BE-05</td><td><span class="tag m">M</span></td><td><code>ER_DUP_ENTRY</code>→409；生成列唯一键；售后同订单行并发</td></tr>
+        <tr><td>QA-06</td><td>种子幂等与迁移数据校验</td><td>MIG/AC-DB-08/10</td><td>BE-35</td><td><span class="tag m">M</span></td><td>连续启动两次数量不变；行数/金额/抽样/孤儿/冲突预检报告</td></tr>
+        <tr><td>QA-07</td><td>时区与日期边界</td><td>MIG-P5/AC-DB-09</td><td>BE-05</td><td><span class="tag m">M</span></td><td>UTC 存储、Asia/Shanghai 业务日、23:30 边界、48h 档、7 天档</td></tr>
+        <tr><td>QA-08</td><td>回滚演练</td><td>MIG §3.7/AC-DB-11</td><td>BE-35、OPS-09</td><td><span class="tag m">M</span></td><td>R1 代码回滚 30 分钟内可用；R2 反向导出差异报告</td></tr>
+        <tr><td>QA-09</td><td>前端组件测试</td><td>E-05/AC-E-16/17</td><td>FE-06</td><td><span class="tag m">M</span></td><td>日期禁用矩阵、空预约全禁用、<code>excludeBookingId</code></td></tr>
+        <tr><td>QA-10</td><td>通知与疫苗提醒</td><td>B-16/B-18</td><td>BE-14</td><td><span class="tag m">M</span></td><td>三类事件、幂等、越权、阈值边界、改期重算</td></tr>
+        <tr><td>QA-11</td><td>日报权限与唯一</td><td>B-17</td><td>BE-13</td><td><span class="tag s">S</span></td><td>同日 409、非在住 400、URL 白名单、跨用户 404</td></tr>
+        <tr><td>QA-12</td><td>附加服务计价与退款</td><td>B-19</td><td>BE-15</td><td><span class="tag m">M</span></td><td>三种计价、快照不变、定金基数、取消退款</td></tr>
+        <tr><td>QA-13</td><td>改签占用一致性</td><td>B-20</td><td>BE-16</td><td><span class="tag m">M</span></td><td>释放/占用双向核对、失败回滚、差价、状态守卫</td></tr>
+        <tr><td>QA-14</td><td>评价</td><td>B-21</td><td>BE-17</td><td><span class="tag s">S</span></td><td>仅 completed、一单一评、均分、隐藏</td></tr>
+        <tr><td>QA-15</td><td>SKU 与批次</td><td>P-07/P-10</td><td>BE-23</td><td><span class="tag l">L</span></td><td>默认 SKU 迁移、扣减、下架守卫、FEFO、过期过滤、库存一致性</td></tr>
+        <tr><td>QA-16</td><td>地址与运费</td><td>P-08</td><td>BE-21</td><td><span class="tag m">M</span></td><td>默认唯一、删除回退、三种计费、包邮边界、快照</td></tr>
+        <tr><td>QA-17</td><td>物流</td><td>P-09</td><td>BE-22</td><td><span class="tag s">S</span></td><td>发货必填、节点倒序、越权</td></tr>
+        <tr><td>QA-18</td><td>售后增强</td><td>P-12</td><td>BE-25</td><td><span class="tag m">M</span></td><td><code>closed</code> 终态、自动退款幂等、退货单号、多图凭证、重新申请</td></tr>
+        <tr><td>QA-19</td><td>低库存预警</td><td>P-11</td><td>BE-24</td><td><span class="tag s">S</span></td><td>等值边界、补货移出、下架过滤、每日幂等</td></tr>
+        <tr><td>QA-20</td><td>会员 / 券 / 积分</td><td>G-01</td><td>BE-28</td><td><span class="tag l">L</span></td><td>等级边界、叠加顺序、恒等式、并发领券、退款回滚</td></tr>
+        <tr><td>QA-21</td><td>指标口径核对</td><td>G-05</td><td>BE-31</td><td><span class="tag m">M</span></td><td>手工构造数据集核对 5 指标；取消单/退款/时区边界；与业务签字口径一致</td></tr>
+        <tr><td>QA-22</td><td>审计</td><td>G-07</td><td>BE-32</td><td><span class="tag s">S</span></td><td>写操作必留痕、GET 不记、脱敏、越权 403</td></tr>
+        <tr><td>QA-23</td><td>全链路演示脚本与部署冒烟</td><td>AC-DATA-02/AC-DEP</td><td>OPS-06、全部 P1</td><td><span class="tag m">M</span></td><td>脚本可从空库走完"建档→预约→入住→日报→离店→用品→售后→看板"；容器冒烟 3 断言</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="t7">7. 部署与运维任务（OPS）</h2>
+    <table class="task">
+      <thead><tr><th>编号</th><th>任务</th><th>覆盖需求</th><th>依赖</th><th>规模</th><th>关键交付 / 验收锚点</th></tr></thead>
+      <tbody>
+        <tr><td>OPS-01</td><td>后端 Dockerfile 与 .dockerignore</td><td>D-01</td><td>BE-07</td><td><span class="tag m">M</span></td><td>Node 20 Alpine、依赖层缓存、<code>npm ci --omit=dev</code>、非 root、HEALTHCHECK、迁移重试后启动（AC-DEP-08/09/11）</td></tr>
+        <tr><td>OPS-02</td><td>前端多阶段 Dockerfile</td><td>D-02</td><td>FE-28</td><td><span class="tag m">M</span></td><td>构建阶段产出 dist → <code>nginx:1.27-alpine</code>；运行镜像不含 Node 与源码；体积记录（AC-DEP-11）</td></tr>
+        <tr><td>OPS-03</td><td>Nginx 配置</td><td>D-03</td><td>FE-28</td><td><span class="tag m">M</span></td><td>try_files 回退、<code>/api</code> 反代与超时、<code>/healthz</code>、assets 长缓存、index no-store、gzip、安全头、<code>client_max_body_size</code>（AC-DEP-03/05/06/13）</td></tr>
+        <tr><td>OPS-04</td><td>docker-compose 编排</td><td>D-04</td><td>OPS-01/02/03</td><td><span class="tag m">M</span></td><td>三服务、healthcheck、<code>depends_on: service_healthy</code>、命名卷、shop-net、日志轮转、utf8mb4 与时区（AC-DEP-01/07）</td></tr>
+        <tr><td>OPS-05</td><td>环境变量样例与启动脚本</td><td>D-04/D-08</td><td>BE-01</td><td><span class="tag s">S</span></td><td><code>.env.example</code>、<code>.gitignore</code> 校验、迁移脚本重试、<code>npm run db:*</code> 脚本（AC-DEP-02/08）</td></tr>
+        <tr><td>OPS-06</td><td>本地冒烟脚本</td><td>D-05</td><td>OPS-04</td><td><span class="tag s">S</span></td><td><code>deploy/smoke.sh</code>：healthz、api 商品、深链 HTML、静态资源、gzip 五项断言（AC-DEP-03~06）</td></tr>
+        <tr><td>OPS-07</td><td>CI 构建与容器冒烟</td><td>D-05</td><td>OPS-06</td><td><span class="tag l">L</span></td><td>两镜像 build、<code>compose config -q</code>、起容器轮询健康、三断言、失败上传日志（AC-DEP-10）</td></tr>
+        <tr><td>OPS-08</td><td>部署说明</td><td>D-06</td><td>OPS-04~07</td><td><span class="tag m">M</span></td><td><code>docs/deployment.md</code>：前置、首次部署、升级、备份恢复、回滚、常见故障、变量端口清单（AC-DEP-12）</td></tr>
+        <tr><td>OPS-09</td><td>备份/恢复与回滚演练</td><td>D-06/MIG §3.7</td><td>OPS-04</td><td><span class="tag m">M</span></td><td><code>deploy/backup.sh</code>、<code>restore.sh</code>、演练记录；与 QA-08 联动</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="t8">8. 需求 ↔ 任务追溯</h2>
+    <p>用于评审时快速确认"每个需求都有实现与验证"。空白列为手工验收或由演示脚本覆盖。</p>
+    <table>
+      <thead><tr><th>需求项</th><th>后端</th><th>前端</th><th>测试</th><th>部署</th><th>关键 AC</th></tr></thead>
+      <tbody>
+        <tr><td>MIG（SQLite→MySQL）</td><td>BE-01~06、BE-35、BE-36</td><td>FE-01（金额联动）</td><td>QA-01~08、QA-23</td><td>OPS-05</td><td>AC-DB-01~12</td></tr>
+        <tr><td>E-01 金额整数分</td><td>BE-08</td><td>FE-01</td><td>QA-03</td><td>—</td><td>AC-E-01~05</td></tr>
+        <tr><td>E-02 门店地址必填</td><td>BE-09</td><td>FE-02</td><td>QA-02</td><td>—</td><td>AC-E-06~09</td></tr>
+        <tr><td>E-03 listStoresForAdmin</td><td>—</td><td>FE-03</td><td>QA-09</td><td>—</td><td>AC-E-10~12</td></tr>
+        <tr><td>E-04 文案与 AC-B-25</td><td>BE-10</td><td>FE-04</td><td>QA-04 + 手工</td><td>—</td><td>AC-E-13~15</td></tr>
+        <tr><td>E-05 T-07 测试</td><td>BE-36</td><td>FE-05、FE-06</td><td>QA-04、QA-09</td><td>—</td><td>AC-E-16~19</td></tr>
+        <tr><td>B-16 三类通知</td><td>BE-11、BE-12</td><td>FE-07</td><td>QA-10</td><td>—</td><td>AC-N-01~05</td></tr>
+        <tr><td>B-17 每日日报</td><td>BE-13</td><td>FE-08</td><td>QA-11</td><td>—</td><td>AC-B-26~30</td></tr>
+        <tr><td>B-18 疫苗提醒</td><td>BE-14</td><td>FE-09</td><td>QA-10</td><td>—</td><td>AC-N-06~09</td></tr>
+        <tr><td>B-19 附加服务</td><td>BE-15</td><td>FE-10</td><td>QA-12</td><td>—</td><td>AC-B-31~34</td></tr>
+        <tr><td>B-20 跨店改签</td><td>BE-16</td><td>FE-11</td><td>QA-13</td><td>—</td><td>AC-B-35~38</td></tr>
+        <tr><td>B-21 离店评价</td><td>BE-17</td><td>FE-12</td><td>QA-14</td><td>—</td><td>AC-B-39~42</td></tr>
+        <tr><td>P-07 SKU</td><td>BE-18、BE-19</td><td>FE-13</td><td>QA-15</td><td>—</td><td>AC-P-01~05</td></tr>
+        <tr><td>P-08 地址与运费</td><td>BE-20、BE-21</td><td>FE-14、FE-15</td><td>QA-16</td><td>—</td><td>AC-O-08~12</td></tr>
+        <tr><td>P-09 物流跟踪</td><td>BE-22</td><td>FE-16</td><td>QA-17</td><td>—</td><td>AC-O-13~15</td></tr>
+        <tr><td>P-10 批次与保质期</td><td>BE-23</td><td>FE-17</td><td>QA-15</td><td>—</td><td>AC-P-06~09</td></tr>
+        <tr><td>P-11 低库存预警</td><td>BE-24</td><td>FE-18</td><td>QA-19</td><td>—</td><td>AC-P-10~13</td></tr>
+        <tr><td>P-12 售后增强</td><td>BE-25</td><td>FE-19</td><td>QA-18</td><td>—</td><td>AC-AS-09~14</td></tr>
+        <tr><td>G-01 会员/积分/券</td><td>BE-27、BE-28</td><td>FE-21</td><td>QA-20</td><td>—</td><td>AC-G-01~05</td></tr>
+        <tr><td>G-02 组合套餐</td><td>BE-33</td><td>FE-25</td><td>QA-23</td><td>—</td><td>AC-G-06~08</td></tr>
+        <tr><td>G-03 主粮订阅</td><td>BE-34</td><td>FE-26</td><td>QA-23</td><td>—</td><td>AC-G-09~11</td></tr>
+        <tr><td>G-04 收藏与晒单</td><td>BE-29、BE-30</td><td>FE-22</td><td>手工 + QA-23</td><td>—</td><td>AC-G-12~14</td></tr>
+        <tr><td>G-05 经营指标</td><td>BE-31</td><td>FE-23</td><td>QA-21</td><td>—</td><td>AC-G-15~19</td></tr>
+        <tr><td>G-06 店员账号</td><td>BE-26</td><td>FE-20</td><td>手工（AC-AUTH-06~09）</td><td>—</td><td>AC-AUTH-06~09</td></tr>
+        <tr><td>G-07 审计日志</td><td>BE-32</td><td>FE-24</td><td>QA-22</td><td>—</td><td>AC-G-20~23</td></tr>
+        <tr><td>D-01~D-06 部署</td><td>BE-07</td><td>FE-27、FE-28</td><td>QA-23</td><td>OPS-01~09</td><td>AC-DEP-01~13</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="t9">9. 风险与缓解</h2>
+    <table>
+      <thead><tr><th>编号</th><th>风险</th><th>影响</th><th>缓解措施</th><th>责任线</th></tr></thead>
+      <tbody>
+        <tr><td>R-01</td><td>事务回调内仍使用全局连接</td><td>主流程回滚但回补/释放已提交，数据不可逆不一致，且用例很难发现</td><td>BE-04 统一改为 <code>tx</code> 参数；代码评审把"transaction 回调内出现全局 db"列为阻断项；QA-01 断言回滚后库内无残留</td><td>后端 + 评审</td></tr>
+        <tr><td>R-02</td><td>Express 4 不捕获异步异常</td><td>接口挂起直至超时，前端表现为"无响应"</td><td><code>asyncRoute</code> 全覆盖；增加"每个路由至少一条异常用例"；<code>unhandledRejection</code> 日志告警</td><td>后端</td></tr>
+        <tr><td>R-03</td><td>金额改造遗漏（部分仍用元）</td><td>前端金额放大 100 倍或缩小 100 倍，属严重资损级展示错误</td><td>BE-08/FE-01 同批交付；全库搜索 <code>price</code>/<code>total_amount</code> 残留；QA-03 逐页金额断言；契约快照对比</td><td>前端 + 后端 + 测试</td></tr>
+        <tr><td>R-04</td><td>部分唯一索引改写不等价</td><td>同一订单行可重复申请售后，或合法重开被误拦</td><td>生成列表达式评审 + QA-05 并发用例；P-12 增 <code>closed</code> 时回归生成列</td><td>后端</td></tr>
+        <tr><td>R-05</td><td>测试库共享导致并发用例互相清库</td><td>CI 随机失败，团队对流水线失去信任</td><td>每进程独立 schema + 唯一前缀；并发 job 与主 job 分离；失败上传 schema 名与日志</td><td>测试</td></tr>
+        <tr><td>R-06</td><td>存量脏数据（空地址、金额小数位、时间格式）</td><td>迁移中断或静默丢失</td><td>BE-35 先 <code>--dry-run</code> 出告警清单；非法值转 NULL 并登记；人工确认后再正式迁移</td><td>后端 + 需求</td></tr>
+        <tr><td>R-07</td><td><code>dateStrings</code>/时区配置缺失</td><td>日期比较失效，出现"昨天还能预约、今天不行"的偶发缺陷</td><td>连接配置固化在 BE-01；QA-07 固定 UTC 与上海日期双断言；禁止业务 SQL 计算"今天"</td><td>后端</td></tr>
+        <tr><td>R-08</td><td>容器启动顺序抖动</td><td>api 先起连不上库，反复重启或空表对外服务</td><td>compose healthcheck + 迁移重试 + 迁移失败即退出；AC-DEP-09 专门覆盖</td><td>运维</td></tr>
+        <tr><td>R-09</td><td>Nginx/浏览器缓存导致发版不生效</td><td>用户看到旧版前端，误报缺陷</td><td><code>index.html</code> no-store；assets 带 hash 长缓存；发版后冒烟校验入口文件 hash 变化</td><td>运维 + 前端</td></tr>
+        <tr><td>R-10</td><td>通知/提醒重复或丢失</td><td>用户收到多条或收不到关键节点通知</td><td>幂等键 + 事务内写入；QA-10 覆盖重复触发与跨用户</td><td>后端</td></tr>
+        <tr><td>R-11</td><td>新增角色/权限回归不足</td><td>店员越权看到他人门店数据</td><td>BE-26 后跑既有 <code>authorization.test.js</code> 全量；新增写操作默认挂 <code>staffRequired/adminRequired</code>；QA-22 审计可反查</td><td>后端 + 测试</td></tr>
+        <tr><td>R-12</td><td>指标口径争议</td><td>看板数字与财务/运营预期不一致，返工</td><td>Q-18 先签字再实现；QA-21 用固定数据集对账；页面标注口径说明与"数据截至"</td><td>需求 + 后端</td></tr>
+        <tr><td>R-13</td><td>范围蔓延（P3 提前插入）</td><td>关键路径被拖慢，P1 无法按期收口</td><td>P3 任务不进 S1~S4；套餐/订阅需独立开关，可整体关闭</td><td>团队助理 + 需求</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="t10">10. 协作约定与完成定义</h2>
+    <h3>10.1 提交与评审</h3>
+    <ul>
+      <li><strong>契约先行</strong>：每个需求开工前先更新对应 <code>api-contract</code> 片段（路径、字段、错误码、<code>data</code> 结构），评审通过后再写代码。</li>
+      <li><strong>DDL 评审</strong>：所有建表/改表进入 <code>server/migrations/</code> 版本脚本，PR 中必须附"表结构变更说明 + 回滚方式"。</li>
+      <li><strong>事务检查</strong>：评审清单固定三项——① 事务内是否只用 <code>tx</code>；② 是否有条件更新/唯一键兜底；③ 失败是否整体回滚。</li>
+      <li><strong>金额检查</strong>：新增/修改金额字段必须为 <code>*_cents</code>，禁止 <code>/100</code> 往返与浮点累加。</li>
+      <li><strong>分支</strong>：沿用现有 <code>trae/agent-*</code> 分支与 PR 合并到 main，不直接推 main；合并前 CI 三 job + 部署 job 全绿。</li>
+    </ul>
+    <h3>10.2 单项任务完成定义</h3>
+    <ol>
+      <li>代码 + 迁移脚本 + 契约文档三者一致；</li>
+      <li>正向与失败分支测试均有；受影响的历史用例不回归；</li>
+      <li>前端 <code>build</code>、后端 <code>test</code>、前端 <code>test</code> 全绿；</li>
+      <li>该任务对应的 AC 可由他人在不看代码的情况下执行通过；</li>
+      <li>涉及用户可见行为的，演示脚本与 README 同步更新。</li>
+    </ol>
+    <h3>10.3 交接物</h3>
+    <table>
+      <thead><tr><th>角色</th><th>交给下一环的内容</th></tr></thead>
+      <tbody>
+        <tr><td>需求分析</td><td>需求文档定稿 + Q 结论回写 + AC 编号冻结 + 变更影响说明</td></tr>
+        <tr><td>后端</td><td>接口契约、迁移脚本、错误码、测试夹具、部署所需环境变量清单</td></tr>
+        <tr><td>前端</td><td>页面与路由清单、金额字段映射表、组件测试、构建产物校验结果</td></tr>
+        <tr><td>测试</td><td>用例清单与执行记录、并发/回滚演练报告、缺陷单与回归结论</td></tr>
+        <tr><td>运维</td><td>镜像与 compose 版本、部署说明、备份恢复演练记录、冒烟结果</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="t11">11. 变更记录</h2>
+    <table>
+      <thead><tr><th>版本</th><th>日期</th><th>变更</th></tr></thead>
+      <tbody>
+        <tr><td>v1.0</td><td>2026-12-16</td><td>首版：按 S0~S5 切片拆解迁移、工程收尾、寄养、用品、增长运营任务，含依赖图、追溯矩阵、风险与 DoD</td></tr>
+        <tr><td>v1.1</td><td>2026-12-16</td><td>范围补充：新增 OPS 任务线（OPS-01~09：后端/前端 Dockerfile、Nginx、compose、环境变量、冒烟、CI、部署说明、备份回滚）与 S3 部署切片、FE-28、BE-07；更新统计、依赖图与追溯矩阵</td></tr>
+        <tr><td>v1.2</td><td>2026-12-16</td><td>S0 标记冻结（13 项 Q 按默认值关闭，D-11~D-23）；新增 §2.1「S0 冻结结论与任务前置」，逐项列出受影响任务与前置变化；§3 关键路径与 §4 前置说明同步更新</td></tr>
+      </tbody>
+    </table>
+
+  </main>
+</div>
+
+<footer>
+  cc-shop-plan 下一阶段任务拆解 · v1.1 · 2026-12-16 · 上游需求见 <code>docs/next-stage-requirements.html</code> · 任务编号 BE/FE/QA/OPS，AC 与 Q 编号以需求文档为准
+</footer>
+
+</body>
+</html>

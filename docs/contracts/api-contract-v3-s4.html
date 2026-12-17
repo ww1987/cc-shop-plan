@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CC Shop API 契约 v3 · S4 运营闭环</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #ffffff; --ink: #1f2937; --muted: #64748b;
+    --line: #e2e8f0; --brand: #2563eb; --brand-soft: #eff6ff;
+    --warn: #b45309; --warn-soft: #fffbeb; --danger: #b91c1c; --danger-soft: #fef2f2;
+    --ok: #047857; --ok-soft: #ecfdf5; --code: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #f8fafc; color: var(--ink);
+    font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    background: linear-gradient(135deg, #0f172a, #1e3a8a 60%, #2563eb);
+    color: #fff; padding: 44px 32px 36px;
+  }
+  header h1 { margin: 0 0 10px; font-size: 28px; letter-spacing: .5px; }
+  header p { margin: 4px 0; color: #c7d2fe; }
+  .badges { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.28);
+    padding: 4px 12px; border-radius: 999px; font-size: 13px; color: #e0e7ff;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+  section {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 26px 28px; margin-bottom: 22px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+  }
+  h2 { margin: 0 0 14px; font-size: 21px; color: #0f172a; padding-bottom: 10px; border-bottom: 2px solid var(--brand-soft); }
+  h3 { margin: 24px 0 10px; font-size: 17px; color: #1e3a8a; }
+  h4 { margin: 18px 0 8px; font-size: 15px; color: #334155; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0 8px 22px; padding: 0; }
+  li { margin: 5px 0; }
+  code {
+    background: var(--code); border: 1px solid #e2e8f0; border-radius: 5px;
+    padding: 1px 6px; font-size: 13px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  pre {
+    background: #0f172a; color: #e2e8f0; padding: 16px 18px; border-radius: 10px;
+    overflow-x: auto; font-size: 13px; line-height: 1.6;
+  }
+  pre code { background: none; border: none; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 6px; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; color: #334155; font-weight: 600; white-space: nowrap; }
+  tbody tr:nth-child(even) { background: #fafbfc; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .new { background: var(--ok-soft); color: var(--ok); }
+  .del { background: var(--danger-soft); color: var(--danger); }
+  .keep { background: var(--brand-soft); color: var(--brand); }
+  .callout { border-left: 4px solid var(--brand); background: var(--brand-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+  .callout.warn { border-color: #f59e0b; background: var(--warn-soft); color: #78350f; }
+  .callout.danger { border-color: #ef4444; background: var(--danger-soft); color: #7f1d1d; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .toc { columns: 2; column-gap: 36px; }
+  .toc a { color: var(--brand); text-decoration: none; display: block; padding: 4px 0; }
+  .toc a:hover { text-decoration: underline; }
+  .method { font-weight: 700; font-family: ui-monospace, monospace; font-size: 12px; padding: 1px 7px; border-radius: 5px; color: #fff; }
+  .get { background: #0d9488; } .post { background: #2563eb; } .put { background: #d97706; } .delete { background: #dc2626; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 12px 0 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CC Shop API 契约 v3 · S4 运营闭环</h1>
+  <p>站内通知 · 寄养日报 · 疫苗提醒 · 附加服务 · 运费模板 · 低库存 · 售后 closed · 店员账号</p>
+  <div class="badges">
+    <span class="badge">契约版本：v3（增量，兼容 v2）</span>
+    <span class="badge">对应分支：p1/s4-backend</span>
+    <span class="badge">基线：origin/main@2bcb125</span>
+    <span class="badge">日期：2026-12-17</span>
+  </div>
+</header>
+<main>
+
+<section>
+  <h2>0. 阅读指引</h2>
+  <div class="toc">
+    <a href="#s1">1. 范围与冻结默认值</a>
+    <a href="#s2">2. 全局约定（沿用 v2）</a>
+    <a href="#s3">3. 数据结构变更</a>
+    <a href="#s4">4. 站内通知</a>
+    <a href="#s5">5. 疫苗到期提醒</a>
+    <a href="#s6">6. 寄养每日日报</a>
+    <a href="#s7">7. 附加服务与定金基数</a>
+    <a href="#s8">8. 用品运费模板</a>
+    <a href="#s9">9. 低库存预警</a>
+    <a href="#s10">10. 售后增强（closed）</a>
+    <a href="#s11">11. 店员账号管理</a>
+    <a href="#s12">12. 错误码与文案</a>
+    <a href="#s13">13. AC 对照与自测</a>
+    <a href="#s14">14. 不做范围</a>
+  </div>
+  <p class="muted">本文件是 S4（运营闭环）阶段的后端接口基线。凡与本文件冲突的旧文档，以本文件为准；未列出的接口与行为保持 v2 不变。</p>
+</section>
+
+<section id="s1">
+  <h2>1. 范围与冻结默认值</h2>
+  <p>本轮只做后端；前端（FE-07~FE-20）由前端任务另行实施。已完成 S2/S3 的能力（工程收尾、部署）不重复实现。</p>
+  <table>
+    <thead><tr><th>需求</th><th>任务</th><th>冻结结论</th><th>本契约落点</th></tr></thead>
+    <tbody>
+      <tr><td>B-16 预约/入住/离店通知</td><td>BE-11、BE-12</td><td>D-21 仅站内通知，不接短信/微信/邮件</td><td>§4</td></tr>
+      <tr><td>B-17 每日照片日报</td><td>BE-13</td><td>D-17 照片仅 URL；允许补写最近 3 天</td><td>§6</td></tr>
+      <tr><td>B-18 疫苗到期提醒</td><td>BE-14</td><td>D-18 30/7/0 天各一次 + 过期再提醒一次；无定时任务</td><td>§5</td></tr>
+      <tr><td>B-19 附加服务</td><td>BE-15</td><td>D-19 附加服务计入定金基数，总额/尾款/取消退款同口径</td><td>§7</td></tr>
+      <tr><td>P-08 运费模板</td><td>BE-21</td><td>D-14 三种计费并存 + 偏远区域加价；D-15 退款不退运费</td><td>§8</td></tr>
+      <tr><td>P-11 低库存</td><td>BE-24</td><td>D-20 全局阈值 10 + 单品覆盖，仅站内每日汇总</td><td>§9</td></tr>
+      <tr><td>P-12 售后增强</td><td>BE-25</td><td>D-16 closed 后可重新申请；凭证仅 URL；D-15 不退运费</td><td>§10</td></tr>
+      <tr><td>G-06 店员账号</td><td>BE-26</td><td>users.status；停用即时失效；仅 admin 可管理</td><td>§11</td></tr>
+    </tbody>
+  </table>
+  <div class="callout">
+    <strong>兼容性：</strong>v2 已发布的路径、方法、鉴权、状态码、响应包裹、<code>*_cents</code> 金额口径全部保持。v3 只新增字段/接口；唯一的行为变更是售后新增 <code>closed</code> 终态与自动退款，以及运费计入 <code>orders.total_cents</code>（仅在存在启用模板时）。
+  </div>
+</section>
+
+<section id="s2">
+  <h2>2. 全局约定（沿用 v2）</h2>
+  <ul>
+    <li>响应包裹：成功 <code>{ code: 0, data }</code>；失败 <code>{ code, message, data? }</code>，HTTP 状态码与 <code>code</code> 一致。</li>
+    <li>金额：<strong>响应</strong>一律整数分、字段名以 <code>_cents</code> 结尾；<strong>请求体</strong>金额仍以「元」提交，最多两位小数、不能为负。</li>
+    <li>事务：所有写操作使用 <code>db.withTransaction</code>，事务内统一使用回调传入的 <code>tx</code>；通知、审计、状态变更与主业务同事务。</li>
+    <li>鉴权：<code>Authorization: Bearer &lt;token&gt;</code>；角色与账号状态每次请求以数据库为准。</li>
+    <li>时间：DATETIME 存 UTC；日期为 <code>YYYY-MM-DD</code>；「今天」按 Asia/Shanghai 自然日。</li>
+    <li>分页：<code>page</code> 从 1 开始，<code>pageSize</code> 有上限；列表返回 <code>{ list, total, page, pageSize }</code>。</li>
+    <li>越权：用户侧跨用户、店员侧跨门店统一返回 <strong>404</strong>，不泄露资源是否存在。</li>
+  </ul>
+</section>
+
+<section id="s3">
+  <h2>3. 数据结构变更（迁移 003）</h2>
+  <h3>3.1 新表</h3>
+  <table>
+    <thead><tr><th>表</th><th>关键字段</th><th>约束</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>notifications</code></td>
+        <td>user_id、type、title、body、ref_type、ref_id、dedupe_key、read_at、created_at</td>
+        <td><code>UNIQUE(user_id, dedupe_key)</code>；user_id 外键级联删除；索引 <code>(user_id, read_at, id)</code></td>
+      </tr>
+      <tr>
+        <td><code>boarding_daily_reports</code></td>
+        <td>booking_id、store_id、report_date、content、photo_urls(JSON)、eating、drinking、poop、spirit、created_by、created_at、updated_at</td>
+        <td><code>UNIQUE(booking_id, report_date)</code>；booking 外键级联删除</td>
+      </tr>
+      <tr>
+        <td><code>boarding_services</code></td>
+        <td>name、description、pricing_type、price_cents、pet_species、status、created_at</td>
+        <td><code>UNIQUE(name)</code>；pricing_type ∈ per_stay/per_night/per_unit；status ∈ active/inactive</td>
+      </tr>
+      <tr>
+        <td><code>boarding_order_items</code></td>
+        <td>booking_id、service_id、service_name、pricing_type、unit_price_cents、quantity、amount_cents</td>
+        <td>booking 外键级联删除；service_id 置空；下单价快照</td>
+      </tr>
+      <tr>
+        <td><code>freight_templates</code></td>
+        <td>name、calc_type、first_unit、additional_step、first_unit_cents、additional_unit_cents、free_over_cents、is_default、status</td>
+        <td>calc_type ∈ by_piece/by_weight/free_over；first_unit &gt; 0；additional_step &gt; 0</td>
+      </tr>
+      <tr>
+        <td><code>freight_template_regions</code></td>
+        <td>template_id、province、surcharge_cents</td>
+        <td><code>UNIQUE(template_id, province)</code>；template 外键级联删除</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3>3.2 既有表新增列</h3>
+  <table>
+    <thead><tr><th>表</th><th>列</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>users</code></td><td><code>status VARCHAR(10) NOT NULL DEFAULT 'active'</code></td><td>active / disabled；停用后旧 token 立即 401</td></tr>
+      <tr><td><code>products</code></td><td><code>low_stock_threshold INT NULL</code></td><td>单品覆盖阈值，NULL 用全局默认 10</td></tr>
+      <tr><td><code>products</code></td><td><code>weight_g INT NOT NULL DEFAULT 0</code></td><td>按重量计费的重量来源（克）</td></tr>
+      <tr><td><code>orders</code></td><td><code>freight_cents BIGINT UNSIGNED NOT NULL DEFAULT 0</code></td><td>运费；<code>total_cents = 商品金额 + 运费</code></td></tr>
+      <tr><td><code>orders</code></td><td><code>province VARCHAR(40) NOT NULL DEFAULT ''</code></td><td>下单省份，用于偏远加价判定</td></tr>
+      <tr><td><code>boarding_bookings</code></td><td><code>services_total_cents BIGINT UNSIGNED NOT NULL DEFAULT 0</code></td><td>附加服务合计；定金基数 = 房费 + 附加合计</td></tr>
+      <tr><td><code>after_sales</code></td><td><code>return_carrier VARCHAR(50) NULL</code>、<code>return_tracking_no VARCHAR(32) NULL</code></td><td>退货物流</td></tr>
+      <tr><td><code>after_sales</code></td><td><code>evidence_urls JSON NULL</code>、<code>closed_at DATETIME NULL</code></td><td>多图凭证（1~3 张）与关闭时间</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    生成列 <code>active_item_flag</code> 表达式<strong>保持</strong> <code>status IN ('applied','approved','refunded')</code>：<code>closed</code> 不占用唯一键，关闭后允许重新申请（AC-AS-14）。
+  </div>
+</section>
+
+<section id="s4">
+  <h2>4. 站内通知（B-16 / BE-11、BE-12）</h2>
+  <h3>4.1 通知类型</h3>
+  <table>
+    <thead><tr><th>type</th><th>触发时点</th><th>幂等键 dedupe_key</th></tr></thead>
+    <tbody>
+      <tr><td><code>booking_confirmed</code></td><td>定金支付成功（pending_payment → confirmed）</td><td><code>booking:{id}:confirmed</code></td></tr>
+      <tr><td><code>booking_checked_in</code></td><td>门店办理入住（confirmed → checked_in）</td><td><code>booking:{id}:checked_in</code></td></tr>
+      <tr><td><code>booking_checked_out</code></td><td>门店办理离店（checked_in → checked_out）</td><td><code>booking:{id}:checked_out</code></td></tr>
+      <tr><td><code>booking_cancelled</code></td><td>用户取消 / 门店未到店</td><td><code>booking:{id}:cancelled</code></td></tr>
+      <tr><td><code>booking_rejected</code></td><td>门店拒单</td><td><code>booking:{id}:rejected</code></td></tr>
+      <tr><td><code>vaccine_expiring</code></td><td>疫苗 30/7/0 天与过期</td><td><code>pet:{id}:vaccine:{date}:{30|7|0|expired}</code></td></tr>
+      <tr><td><code>after_sale_update</code></td><td>售后审批/拒绝/退款/关闭/填写退货物流</td><td><code>after_sale:{id}:{status}</code></td></tr>
+      <tr><td><code>low_stock_digest</code></td><td>管理员每日首次进入预警列表</td><td><code>low_stock:digest:{YYYY-MM-DD}</code></td></tr>
+    </tbody>
+  </table>
+  <p>通知为单条 INSERT，使用 <code>ON DUPLICATE KEY UPDATE id = id</code> 保证幂等；写入失败只记录日志，<strong>不回滚主流程</strong>。保留 90 天，清理不在本期。</p>
+
+  <h3>4.2 接口</h3>
+  <h4><span class="method get">GET</span> /api/notifications</h4>
+  <p>鉴权：登录用户。查询：<code>page</code>、<code>pageSize</code>（默认 20，上限 50）、<code>unread=1</code>（仅未读）。</p>
+  <pre><code>{
+  "code": 0,
+  "data": {
+    "list": [{
+      "id": 12,
+      "type": "booking_checked_in",
+      "title": "宠物已入住",
+      "body": "「毛毛」已入住爪爪寄养·静安店，笼位 01，预计 2026-12-22 离店。",
+      "ref_type": "boarding_booking",
+      "ref_id": 8,
+      "read_at": null,
+      "created_at": "2026-12-17 03:20:00"
+    }],
+    "total": 1,
+    "page": 1,
+    "pageSize": 20,
+    "unread_count": 1
+  }
+}</code></pre>
+
+  <h4><span class="method get">GET</span> /api/notifications/unread-count</h4>
+  <pre><code>{ "code": 0, "data": { "unread_count": 3 } }</code></pre>
+
+  <h4><span class="method get">GET</span> /api/notifications/:id</h4>
+  <p>仅本人可见；跨用户 404。返回单条通知对象。</p>
+
+  <h4><span class="method post">POST</span> /api/notifications/:id/read</h4>
+  <p>单条已读，幂等；已读再次调用仍 200。</p>
+  <pre><code>{ "code": 0, "data": { "id": 12, "read_at": "2026-12-17 03:30:00", "unread_count": 2 } }</code></pre>
+
+  <h4><span class="method post">POST</span> /api/notifications/read-all</h4>
+  <pre><code>{ "code": 0, "data": { "updated": 2, "unread_count": 0 } }</code></pre>
+
+  <h3>4.3 事件正文要点</h3>
+  <ul>
+    <li>入住：正文含门店名、笼位编号、预计离店日（AC-N-02）。</li>
+    <li>离店：正文含尾款金额（元，两位小数）与支付入口提示；未结清也发送（AC-N-03）。</li>
+    <li>重复支付返回 400 且不产生第二条通知（AC-N-01 / N-05）。</li>
+  </ul>
+</section>
+
+<section id="s5">
+  <h2>5. 疫苗到期提醒（B-18 / BE-14）</h2>
+  <ul>
+    <li>基准：<code>pets.vaccinated_until</code>；阈值 30 / 7 / 0 天，各生成 1 条；过期后再生成 1 条「疫苗已过期，暂不可预约」。</li>
+    <li>无定时任务：用户访问 <code>GET /api/pets</code> 或 <code>GET /api/pets/:id</code> 时惰性扫描<strong>本用户</strong>；扫描失败只记日志，不影响列表返回。</li>
+    <li>取「已到达的最紧阈值」生成：例如剩余 25 天只生成 30 天档，剩余 5 天只生成 7 天档，避免一次补发多条。</li>
+    <li>幂等键含到期日与阈值；修改疫苗日期后按新日期重新计时，旧提醒保留。</li>
+    <li>提醒只做提示，不改变 BR-05 硬校验（疫苗到期日 ≥ 离店日，接口仍 400）。</li>
+  </ul>
+  <h3>5.1 宠物出参新增（兼容增量）</h3>
+  <pre><code>{
+  "id": 1, "name": "毛毛", "vaccinated_until": "2027-01-16",
+  "vaccine_days_left": 30,
+  "vaccine_status": "expiring"   // valid | expiring | expired
+}</code></pre>
+  <p><code>expiring</code> = 剩余 0~7 天；<code>expired</code> = 已过期；其余 <code>valid</code>。</p>
+  <p>接口：<code>GET /api/notifications?unread=1</code> 中按 <code>type=vaccine_expiring</code> 展示（AC-N-06~N-09）。</p>
+</section>
+
+<section id="s6">
+  <h2>6. 寄养每日日报（B-17 / BE-13）</h2>
+  <h3>6.1 规则</h3>
+  <ul>
+    <li>仅 <code>checked_in</code> 的预约可写；同一预约同一自然日最多 1 条，重复提交 409「今日日报已提交」。</li>
+    <li><code>report_date</code> 允许补写最近 3 天：<code>[今天-3, 今天]</code>，且不得早于入住日、不得晚于离店日。</li>
+    <li>文字必填 ≤ 500 字；照片 URL 1~3 张，仅 http/https 绝对链接；结构化项为可选枚举。</li>
+    <li>店员仅能操作本门店预约（admin 不限），跨店/跨用户统一 404。</li>
+    <li>离店后日报保留只读；预约取消/拒单不产生日报。</li>
+  </ul>
+  <h3>6.2 店员接口</h3>
+  <h4><span class="method get">GET</span> /api/staff/boarding/bookings/:id/daily-reports</h4>
+  <p>返回该预约日报，按 <code>report_date</code> 倒序。</p>
+  <h4><span class="method post">POST</span> /api/staff/boarding/bookings/:id/daily-reports</h4>
+  <pre><code>{
+  "reportDate": "2026-12-17",          // 可选，默认今天
+  "content": "今天食欲很好，遛弯 2 次。",
+  "photoUrls": ["https://example.com/a.jpg"],
+  "eating": "good",                    // good | normal | poor | refused
+  "drinking": "normal",                // good | normal | poor
+  "poop": "normal",                    // normal | soft | hard | none
+  "spirit": "good"                     // good | normal | poor
+}</code></pre>
+  <p>成功返回日报对象；非法照片地址返回 400「照片地址必须是合法的 http/https 链接」。</p>
+  <h4><span class="method put">PUT</span> /api/staff/boarding/bookings/:id/daily-reports/:reportId</h4>
+  <p>修改已提交日报的正文/照片/结构化项（不可改 report_date）；仍在 <code>[今天-3, 今天]</code> 才允许，否则 400。</p>
+  <h3>6.3 用户接口</h3>
+  <h4><span class="method get">GET</span> /api/boarding/bookings/:id/daily-reports</h4>
+  <p>仅本人预约；跨用户 404，不返回正文与照片。</p>
+  <h3>6.4 日报对象</h3>
+  <pre><code>{
+  "id": 5,
+  "booking_id": 8,
+  "report_date": "2026-12-17",
+  "content": "今天食欲很好，遛弯 2 次。",
+  "photo_urls": ["https://example.com/a.jpg"],
+  "eating": "good", "drinking": "normal", "poop": "normal", "spirit": "good",
+  "created_by": 3,
+  "creator_name": "staff",
+  "created_at": "2026-12-17 09:10:00",
+  "updated_at": "2026-12-17 09:10:00"
+}</code></pre>
+  <p>预约详情（用户与门店）额外返回 <code>daily_reports</code> 数组，按日期倒序（AC-B-30）。</p>
+</section>
+
+<section id="s7">
+  <h2>7. 附加服务与定金基数（B-19 / BE-15）</h2>
+  <div class="callout warn">S2 未实现附加服务，本轮按 B-19 全量补齐。D-19：附加服务计入定金基数。</div>
+  <h3>7.1 服务目录</h3>
+  <table>
+    <thead><tr><th>字段</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>name</td><td>≤ 60 字，唯一</td></tr>
+      <tr><td>pricing_type</td><td><code>per_stay</code> 每次 / <code>per_night</code> 每晚 / <code>per_unit</code> 按数量</td></tr>
+      <tr><td>price_cents</td><td>单价（分）</td></tr>
+      <tr><td>pet_species</td><td><code>dog</code> / <code>cat</code> / <code>other</code> / <code>all</code></td></tr>
+      <tr><td>status</td><td>active / inactive（下架后历史预约不受影响）</td></tr>
+    </tbody>
+  </table>
+  <h4><span class="method get">GET</span> /api/boarding/services?species=cat</h4>
+  <p>登录用户；仅返回启用且适用物种匹配的服务（species 缺省返回全部启用项）。</p>
+  <h4>后台目录（admin）</h4>
+  <ul>
+    <li><span class="method get">GET</span> /api/admin/boarding/services —— 含停用项</li>
+    <li><span class="method post">POST</span> /api/admin/boarding/services —— 请求 <code>{ name, description?, pricingType, price, petSpecies?, status? }</code></li>
+    <li><span class="method put">PUT</span> /api/admin/boarding/services/:id</li>
+    <li><span class="method delete">DELETE</span> /api/admin/boarding/services/:id —— 软下架（status=inactive）</li>
+  </ul>
+  <h3>7.2 创建预约选择服务</h3>
+  <pre><code>POST /api/boarding/bookings
+{
+  "roomTypeId": 1, "petId": 2,
+  "checkInDate": "2026-12-20", "checkOutDate": "2026-12-22",
+  "services": [{ "serviceId": 1, "quantity": 5 }, { "serviceId": 2 }]
+}</code></pre>
+  <ul>
+    <li>数量：<code>per_night</code> = 晚数；<code>per_stay</code> = 1；<code>per_unit</code> = 用户填写 1~10。</li>
+    <li>金额：附加合计 = Σ(单价 × 数量)；<code>total_cents</code> = <code>room_total_cents</code> + <code>services_total_cents</code>；定金 = 总额 × 30%。</li>
+    <li>服务停用、物种不匹配、数量非法 → 400；同一服务重复提交按合并数量处理（仍受 1~10 约束）。</li>
+    <li>下单项快照：名称、单价、计价方式、数量、金额；后台改价不影响历史预约（AC-B-32）。</li>
+  </ul>
+  <h3>7.3 预约出参新增</h3>
+  <pre><code>{
+  "room_total_cents": 40000,
+  "services_total_cents": 16000,
+  "total_cents": 56000,
+  "deposit_cents": 16800,
+  "services": [
+    { "service_id": 2, "service_name": "遛弯", "pricing_type": "per_night",
+      "unit_price_cents": 3000, "quantity": 2, "amount_cents": 6000 },
+    { "service_id": 1, "service_name": "喂药", "pricing_type": "per_unit",
+      "unit_price_cents": 2000, "quantity": 5, "amount_cents": 10000 }
+  ]
+}</code></pre>
+  <p>取消退款仍按「已付定金 × 档位比例」，附加服务不单独退（AC-B-33）；离店尾款 = 房费 + 附加合计 + 超期加收 − 已付。</p>
+</section>
+
+<section id="s8">
+  <h2>8. 用品运费模板（P-08 / BE-21）</h2>
+  <h3>8.1 计费方式</h3>
+  <table>
+    <thead><tr><th>calc_type</th><th>公式</th><th>单位</th></tr></thead>
+    <tbody>
+      <tr><td><code>by_piece</code></td><td>首件价 + ceil(max(0, 件数 − first_unit) / additional_step) × 续件价</td><td>件</td></tr>
+      <tr><td><code>by_weight</code></td><td>首重价 + ceil(max(0, 总重kg − first_unit) / additional_step) × 续重价</td><td>kg（商品 weight_g 汇总）</td></tr>
+      <tr><td><code>free_over</code></td><td>商品金额 ≥ free_over_cents 时 0，否则 first_unit_cents</td><td>分</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>偏远加价：地址省份命中模板区域规则时，在计费结果上<strong>加收</strong> <code>surcharge_cents</code>（包邮订单同样加收）。</li>
+    <li>四舍五入到分；包邮边界为「≥ 阈值即包邮」。</li>
+    <li>无启用模板时运费为 0，保持 v2 行为。</li>
+    <li>运费落 <code>orders.freight_cents</code>；<code>total_cents = 商品金额 + 运费</code>。退款不退运费（D-15）。</li>
+  </ul>
+  <h3>8.2 后台模板 CRUD（admin）</h3>
+  <ul>
+    <li><span class="method get">GET</span> /api/admin/freight-templates —— 含 <code>regions</code> 数组</li>
+    <li><span class="method post">POST</span> /api/admin/freight-templates</li>
+    <li><span class="method put">PUT</span> /api/admin/freight-templates/:id</li>
+    <li><span class="method delete">DELETE</span> /api/admin/freight-templates/:id —— 软停用</li>
+  </ul>
+  <pre><code>POST /api/admin/freight-templates
+{
+  "name": "默认运费",
+  "calcType": "by_piece",
+  "firstUnit": 1, "additionalStep": 1,
+  "firstUnitPrice": 8, "additionalUnitPrice": 3,
+  "freeOverAmount": 0,
+  "isDefault": true,
+  "remoteRegions": [
+    { "province": "新疆", "surchargeCents": 800 },
+    { "province": "西藏", "surchargeCents": 1200 }
+  ]
+}</code></pre>
+  <p class="muted">请求金额字段仍为「元」；响应统一返回 <code>first_unit_cents</code>、<code>additional_unit_cents</code>、<code>free_over_cents</code>、<code>regions[].surcharge_cents</code>。</p>
+  <h3>8.3 下单</h3>
+  <pre><code>POST /api/orders
+{ "address": "上海市静安区测试路 1 号", "province": "上海" }
+
+响应 data:
+{
+  "goods_cents": 5970,
+  "freight_cents": 800,
+  "total_cents": 6770,
+  "province": "上海"
+}</code></pre>
+  <p><code>goods_cents</code> 为订单商品金额（新增只读字段）；<code>province</code> 缺省为空字符串，不做偏远加价。</p>
+  <h3>8.4 实时运费报价（只读）</h3>
+  <h4><span class="method get">GET</span> /api/freight/quote</h4>
+  <p>公开只读接口，供购物车与结算页实时展示运费，不写库。</p>
+  <table>
+    <thead><tr><th>查询参数</th><th>必填</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>province</code></td><td>否</td><td>收货省份，≤ 40 字；为空或未命中区域规则时不做偏远加价</td></tr>
+      <tr><td><code>goodsCents</code></td><td>是</td><td>商品金额（整数分，≥ 0）</td></tr>
+      <tr><td><code>count</code></td><td>否</td><td>商品件数（整数，≥ 0）；按件模板未传时按 0 件、不计首件运费</td></tr>
+      <tr><td><code>weightGram</code></td><td>否</td><td>商品总重量（整数克，≥ 0）；按重量模板未传时按 0kg、不计首重运费</td></tr>
+    </tbody>
+  </table>
+  <pre><code>GET /api/freight/quote?province=新疆&goodsCents=3000&count=3
+
+{
+  "code": 0,
+  "data": {
+    "goods_cents": 3000,
+    "freight_cents": 2200,
+    "total_cents": 5200,
+    "free_shipping": false,
+    "remote": true,
+    "rule_name": "默认按件运费",
+    "free_over_cents": null,
+    "free_shipping_gap_cents": null,
+    "message": null
+  }
+}</code></pre>
+  <ul>
+    <li>模板选择规则与下单一致：启用的默认模板优先，否则取最近启用的模板。</li>
+    <li><code>free_shipping = freight_cents === 0</code>；偏远加价会使包邮订单运费大于 0，此时为 <code>false</code>。</li>
+    <li><code>remote</code> 表示省份命中当前模板的偏远区域规则；<code>rule_name</code> 为模板名称。</li>
+    <li><code>free_over_cents</code>：当前满额包邮模板的门槛（分）。仅 <code>calc_type = free_over</code> 且门槛大于 0 时返回，其余模板（按件/按重量/未配置）为 <code>null</code>。</li>
+    <li><code>free_shipping_gap_cents</code>：按商品金额计算的距包邮差额（分），<code>max(0, free_over_cents - goods_cents)</code>。已达标（含刚好等于门槛）为 <code>0</code>；无包邮门槛或非包邮模板为 <code>null</code>；偏远加价不影响该差额。</li>
+    <li>未配置启用模板：<code>freight_cents = 0</code>、<code>total_cents = goods_cents</code>、<code>free_shipping = true</code>、<code>rule_name = null</code>、<code>free_over_cents = null</code>、<code>free_shipping_gap_cents = null</code>，并在 <code>message</code> 返回「未配置启用的运费模板，当前按免运费处理」。</li>
+    <li>满额包邮达标时 <code>message = "已满足满额包邮条件"</code>；其余情况 <code>message = null</code>。</li>
+    <li>该报价仅用于展示；下单仍按同一模板在事务内重新计算并落库，避免报价与结算不一致。</li>
+  </ul>
+  <p class="muted">错误：缺少 <code>goodsCents</code> 或传入负数/非整数 → 400（<code>goodsCents不能为空</code> / <code>goodsCents必须是不小于 0 的整数</code>）；<code>count</code>、<code>weightGram</code> 非负整数校验同理；<code>province</code> 超长 → 400。</p>
+</section>
+
+<section id="s9">
+  <h2>9. 低库存预警（P-11 / BE-24）</h2>
+  <ul>
+    <li>阈值：<code>COALESCE(products.low_stock_threshold, LOW_STOCK_THRESHOLD)</code>，全局默认取环境变量 <code>LOW_STOCK_THRESHOLD</code>，缺省 10。</li>
+    <li><code>stock ≤ threshold</code> 即预警（等于也预警）；仅统计 <code>status='on_sale'</code>，下架/软删除不计入。</li>
+    <li>按缺口 <code>threshold − stock</code> 降序。</li>
+    <li>管理员每日首次访问预警列表时，为每个 admin 生成 1 条 <code>low_stock_digest</code> 通知，幂等键含日期（AC-P-13）。</li>
+  </ul>
+  <h4><span class="method get">GET</span> /api/admin/stock-alerts</h4>
+  <p>查询：<code>page</code>、<code>pageSize</code>。</p>
+  <pre><code>{
+  "code": 0,
+  "data": {
+    "list": [{
+      "id": 9, "name": "鸡肉干磨牙零食 200g",
+      "stock": 10, "threshold": 10, "shortage": 0,
+      "low_stock_threshold": null
+    }],
+    "total": 1, "page": 1, "pageSize": 20,
+    "alert_count": 1, "threshold_default": 10
+  }
+}</code></pre>
+  <h4><span class="method get">GET</span> /api/admin/stock-alerts/summary</h4>
+  <pre><code>{ "code": 0, "data": { "count": 3, "threshold_default": 10 } }</code></pre>
+  <h4>商品阈值维护</h4>
+  <p><code>POST/PUT /api/admin/products</code> 新增可选字段 <code>low_stock_threshold</code>（整数 0~1000000 或 null）与 <code>weight_g</code>（整数 0~1000000，默认 0）。</p>
+</section>
+
+<section id="s10">
+  <h2>10. 售后增强（P-12 / BE-25）</h2>
+  <h3>10.1 状态机</h3>
+  <pre><code>applied ──approve(refund_only)──▶ refunded ──auto──▶ closed
+applied ──approve(return_refund)─▶ approved ──confirm-receipt──▶ refunded ──▶ closed
+applied ──reject──▶ rejected（可重新申请）
+applied ──cancel──▶ cancelled（兼容 v2，可重新申请）
+closed 为终态：再次流转 400；closed 后同一订单行可重新申请（唯一键不含 closed）</code></pre>
+  <ul>
+    <li>仅退款（<code>refund_only</code>）审批通过后<strong>同一事务</strong>内模拟退款并置 <code>refunded</code>，随后自动置 <code>closed</code>；重复审批不重复退款（AC-AS-11）。</li>
+    <li>退货退款（<code>return_refund</code>）审批通过保持 <code>approved</code>；用户填写退货物流后，管理员确认收货时若缺少单号返回 400「请先填写退货物流单号」且不退款（AC-AS-10）。</li>
+    <li><code>POST /api/admin/after-sales/:id/refund</code> 保留 v2 语义（approved → refunded），用于退货退款人工退款；<code>POST /api/admin/after-sales/:id/close</code> 将 refunded 置为 closed（AC-AS-09）。</li>
+    <li>退款上限仍为该订单行实付，不含运费；超限 400「退款金额不能超过该行实付 ¥x.xx」，状态保持 applied（AC-AS-12）。</li>
+  </ul>
+  <h3>10.2 接口新增 / 变更</h3>
+  <h4><span class="method post">POST</span> /api/after-sales/:id/return-tracking（用户）</h4>
+  <pre><code>{ "carrier": "顺丰", "trackingNo": "SF1234567890" }</code></pre>
+  <p>仅 <code>approved</code> 且 <code>type=return_refund</code> 可填；单号 6~32 位字母数字。</p>
+  <h4><span class="method post">POST</span> /api/admin/after-sales/:id/confirm-receipt（admin）</h4>
+  <p>校验已填退货物流单号 → <code>refunded</code> → <code>closed</code>，同事务通知用户。</p>
+  <h4><span class="method post">POST</span> /api/admin/after-sales/:id/close（admin）</h4>
+  <p>仅 <code>refunded</code> 可关闭；已 closed 再次调用 400「当前售后状态不可关闭」。</p>
+  <h3>10.3 凭证</h3>
+  <ul>
+    <li>申请时可传 <code>evidenceUrls: ["https://..."]</code>（1~3 张），兼容旧字段 <code>evidenceUrl</code>。</li>
+    <li>仅 http/https；<code>javascript:</code>、<code>data:</code>、相对路径、ftp 等返回 400「凭证地址必须是合法的 http/https 链接」且不落库（AC-AS-13）。</li>
+    <li>出参同时返回 <code>evidence_urls</code> 数组与兼容字段 <code>evidence_url</code>。</li>
+  </ul>
+  <h3>10.4 状态与出参</h3>
+  <p>状态枚举新增 <code>closed</code>；出参新增 <code>return_carrier</code>、<code>return_tracking_no</code>、<code>evidence_urls</code>、<code>closed_at</code>。每次状态变更写应用日志并给用户发 <code>after_sale_update</code> 通知。</p>
+</section>
+
+<section id="s11">
+  <h2>11. 店员账号管理（G-06 / BE-26）</h2>
+  <h3>11.1 规则</h3>
+  <ul>
+    <li>仅 admin 可创建/编辑/停用/重置密码；staff 调用返回 403（AC-AUTH-08）。</li>
+    <li>字段：用户名（3~20 位字母数字下划线，不可修改）、邮箱、初始密码 ≥ 8 位、所属门店、状态 active/disabled。</li>
+    <li>用户名与邮箱唯一（大小写敏感），重复返回 409「用户名或邮箱已被占用」。</li>
+    <li>停用立即生效：中间件按库校验 <code>users.status</code>，旧 token 下一次请求 401「登录状态已失效，请重新登录」（AC-AUTH-07）。</li>
+    <li>重置密码后旧密码登录 401，新密码可登录（AC-AUTH-09）。</li>
+    <li>绑定门店后，该店员仅能访问该门店预约数据（AC-AUTH-06）。</li>
+  </ul>
+  <h3>11.2 接口（admin）</h3>
+  <table>
+    <thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><span class="method get">GET</span></td><td>/api/admin/staff</td><td>查询 <code>status</code>、<code>storeId</code>；返回含 <code>store_name</code></td></tr>
+      <tr><td><span class="method post">POST</span></td><td>/api/admin/staff</td><td><code>{ username, email, password, storeId, status? }</code></td></tr>
+      <tr><td><span class="method put">PUT</span></td><td>/api/admin/staff/:id</td><td><code>{ email?, storeId?, status?, password? }</code></td></tr>
+      <tr><td><span class="method post">POST</span></td><td>/api/admin/staff/:id/reset-password</td><td><code>{ password }</code>（≥ 8 位）</td></tr>
+      <tr><td><span class="method delete">DELETE</span></td><td>/api/admin/staff/:id</td><td>软停用（status=disabled）</td></tr>
+    </tbody>
+  </table>
+  <p>仅允许操作 <code>role='staff'</code> 的账号；目标不存在或非店员返回 404「店员不存在」。停用账号不允许被再次创建同名（唯一键沿用 users）。</p>
+</section>
+
+<section id="s12">
+  <h2>12. 错误码与文案（新增部分）</h2>
+  <table>
+    <thead><tr><th>场景</th><th>HTTP</th><th>message</th></tr></thead>
+    <tbody>
+      <tr><td>通知/日报/售后跨用户，店员跨门店</td><td>404</td><td>通知不存在 / 日报不存在 / 售后单不存在 / 预约不存在</td></tr>
+      <tr><td>日报重复提交</td><td>409</td><td>今日日报已提交</td></tr>
+      <tr><td>未入住写日报</td><td>400</td><td>仅入住期间可提交日报</td></tr>
+      <tr><td>补写超窗</td><td>400</td><td>只能补写最近 3 天的日报</td></tr>
+      <tr><td>照片/凭证非法协议</td><td>400</td><td>照片地址必须是合法的 http/https 链接 / 凭证地址必须是合法的 http/https 链接</td></tr>
+      <tr><td>服务不可用 / 物种不匹配</td><td>400</td><td>附加服务不可用 / 该服务不适用于所选宠物</td></tr>
+      <tr><td>服务数量非法</td><td>400</td><td>服务数量必须是 1 到 10 之间的整数</td></tr>
+      <tr><td>退货单号缺失</td><td>400</td><td>请先填写退货物流单号</td></tr>
+      <tr><td>售后终态流转</td><td>400</td><td>当前售后状态不可关闭 / 当前售后状态不可审批</td></tr>
+      <tr><td>账号停用</td><td>401</td><td>登录状态已失效，请重新登录</td></tr>
+      <tr><td>店员冲突</td><td>409</td><td>用户名或邮箱已被占用</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s13">
+  <h2>13. AC 对照与自测</h2>
+  <table>
+    <thead><tr><th>AC</th><th>覆盖点</th><th>自测文件</th></tr></thead>
+    <tbody>
+      <tr><td>AC-N-01 / N-02 / N-03 / N-05</td><td>支付/入住/离店通知、正文关键字段、幂等</td><td>notifications-vaccine.test.js</td></tr>
+      <tr><td>AC-N-04 / N-09</td><td>通知与疫苗提醒按用户隔离</td><td>notifications-vaccine.test.js</td></tr>
+      <tr><td>AC-N-06 / N-07 / N-08</td><td>30 天提醒、改期重新计时、过期禁用与 400</td><td>notifications-vaccine.test.js</td></tr>
+      <tr><td>AC-B-26 / B-27 / B-28 / B-29 / B-30</td><td>日报唯一、状态守卫、URL 白名单、越权、详情聚合</td><td>boarding-daily-services.test.js</td></tr>
+      <tr><td>AC-B-31 / B-32 / B-33 / B-34</td><td>三种计价与总额、改价快照、取消退款、物种匹配</td><td>boarding-daily-services.test.js</td></tr>
+      <tr><td>AC-O-10 / O-11</td><td>按件运费、满额包邮边界</td><td>freight-lowstock.test.js</td></tr>
+      <tr><td>P-08 运费报价（补充）</td><td>按件、按重量、满额包邮临界、偏远加价、无模板</td><td>freight-quote.test.js</td></tr>
+      <tr><td>AC-P-10 / P-11 / P-12 / P-13</td><td>等于阈值预警、补货移出、下架过滤、汇总幂等</td><td>freight-lowstock.test.js</td></tr>
+      <tr><td>AC-AS-09 / AS-10 / AS-11 / AS-12 / AS-13 / AS-14</td><td>closed 终态、退货单号、自动退款、退款上限、凭证白名单、重开</td><td>after-sale-s4.test.js</td></tr>
+      <tr><td>AC-AUTH-06 / AUTH-07 / AUTH-08 / AUTH-09</td><td>店员门店隔离、停用即时失效、权限、重置密码</td><td>staff-accounts.test.js</td></tr>
+    </tbody>
+  </table>
+  <p>回归要求：v2 既有 50 个用例全部通过；新增用例覆盖上表全部 AC。</p>
+</section>
+
+<section id="s14">
+  <h2>14. 不做范围</h2>
+  <ul>
+    <li>外部通知通道（短信/微信/邮件）与相关密钥。</li>
+    <li>对象存储与真实图片上传，照片/凭证只接受 URL。</li>
+    <li>定时任务（疫苗提醒、低库存汇总均为惰性触发）；通知 90 天清理任务。</li>
+    <li>跨店改签（B-20）、评价（B-21）、SKU（P-07）、物流跟踪（P-09）、批次（P-10）、会员券（G-01）、审计表（G-07）——归属 S5/S6 或后续任务。</li>
+    <li>前端页面与菜单调整（FE-07~FE-20）。</li>
+  </ul>
+</section>
+
+<footer>CC Shop API 契约 v3 · S4 运营闭环 · 2026-12-17</footer>
+</main>
+</body>
+</html>

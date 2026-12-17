@@ -22,6 +22,9 @@ async function getOrderWithItems(orderId, tx = db) {
   const order = await tx.get('SELECT * FROM orders WHERE id = ?', [orderId]);
   if (!order) return null;
   order.items = await tx.all('SELECT * FROM order_items WHERE order_id = ?', [orderId]);
+  // P-08：运费单列，商品金额 = 总额 − 运费（退款不退运费）
+  order.goods_cents = order.total_cents - (order.freight_cents || 0);
+  order.freight_cents = order.freight_cents || 0;
   return order;
 }
 

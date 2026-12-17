@@ -37,7 +37,7 @@ const soonest = computed(() => {
   if (!pets.value.length) return null;
   return pets.value
     .map((pet) => ({ pet, status: vaccineStatus(pet.vaccinated_until) }))
-    .filter((item) => item.status.days !== undefined)
+    .filter((item) => typeof item.status.days === 'number')
     .sort((a, b) => a.status.days - b.status.days)[0];
 });
 
@@ -147,6 +147,24 @@ onMounted(fetchPets);
       <el-button type="primary" @click="openCreate">新增宠物</el-button>
     </header>
 
+    <p
+      v-if="soonest && soonest.status.state !== 'valid'"
+      class="vaccine-banner"
+      :class="soonest.status.state === 'expired' ? 'is-expired' : 'is-soon'"
+      role="status"
+    >
+      <span>
+        <strong>{{ soonest.pet.name }}</strong> {{ soonest.status.label }}。
+        <template v-if="soonest.status.state === 'expired'">
+          疫苗已过期，暂不可预约寄养，请尽快补种并更新到期日。
+        </template>
+        <template v-else>
+          到期前 30 天、7 天与到期当天会收到站内提醒，寄养要求覆盖至离店日。
+        </template>
+      </span>
+      <router-link to="/notifications" class="vaccine-banner-link">查看提醒 →</router-link>
+    </p>
+
     <LoadingSkeleton v-if="loading && !pets.length" variant="grid" :count="3" />
 
     <div v-else class="pet-grid">
@@ -182,7 +200,13 @@ onMounted(fetchPets);
         <p v-else class="pet-notes is-empty">暂无注意事项</p>
 
         <div class="pet-foot">
-          <span class="vaccine" :class="`is-${vaccineStatus(pet.vaccinated_until).state}`">
+          <span
+            class="vaccine"
+            :class="[
+              `is-${vaccineStatus(pet.vaccinated_until).state}`,
+              { 'is-urgent': ['expired', 'today', '7'].includes(vaccineStatus(pet.vaccinated_until).level) },
+            ]"
+          >
             {{ vaccineStatus(pet.vaccinated_until).label }}
           </span>
           <div class="pet-actions">
@@ -288,6 +312,44 @@ onMounted(fetchPets);
 </template>
 
 <style scoped>
+.vaccine-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  border-radius: var(--radius-control);
+}
+
+.vaccine-banner.is-soon {
+  color: var(--el-color-warning-dark-2);
+  background: var(--el-color-warning-light-9);
+  border: 1px solid var(--el-color-warning-light-7);
+}
+
+.vaccine-banner.is-expired {
+  color: var(--danger);
+  background: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-7);
+}
+
+.vaccine-banner-link {
+  font-size: 12px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.vaccine.is-urgent {
+  font-weight: 600;
+  color: var(--danger);
+}
+
 .page-head {
   display: flex;
   align-items: flex-end;

@@ -3,11 +3,15 @@ const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired, staffRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
 const B = require('../services/boarding');
+const D = require('../services/dailyReport');
+const { notify } = require('../services/notification');
 
 const router = createRouter();
 router.use(authRequired, staffRequired);
 
 const MAX_PAGE_SIZE = 100;
+const MAX_REPORT_CONTENT = 500;
+const MAX_REPORT_PHOTOS = 3;
 
 function normalizeId(value, field) {
   const id = Number(value);
@@ -70,8 +74,45 @@ async function serializeDetail(booking) {
     ...B.serializeBooking(booking),
     username: owner ? owner.username : null,
     cage_history: await B.listCageHistory(booking.id),
+    services: await B.listBookingServices(booking.id),
+    daily_reports: await D.listReports(booking.id),
   };
 }
+
+// ---------- 日报入参 ----------
+function normalizePhotoUrl(value) {
+  const text = normalizeText(value, { field: '照片地址', max: 500, required: true });
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch (e) {
+    throw new HttpError(400, '照片地址必须是合法的 http/https 链接');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new HttpError(400, '照片地址必须是合法的 http/https 链接');
+  }
+  return text;
+}
+
+function normalizePhotoUrls(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_REPORT_PHOTOS) {
+    throw new HttpError(400, `照片地址需为 1 到 ${MAX_REPORT_PHOTOS} 张`);
+  }
+  return value.map(normalizePhotoUrl);
+}
+
+function normalizeOptionalEnum(value, allowed, field) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !allowed.includes(value)) {
+    throw new HttpError(400, `${field}取值不合法，可选：${allowed.join(' / ')}`);
+  }
+  return value;
+}
+
+const EATING = ['good', 'normal', 'poor', 'refused'];
+const DRINKING = ['good', 'normal', 'poor'];
+const POOP = ['normal', 'soft', 'hard', 'none'];
+const SPIRIT = ['good', 'normal', 'poor'];
 
 async function updateStatus(tx, bookingId, fromStatus, fields, values) {
   const info = await tx.run(
@@ -188,6 +229,110 @@ router.get('/bookings/:id', async (req, res) => {
   res.json({ code: 0, data: await serializeDetail(booking) });
 });
 
+// ---------- 每日日报（B-17） ----------
+router.get('/bookings/:id/daily-reports', async (req, res) => {
+  const booking = await loadBooking(req);
+  res.json({ code: 0, data: { list: await D.listReports(booking.id) } });
+});
+
+router.post('/bookings/:id/daily-reports', async (req, res) => {
+  const body = req.body || {};
+  const content = normalizeText(body.content, { field: '日报内容', max: MAX_REPORT_CONTENT, required: true });
+  const photoUrls = normalizePhotoUrls(body.photoUrls ?? body.photo_urls);
+  const eating = normalizeOptionalEnum(body.eating, EATING, '进食情况');
+  const drinking = normalizeOptionalEnum(body.drinking, DRINKING, '饮水情况');
+  const poop = normalizeOptionalEnum(body.poop, POOP, '排便情况');
+  const spirit = normalizeOptionalEnum(body.spirit, SPIRIT, '精神状态');
+  const reportDate =
+    body.reportDate === undefined || body.reportDate === ''
+      ? B.shanghaiToday()
+      : B.normalizeDate(body.reportDate, '日报日期');
+
+  const result = await db.withTransaction(async (tx) => {
+    const booking = await loadBooking(req, tx);
+    if (booking.status !== 'checked_in') throw new HttpError(400, '仅入住期间可提交日报');
+    const window = D.reportWindow();
+    if (reportDate < window.from || reportDate > window.to) {
+      throw new HttpError(400, '只能补写最近 3 天的日报');
+    }
+    if (reportDate < booking.check_in_date || reportDate > booking.check_out_date) {
+      throw new HttpError(400, '日报日期需在入住期间内');
+    }
+    try {
+      const info = await tx.run(
+        `INSERT INTO boarding_daily_reports
+           (booking_id, store_id, report_date, content, photo_urls, eating, drinking, poop, spirit, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          booking.id,
+          booking.store_id,
+          reportDate,
+          content,
+          JSON.stringify(photoUrls),
+          eating,
+          drinking,
+          poop,
+          spirit,
+          req.user.id,
+        ]
+      );
+      return { bookingId: booking.id, reportId: info.insertId };
+    } catch (e) {
+      if (db.isDuplicate(e)) throw new HttpError(409, '今日日报已提交');
+      throw e;
+    }
+  });
+
+  res.json({ code: 0, data: await D.getReport(result.reportId, result.bookingId) });
+});
+
+router.put('/bookings/:id/daily-reports/:reportId', async (req, res) => {
+  const body = req.body || {};
+
+  const result = await db.withTransaction(async (tx) => {
+    const booking = await loadBooking(req, tx);
+    if (booking.status !== 'checked_in') throw new HttpError(400, '仅入住期间可修改日报');
+    const report = await tx.get(
+      'SELECT * FROM boarding_daily_reports WHERE id = ? AND booking_id = ?',
+      [req.params.reportId, booking.id]
+    );
+    if (!report) throw new HttpError(404, '日报不存在');
+    const window = D.reportWindow();
+    if (report.report_date < window.from || report.report_date > window.to) {
+      throw new HttpError(400, '只能修改最近 3 天的日报');
+    }
+
+    const content =
+      body.content === undefined
+        ? report.content
+        : normalizeText(body.content, { field: '日报内容', max: MAX_REPORT_CONTENT, required: true });
+    const photoUrls =
+      body.photoUrls === undefined && body.photo_urls === undefined
+        ? D.parsePhotoUrls(report.photo_urls)
+        : normalizePhotoUrls(body.photoUrls ?? body.photo_urls);
+    const eating =
+      body.eating === undefined ? report.eating : normalizeOptionalEnum(body.eating, EATING, '进食情况');
+    const drinking =
+      body.drinking === undefined
+        ? report.drinking
+        : normalizeOptionalEnum(body.drinking, DRINKING, '饮水情况');
+    const poop = body.poop === undefined ? report.poop : normalizeOptionalEnum(body.poop, POOP, '排便情况');
+    const spirit =
+      body.spirit === undefined ? report.spirit : normalizeOptionalEnum(body.spirit, SPIRIT, '精神状态');
+
+    await tx.run(
+      `UPDATE boarding_daily_reports
+       SET content = ?, photo_urls = ?, eating = ?, drinking = ?, poop = ?, spirit = ?,
+           updated_at = UTC_TIMESTAMP()
+       WHERE id = ? AND booking_id = ?`,
+      [content, JSON.stringify(photoUrls), eating, drinking, poop, spirit, report.id, booking.id]
+    );
+    return { bookingId: booking.id, reportId: report.id };
+  });
+
+  res.json({ code: 0, data: await D.getReport(result.reportId, result.bookingId) });
+});
+
 // ---------- 门店接单确认（不改变状态） ----------
 router.post('/bookings/:id/confirm', async (req, res) => {
   const bookingId = await db.withTransaction(async (tx) => {
@@ -227,6 +372,16 @@ router.post('/bookings/:id/reject', async (req, res) => {
     );
     await B.releaseBookingInventory(booking, tx);
     await B.releaseCageAssignments(booking.id, 'reject', tx);
+    // B-16：拒单通知（复用取消通道）
+    await notify(tx, {
+      userId: booking.user_id,
+      type: 'booking_rejected',
+      title: '预约已被拒绝',
+      body: `预约 ${booking.booking_no}（${booking.store_name}，${booking.check_in_date} 至 ${booking.check_out_date}）已被门店拒绝：${reason}。${refundCents > 0 ? `定金 ¥${B.toYuan(refundCents).toFixed(2)} 将原路退回。` : ''}`,
+      refType: 'boarding_booking',
+      refId: booking.id,
+      dedupeKey: `booking:${booking.id}:rejected`,
+    });
     return booking.id;
   });
 
@@ -290,6 +445,16 @@ router.post('/bookings/:id/check-in', async (req, res) => {
       [weight, health, belongings]
     );
     await B.insertCageAssignment(booking, cage, tx);
+    // B-16：入住通知含门店、笼位编号、预计离店日（AC-N-02）
+    await notify(tx, {
+      userId: booking.user_id,
+      type: 'booking_checked_in',
+      title: '宠物已入住',
+      body: `「${booking.pet_name}」已入住${booking.store_name}，笼位 ${cage.code}，预计 ${booking.check_out_date} 离店。`,
+      refType: 'boarding_booking',
+      refId: booking.id,
+      dedupeKey: `booking:${booking.id}:checked_in`,
+    });
     return booking.id;
   });
 
@@ -369,6 +534,20 @@ router.post('/bookings/:id/check-out', async (req, res) => {
     if (actualDate < booking.check_out_date) {
       await B.releaseBookingInventoryRange(booking, actualDate, tx);
     }
+    // B-16：离店通知含尾款金额与支付入口提示；未结清也发送（AC-N-03）
+    const balanceDueCents = settlement.balance_cents;
+    await notify(tx, {
+      userId: booking.user_id,
+      type: 'booking_checked_out',
+      title: '宠物已离店',
+      body:
+        balanceDueCents > 0
+          ? `「${booking.pet_name}」已于 ${actualDate} 离店，尾款 ¥${B.toYuan(balanceDueCents).toFixed(2)} 待支付，请前往预约详情结算。`
+          : `「${booking.pet_name}」已于 ${actualDate} 离店，尾款已结清，感谢您的信任。`,
+      refType: 'boarding_booking',
+      refId: booking.id,
+      dedupeKey: `booking:${booking.id}:checked_out`,
+    });
     return booking.id;
   });
 
@@ -447,6 +626,16 @@ router.post('/bookings/:id/no-show', async (req, res) => {
       [reason || '未到店']
     );
     await B.releaseCageAssignments(booking.id, 'no_show', tx);
+    // B-16：未到店复用取消通知
+    await notify(tx, {
+      userId: booking.user_id,
+      type: 'booking_cancelled',
+      title: '预约已标记未到店',
+      body: `预约 ${booking.booking_no}（${booking.store_name}，${booking.check_in_date} 至 ${booking.check_out_date}）已标记未到店，定金不予退还。`,
+      refType: 'boarding_booking',
+      refId: booking.id,
+      dedupeKey: `booking:${booking.id}:cancelled`,
+    });
     return booking.id;
   });
 
