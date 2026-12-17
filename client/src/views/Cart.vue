@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import api from '../api';
 import { useCartStore } from '../stores/cart';
 import { formatCents } from '../utils';
+import { FREIGHT_NOTE } from '../utils/freight';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
@@ -140,14 +141,18 @@ function checkout() {
           </div>
           <div class="summary-row">
             <dt>运费</dt>
-            <dd class="muted">—</dd>
+            <dd class="muted">提交订单时按模板计算</dd>
           </div>
         </dl>
 
+        <p class="summary-hint">满额包邮与偏远地区加价在提交订单时按运费模板判定。</p>
+        <p class="summary-hint muted">{{ FREIGHT_NOTE }}</p>
+
         <div class="summary-total">
-          <span>合计</span>
+          <span>商品合计</span>
           <span class="price">{{ formatCents(cart.total) }}</span>
         </div>
+        <p class="summary-hint muted">未含运费，运费将在结算提交时计入订单总额。</p>
 
         <el-button type="primary" size="large" class="checkout-btn" @click="checkout">去结算</el-button>
         <p class="summary-note">下一步填写收货地址，提交后库存即时扣减。</p>
@@ -338,6 +343,18 @@ function checkout() {
 
 .summary-total .price {
   font-size: 26px;
+}
+
+.summary-hint {
+  margin-top: 8px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--el-color-warning-dark-2);
+}
+
+.summary-hint.muted {
+  margin-top: 4px;
+  color: var(--muted-2);
 }
 
 .checkout-btn {

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { cancelAfterSale, getAfterSale } from '../api/afterSales';
 import { formatCents } from '../utils';
-import { afterSaleStatusMap } from '../utils/afterSale';
+import { afterSaleStatusMap, AFTER_SALE_FREIGHT_NOTE } from '../utils/afterSale';
 import { formatDateTime } from '../utils/datetime';
 import { safeExternalUrl } from '../utils/url';
 import StatusTag from '../components/StatusTag.vue';
@@ -19,7 +19,31 @@ const notFound = ref(false);
 const loadError = ref(false);
 const cancelling = ref(false);
 
-const closed = computed(() => ['rejected', 'cancelled'].includes(record.value?.status));
+const closed = computed(() => ['rejected', 'cancelled', 'closed'].includes(record.value?.status));
+// 关闭/拒绝/撤销后允许对同一订单行重新申请（P-12）
+const canReapply = computed(() => closed.value);
+
+function closedAlert(record) {
+  if (record?.status === 'rejected') {
+    return {
+      title: '本次售后已被拒绝',
+      description: record.reject_reason || '未填写拒绝原因，可联系客服了解详情。',
+      type: 'error',
+    };
+  }
+  if (record?.status === 'closed') {
+    return {
+      title: '本次售后已关闭',
+      description: '退款已完成或申请已结束，该状态为终态；如需再次售后，可在订单详情重新申请。',
+      type: 'info',
+    };
+  }
+  return {
+    title: '本次售后已撤销',
+    description: '该商品行已释放售后名额，可在订单详情重新申请。',
+    type: 'info',
+  };
+}
 // 凭证只允许 http/https，避免 javascript: 等伪协议被渲染成可点击链接
 const evidenceUrl = computed(() => safeExternalUrl(record.value?.evidence_url));
 const stepActive = computed(() => {
@@ -86,13 +110,9 @@ onMounted(fetchRecord);
 
       <el-alert
         v-if="closed"
-        :title="record.status === 'rejected' ? '本次售后已被拒绝' : '本次售后已撤销'"
-        :description="
-          record.status === 'rejected'
-            ? record.reject_reason || '未填写拒绝原因，可联系客服了解详情。'
-            : '该商品行已释放售后名额，可在订单详情重新申请。'
-        "
-        :type="record.status === 'rejected' ? 'error' : 'info'"
+        :title="closedAlert(record).title"
+        :description="closedAlert(record).description"
+        :type="closedAlert(record).type"
         :closable="false"
         class="alert"
       />
@@ -156,7 +176,12 @@ onMounted(fetchRecord);
             <dt>撤销时间</dt>
             <dd>{{ formatDateTime(record.cancelled_at) }}</dd>
           </div>
+          <div v-if="record.closed_at" class="info-item">
+            <dt>关闭时间</dt>
+            <dd>{{ formatDateTime(record.closed_at) }}</dd>
+          </div>
         </dl>
+        <p class="freight-note">{{ AFTER_SALE_FREIGHT_NOTE }}</p>
 
         <div class="reason-block">
           <p class="reason-label">申请原因</p>
@@ -186,6 +211,9 @@ onMounted(fetchRecord);
         </p>
         <div class="actions">
           <el-button @click="router.push(`/orders/${record.order_id}`)">查看订单</el-button>
+          <el-button v-if="canReapply" type="primary" @click="router.push(`/orders/${record.order_id}`)">
+            重新申请
+          </el-button>
           <el-button
             v-if="record.can_cancel"
             type="danger"
@@ -380,8 +408,7 @@ onMounted(fetchRecord);
   display: block;
   margin-bottom: 6px;
   font-size: 11px;
-  letter-spacing: 0.1em;
-  color: var(--muted-2);
+  letter-spacing: 0.1em;  color: var(--muted-2);
 }
 
 .reason-text {
@@ -433,6 +460,13 @@ onMounted(fetchRecord);
 .actions {
   display: flex;
   gap: 10px;
+}
+
+.freight-note {
+  margin-top: 12px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--muted-2);
 }
 
 @media (max-width: 760px) {

@@ -4,10 +4,11 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import api from '../api';
 import { listCategories, listProducts } from '../api/products';
+import { listPets } from '../api/pets';
 import { useAuthStore } from '../stores/auth';
 import { useCartStore } from '../stores/cart';
 import { formatCents } from '../utils';
-import { speciesLabel, stageLabel } from '../utils/pet';
+import { speciesLabel, stageLabel, vaccineStatus } from '../utils/pet';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
@@ -113,15 +114,49 @@ async function addToCart(product) {
   ElMessage.success('已加入购物车');
 }
 
+// 疫苗到期提醒（B-18）：仅登录用户拉取本人宠物，30/7/0 天与已过期在首页提示
+const petAlerts = ref([]);
+
+async function fetchPetAlerts() {
+  if (!auth.isLoggedIn) {
+    petAlerts.value = [];
+    return;
+  }
+  try {
+    const list = await listPets();
+    petAlerts.value = (list || [])
+      .map((pet) => ({ pet, status: vaccineStatus(pet.vaccinated_until) }))
+      .filter((item) => ['expired', 'today', '7', '30'].includes(item.status.level))
+      .sort((a, b) => (a.status.days ?? 0) - (b.status.days ?? 0));
+  } catch (e) {
+    petAlerts.value = [];
+  }
+}
+
 onMounted(() => {
   fetchCategories();
   fetchCatalogTotal();
   fetchProducts();
+  fetchPetAlerts();
 });
 </script>
 
 <template>
   <div class="home">
+    <p v-if="petAlerts.length" class="pet-alert" role="status">
+      <span>
+        疫苗提醒：
+        <template v-for="(item, index) in petAlerts.slice(0, 2)" :key="item.pet.id">
+          <template v-if="index"> · </template>
+          <strong>{{ item.pet.name }}</strong> {{ item.status.label }}
+        </template>
+        <template v-if="petAlerts.length > 2"> 等 {{ petAlerts.length }} 只宠物</template>
+        <template v-if="petAlerts.some((item) => item.status.state === 'expired')">
+          · 已过期宠物暂不可预约寄养
+        </template>
+      </span>
+      <router-link to="/pets" class="pet-alert-link">去查看宠物档案 →</router-link>
+    </p>
     <section v-if="showHero" class="hero">
       <div class="hero-copy">
         <p class="eyebrow">Pet Supplies · 犬猫用品</p>
@@ -277,6 +312,31 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 疫苗到期提示 */
+.pet-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--el-color-warning-dark-2);
+  background: var(--el-color-warning-light-9);
+  border: 1px solid var(--el-color-warning-light-7);
+  border-radius: var(--radius-control);
+}
+
+.pet-alert-link {
+  font-size: 12px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
 /* 首屏 */
 .hero {
   display: grid;

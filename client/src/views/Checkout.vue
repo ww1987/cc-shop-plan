@@ -5,12 +5,15 @@ import { ElMessage } from 'element-plus';
 import api from '../api';
 import { useCartStore } from '../stores/cart';
 import { formatCents } from '../utils';
+import { FREIGHT_NOTE } from '../utils/freight';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
 const router = useRouter();
 const cart = useCartStore();
 const address = ref('');
+// 收货省份用于运费模板的偏远区域加价（契约 v3 §8.3，缺省不加价）
+const province = ref('');
 const submitting = ref(false);
 const loading = ref(true);
 const loadError = ref(false);
@@ -33,7 +36,10 @@ async function submitOrder() {
   if (!address.value.trim()) return ElMessage.warning('请填写收货地址');
   submitting.value = true;
   try {
-    const order = await api.post('/orders', { address: address.value.trim() });
+    const order = await api.post('/orders', {
+      address: address.value.trim(),
+      province: province.value.trim(),
+    });
     cart.clear();
     ElMessage.success('下单成功，请完成支付');
     router.push(`/orders/${order.id}`);
@@ -97,6 +103,18 @@ async function submitOrder() {
         <div class="block">
           <div class="block-head">
             <span class="step-no">02</span>
+            <h2>配送与运费</h2>
+          </div>
+          <label class="field-label" for="province">收货省份</label>
+          <el-input id="province" v-model="province" maxlength="40" placeholder="例如：上海市 / 新疆维吾尔自治区" />
+          <p class="field-hint">
+            用于判定偏远地区运费加价；包邮与运费金额在提交订单时按运费模板计算。{{ FREIGHT_NOTE }}
+          </p>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <span class="step-no">03</span>
             <h2>商品清单</h2>
             <span class="block-meta">{{ cart.items.length }} 种 · {{ cart.count }} 件</span>
           </div>
@@ -122,18 +140,16 @@ async function submitOrder() {
             <dd>{{ cart.count }}</dd>
           </div>
           <div class="summary-row">
-            <dt>商品金额</dt>
-            <dd>{{ formatCents(cart.total) }}</dd>
-          </div>
-          <div class="summary-row">
             <dt>运费</dt>
-            <dd class="muted">—</dd>
+            <dd class="muted">提交时按模板计算</dd>
           </div>
         </dl>
+        <p class="summary-hint">满额包邮与偏远加价在提交订单时判定，订单详情会展示运费明细。</p>
         <div class="summary-total">
-          <span>合计</span>
+          <span>商品合计</span>
           <span class="price">{{ formatCents(cart.total) }}</span>
         </div>
+        <p class="summary-hint muted">未含运费，提交后按运费模板计入订单总额。</p>
         <el-button type="primary" size="large" class="submit-btn" :loading="submitting" native-type="submit">
           提交订单
         </el-button>
@@ -302,6 +318,18 @@ async function submitOrder() {
 
 .summary-total .price {
   font-size: 26px;
+}
+
+.summary-hint {
+  margin-top: 8px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--el-color-warning-dark-2);
+}
+
+.summary-hint.muted {
+  margin-top: 4px;
+  color: var(--muted-2);
 }
 
 .submit-btn {

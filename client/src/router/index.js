@@ -61,6 +61,12 @@ const routes = [
   },
   { path: '/orders', name: 'orders', component: () => import('../views/Orders.vue'), meta: { requiresAuth: true } },
   {
+    path: '/notifications',
+    name: 'notifications',
+    component: () => import('../views/Notifications.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/orders/:id',
     name: 'order-detail',
     component: () => import('../views/OrderDetail.vue'),
@@ -91,6 +97,11 @@ const routes = [
         path: 'stores',
         name: 'admin-stores',
         component: () => import('../views/admin/StoreManage.vue'),
+      },
+      {
+        path: 'staff',
+        name: 'admin-staff',
+        component: () => import('../views/admin/StaffManage.vue'),
       },
       {
         path: 'after-sales',

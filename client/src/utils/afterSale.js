@@ -8,6 +8,8 @@ export const afterSaleStatusMap = {
   refunded: { label: '已退款', tone: 'green' },
   rejected: { label: '已拒绝', tone: 'danger' },
   cancelled: { label: '已撤销', tone: 'neutral' },
+  // P-12：closed 为终态（退款成功后自动关闭 / 撤销后关闭），关闭后允许重新申请
+  closed: { label: '已关闭', tone: 'neutral' },
 };
 
 export const AFTER_SALE_TYPES = [
@@ -20,12 +22,17 @@ export const AFTER_SALE_FILTERS = [
   { value: 'applied', label: '待处理' },
   { value: 'approved', label: '已同意' },
   { value: 'refunded', label: '已退款' },
+  { value: 'closed', label: '已关闭' },
   { value: 'rejected', label: '已拒绝' },
   { value: 'cancelled', label: '已撤销' },
 ];
 
-// 契约：未关闭的售后（applied/approved/refunded）占用该订单行的申请名额
+// 契约：未关闭的售后（applied/approved/refunded）占用该订单行的申请名额；
+// closed 不占用，因此关闭后允许对同一订单行重新申请（唯一键不含 closed）
 export const AFTER_SALE_ACTIVE = ['applied', 'approved', 'refunded'];
+
+// 退款口径（Q-13）：运费默认不退，仅整单取消退全部
+export const AFTER_SALE_FREIGHT_NOTE = '退款按商品实付金额计算，运费不在退款范围内（整单取消除外）。';
 
 export function afterSaleTypeLabel(type) {
   return AFTER_SALE_TYPES.find((item) => item.value === type)?.label || type;

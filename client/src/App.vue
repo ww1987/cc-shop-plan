@@ -1,6 +1,8 @@
 <script setup>
-import { computed, onMounted, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { getUnreadNotificationCount } from './api/notifications';
+import { unreadBadge, unreadCountOf } from './utils/notification';
 import { useAuthStore } from './stores/auth';
 import { useCartStore } from './stores/cart';
 
@@ -12,18 +14,39 @@ const isAdmin = computed(() => auth.user?.role === 'admin');
 const canWorkbench = computed(() => ['staff', 'admin'].includes(auth.user?.role));
 const initial = computed(() => (auth.user?.username || '?').slice(0, 1).toUpperCase());
 
+// 站内通知未读数：登录后 60s 轮询（B-16），不引入 WebSocket
+const unread = ref(0);
+let unreadTimer = null;
+
+async function refreshUnread() {
+  if (!auth.isLoggedIn) {
+    unread.value = 0;
+    return;
+  }
+  try {
+    unread.value = unreadCountOf(await getUnreadNotificationCount());
+  } catch (e) {
+    // 角标失败不影响页面，保持上次数值
+  }
+}
+
 onMounted(() => {
   if (auth.isLoggedIn) {
     auth.fetchMe().catch(() => {});
     cart.refresh().catch(() => {});
   }
+  refreshUnread();
+  unreadTimer = setInterval(refreshUnread, 60000);
 });
+
+onBeforeUnmount(() => clearInterval(unreadTimer));
 
 watch(
   () => auth.token,
   (token) => {
     if (token) cart.refresh().catch(() => {});
     else cart.clear();
+    refreshUnread();
   }
 );
 
@@ -69,6 +92,19 @@ function logout() {
 
         <div class="user-area">
           <template v-if="auth.isLoggedIn">
+            <router-link to="/notifications" class="bell" aria-label="站内通知">
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                <path
+                  d="M10 2.5a4.5 4.5 0 0 0-4.5 4.5v3.2L4 13h12l-1.5-2.8V7A4.5 4.5 0 0 0 10 2.5Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-linejoin="round"
+                />
+                <path d="M8 15.2a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.3" />
+              </svg>
+              <span v-if="unread" class="bell-badge">{{ unreadBadge(unread) }}</span>
+            </router-link>
             <el-dropdown>
               <button type="button" class="user-chip">
                 <span class="user-avatar">{{ initial }}</span>
@@ -77,6 +113,9 @@ function logout() {
               </button>
               <template #dropdown>
                 <el-dropdown-menu>
+                  <el-dropdown-item @click="router.push('/notifications')">
+                    站内通知<template v-if="unread">（{{ unread }}）</template>
+                  </el-dropdown-item>
                   <el-dropdown-item @click="router.push('/pets')">我的宠物</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/orders')">我的订单</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/after-sales')">我的售后</el-dropdown-item>
@@ -311,6 +350,43 @@ function logout() {
   align-items: center;
   gap: 18px;
   flex-shrink: 0;
+}
+
+.bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: var(--ink-soft);
+  border: 1px solid transparent;
+  border-radius: 50%;
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+
+.bell:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.bell-badge {
+  position: absolute;
+  top: -1px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  border-radius: var(--radius-pill);
+  line-height: 1;
 }
 
 .user-chip {
