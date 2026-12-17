@@ -19,7 +19,14 @@ vi.mock('../src/stores/cart', () => ({
 
 import Checkout from '../src/views/Checkout.vue';
 import { getFreightQuote } from '../src/api/freight';
-import { freeShippingGap, normalizeFreightQuote } from '../src/utils/freight';
+import {
+  freeShippingGap,
+  freeShippingGapText,
+  isFreeOverMet,
+  normalizeFreightQuote,
+  remoteSurchargeText,
+  weightMissingText,
+} from '../src/utils/freight';
 
 const QUOTE = {
   goods_cents: 6000,
@@ -91,8 +98,7 @@ describe('运费报价（P-08 / 契约 v3 §8.4）', () => {
     expect(wrapper.text()).toContain('¥68.00');
   });
 
-  it('报价失败回退说明且不阻塞下单', async () => {
-    api.get.mockRejectedValue(new Error('500'));
+  it('报价失败回退说明且不阻塞下单', async () => {    api.get.mockRejectedValue(new Error('500'));
     api.post.mockResolvedValue({ id: 9 });
     const wrapper = mount(Checkout);
     await flushPromises();
@@ -111,5 +117,64 @@ describe('运费报价（P-08 / 契约 v3 §8.4）', () => {
       province: '上海',
     });
     expect(push).toHaveBeenCalledWith('/orders/9');
+  });
+
+  it('G-5：包邮达成但偏远加价时只提示偏远加价，不再显示已满足包邮', () => {
+    const quote = normalizeFreightQuote({
+      ...QUOTE,
+      goods_cents: 12000,
+      freight_cents: 800,
+      total_cents: 12800,
+      free_over_cents: 9900,
+      remote: true,
+      message: '已满足满额包邮条件',
+    });
+
+    expect(isFreeOverMet(quote)).toBe(true);
+    expect(freeShippingGapText(quote)).toBe('');
+    expect(remoteSurchargeText(quote)).toBe('偏远地区加价 ¥8.00（运费仅含偏远加价）');
+
+    // 非偏远且达门槛时才展示「已满足包邮条件」
+    const free = normalizeFreightQuote({
+      ...QUOTE,
+      goods_cents: 12000,
+      freight_cents: 0,
+      total_cents: 12000,
+      free_shipping: true,
+      free_over_cents: 9900,
+    });
+    expect(freeShippingGapText(free)).toBe('已满足包邮条件');
+    expect(remoteSurchargeText(free)).toBe('');
+  });
+
+  it('G-6：按重量模板未提供重量时提示按 0 计', () => {
+    const byWeight = {
+      ...QUOTE,
+      freight_cents: 0,
+      total_cents: 6000,
+      free_shipping: true,
+      rule_name: '默认按重量运费',
+    };
+
+    expect(weightMissingText(normalizeFreightQuote(byWeight))).toContain('未填写重量，运费按 0 计');
+    expect(weightMissingText(normalizeFreightQuote(byWeight, { weightGram: 1500 }))).toBe('');
+    expect(
+      weightMissingText(normalizeFreightQuote({ ...QUOTE, rule_name: '默认按件运费' }))
+    ).toBe('');
+  });
+
+  it('G-6：按重量报价时结算页展示缺重量提示', async () => {
+    api.get.mockResolvedValue({
+      ...QUOTE,
+      freight_cents: 0,
+      total_cents: 6000,
+      free_shipping: true,
+      rule_name: '默认按重量运费',
+    });
+    const wrapper = mount(Checkout);
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.text()).toContain('未填写重量，运费按 0 计');
   });
 });

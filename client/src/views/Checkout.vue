@@ -13,6 +13,7 @@ import {
   readProvince,
   remoteSurchargeText,
   saveProvince,
+  weightMissingText,
 } from '../utils/freight';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
@@ -33,6 +34,11 @@ let quoteTimer = null;
 
 const quoteHint = computed(() => freeShippingGapText(quote.value));
 const remoteHint = computed(() => remoteSurchargeText(quote.value));
+const weightHint = computed(() => weightMissingText(quote.value));
+
+const totalWeightGram = computed(() =>
+  cart.items.reduce((sum, item) => sum + Number(item.weight_g || 0) * item.quantity, 0)
+);
 
 async function loadQuote() {
   if (!cart.items.length) {
@@ -40,6 +46,7 @@ async function loadQuote() {
     quoteError.value = false;
     return;
   }
+  const weightGram = totalWeightGram.value > 0 ? totalWeightGram.value : undefined;
   quoteLoading.value = true;
   try {
     quote.value = normalizeFreightQuote(
@@ -47,7 +54,9 @@ async function loadQuote() {
         province: province.value.trim(),
         goodsCents: cart.total,
         count: cart.count,
-      })
+        weightGram,
+      }),
+      { weightGram }
     );
     quoteError.value = false;
   } catch (e) {
@@ -59,7 +68,7 @@ async function loadQuote() {
   }
 }
 
-watch([() => cart.total, () => cart.count, province], () => {
+watch([() => cart.total, () => cart.count, () => totalWeightGram.value, province], () => {
   saveProvince(province.value.trim());
   clearTimeout(quoteTimer);
   quoteTimer = setTimeout(loadQuote, 300);
@@ -201,6 +210,7 @@ async function submitOrder() {
         </dl>
         <p v-if="quote && quoteHint" class="summary-hint">{{ quoteHint }}</p>
         <p v-if="remoteHint" class="summary-hint">{{ remoteHint }}</p>
+        <p v-if="weightHint" class="summary-hint">{{ weightHint }}</p>
         <p v-if="quote && quote.message" class="summary-hint muted">{{ quote.message }}</p>
         <p v-if="quoteError" class="summary-hint muted">运费暂无法报价，提交订单时以服务端计算为准。</p>
         <div class="summary-total">
