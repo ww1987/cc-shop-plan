@@ -205,8 +205,8 @@ function checkout() {
           </div>
           <div class="summary-row">
             <dt>运费</dt>
-            <dd v-if="quote" :class="{ 'fee-free': quote.freeShipping }">
-              {{ quote.freeShipping ? '免运费' : formatCents(quote.freightCents) }}
+            <dd v-if="quote" :class="{ 'fee-free': quote.freightCents === 0 }">
+              {{ quote.freightCents === 0 ? '免运费' : formatCents(quote.freightCents) }}
             </dd>
             <dd v-else class="muted">{{ quoteLoading ? '计算中…' : '提交时按模板计算' }}</dd>
           </div>
