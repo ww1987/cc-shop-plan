@@ -65,7 +65,7 @@
 
 <header class="topbar">
   <h1>S5 包 0 · 模型与迁移设计</h1>
-  <div class="sub">cc-shop-plan · 基线 main <code>a00c055</code> · 2026-12-17 · 只出设计文档，不写业务代码 · 待评审，不合并 main</div>
+  <div class="sub">cc-shop-plan · 基线 main <code>a00c055</code> · 2026-12-28（v1.1 R2 评审修订）· 只出设计文档，不写业务代码 · 待评审，不合并 main</div>
 </header>
 
 <div class="layout">
@@ -99,6 +99,7 @@
     <a href="#s5-13" class="sub">5.13 回滚</a>
     <a href="#s6">6. 计价与库存不变量</a>
     <a href="#s7">7. 破坏性变更（契约 v4）</a>
+    <a href="#s7-1" class="sub">7.1 受影响文件清单</a>
     <a href="#s8">8. 校验 SQL 与测试影响</a>
     <a href="#s9">9. 决策对照与冲突</a>
     <a href="#s10">10. 评审要点</a>
@@ -106,9 +107,9 @@
 
   <main>
     <table class="kv">
-      <tr><td>文档版本</td><td>v1.0（设计稿，待评审）</td></tr>
-      <tr><td>编写日期</td><td>2026-12-17</td></tr>
-      <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> · main @ <code>a00c055</code> · 现有迁移 001~004、16 张表、API 契约 v3</td></tr>
+      <tr><td>文档版本</td><td>v1.1（R2 评审修订；v1.0 2026-12-17）</td></tr>
+      <tr><td>编写日期</td><td>2026-12-28</td></tr>
+      <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> · main @ <code>a00c055</code> · 现有迁移 001~004、<strong>22 张表</strong>（001 建 16 张 + 003 建 6 张，002/004 只改结构）、API 契约 v4（<code>docs/contracts/api-contract-v4-s5.html</code>，编号 BC-01~BC-08）</td></tr>
       <tr><td>范围</td><td>S5（P2）：P-07 SKU、P-08 地址簿（最小版）、P-09 物流、P-10 批次/FEFO、B-20 改签、B-21 评价、G-01 会员/积分/券、G-04 收藏/晒单、G-05 指标口径、G-07 审计；Q-04/Q-09/Q-10/Q-11/Q-14/Q-17/Q-18/Q-19 按冻结默认值</td></tr>
       <tr><td>产出</td><td>新表 DDL、既有表变更、迁移 005~009、SKU 存量迁移、购物车唯一键切换、历史订单兼容、破坏性变更清单、回滚与半失败恢复</td></tr>
       <tr><td>非目标</td><td>S6 套餐/订阅；评价门店回复（Q-10 列 P3）；真实支付/物流 API；对象存储；读写分离；分库分表</td></tr>
@@ -129,12 +130,12 @@
     <p class="lede">本文把 S5 的 12 项冻结决策落成可评审的数据库模型与迁移方案。核心判断：<strong>SKU 是商品价格、库存、重量的唯一权威</strong>；<code>products.price_cents/stock</code> 降级为兼容缓存（最低在售价 / 库存合计），由同一事务维护；订单金额拆成 <code>goods_cents</code>（商品原价）与 <code>product_cents</code>（折后商品金额），<code>total = product + freight</code>，并用 CHECK 与行级分摊保证恒等式；批次按 Q-14 强管控 FEFO；积分用不可变流水 + 幂等键；审计只记写操作并保留 180 天。</p>
 
     <div class="note warn">
-      <strong>评审前必须确认的 4 个阻塞项：</strong>
+      <strong>评审前必须确认的 4 个阻塞项（R2 状态更新）：</strong>
       <ol>
-        <li><strong>C-01</strong>：给定 12 表清单没有 P-09 的物流节点表，本文补了 <code>order_shipment_events</code>（第 14 张）。若不允许新增，P-09「节点列表倒序、最多 50 条」无法落库。</li>
-        <li><strong>C-02</strong>：<code>boarding_cage_occupancy</code> 在释放时被 <code>DELETE</code>，G-05 近 30 天入住率不能直接用它；本文规定指标改从 <code>boarding_cage_assignments</code> + 预约实际离店日重建，不新增历史表。</li>
-        <li><strong>C-03</strong>：售后现有 <code>item_amount_cents</code> 是「行原价」，叠加优惠后会高估退款上限；本文新增 <code>after_sales.item_paid_cents</code>（行实付）作为退款上限，属于契约 v4 的语义变更。</li>
-        <li><strong>C-04</strong>：会员累计实付是否含寄养、已抵扣积分在退款时是否返还、一单可用几张券，契约 v4 未逐项写明；本文给出默认口径，需业务确认后冻结。</li>
+        <li><strong>C-01</strong>：给定 12 表清单没有 P-09 的物流节点表，本文补了 <code>order_shipment_events</code>（第 14 张）。若不允许新增，P-09「节点列表倒序、最多 50 条」无法落库。<em>仍待架构确认。</em></li>
+        <li><strong>C-02</strong>：<code>boarding_cage_occupancy</code> 在释放时被 <code>DELETE</code>，G-05 近 30 天入住率不能直接用它；指标从 <code>boarding_cage_assignments</code> + 预约实际离店日重建。<em>R2 已按评审结论把入住率公式写死在 §6.6，本项关闭。</em></li>
+        <li><strong>C-03</strong>：售后现有 <code>item_amount_cents</code> 是「行原价」，叠加优惠后会高估退款上限；本文新增 <code>after_sales.item_paid_cents</code>（行实付）作为退款上限。<em>R2 已按评审结论补齐按售后数量的比例分摊公式与 admin.js 累计退款改法（§4.6.5），本项关闭。</em></li>
+        <li><strong>C-04</strong>：会员累计实付是否含寄养、已抵扣积分在退款时是否返还、一单可用几张券等，尚未拍板；相关章节统一标注「待口径确认」（§9.2：C-05/C-07/C-08/C-11/C-12），确认前不冻结实现。</li>
       </ol>
     </div>
 
@@ -150,7 +151,7 @@
     </table>
 
     <h2 id="s1">1. 基线与现状约束</h2>
-    <p>main <code>a00c055</code> 已有 16 张表（001~004），金额已改整数分、MySQL 8.0.30+、事务使用 <code>withTransaction(tx)</code>、迁移执行器按版本顺序执行并在成功后写 <code>schema_migrations</code>。S5 设计必须兼容这些约束，而不是另起一套。</p>
+    <p>main <code>a00c055</code> 已有 22 张表（001 建 16 张、003 建 6 张；002/004 只改既有表结构），金额已改整数分、MySQL 8.0.30+、事务使用 <code>withTransaction(tx)</code>、迁移执行器按版本顺序执行并在成功后写 <code>schema_migrations</code>。S5 设计必须兼容这些约束，而不是另起一套。</p>
 
     <h3>1.1 与 S5 直接相关的现有结构</h3>
     <table class="compact">
@@ -158,7 +159,7 @@
       <tbody>
         <tr><td><code>products</code></td><td><code>price_cents</code>、<code>stock</code>、<code>weight_g</code>、<code>low_stock_threshold</code>、<code>shelf_life_days</code>、<code>status</code></td><td>价格/库存要下移 SKU；<code>shelf_life_days</code> 可复用于批次初始化；<code>low_stock_threshold</code> 保留为商品级回退</td></tr>
         <tr><td><code>cart_items</code></td><td><code>UNIQUE(user_id, product_id)</code>、FK product CASCADE、<code>quantity&gt;0</code></td><td>唯一键必须切换为 <code>(user_id, sku_id)</code>；切换前需合并理论上的重复行</td></tr>
-        <tr><td><code>orders</code></td><td><code>total_cents</code>、<code>freight_cents</code>、<code>address VARCHAR(200)</code>、<code>province</code>、状态机</td><td>金额拆分需保持 <code>product + freight = total</code>；地址快照需扩容；<code>goods_cents</code> 恢复为「商品原价」</td></tr>
+        <tr><td><code>orders</code></td><td><code>total_cents</code>、<code>freight_cents</code>、<code>address VARCHAR(200)</code>、<code>province</code>、状态机</td><td>金额拆分需保持 <code>product + freight = total</code>；地址快照需扩容；<code>goods_cents</code> 为响应派生字段（非列），派生口径改为「商品原价」（BC-04）</td></tr>
         <tr><td><code>order_items</code></td><td><code>product_id SET NULL</code>、<code>unit_price_cents</code>、<code>quantity</code>；无 SKU 快照</td><td>需补 <code>sku_id</code>、规格快照、行金额、行优惠、行实付；历史行要回填默认 SKU</td></tr>
         <tr><td><code>after_sales</code></td><td><code>item_amount_cents</code> 取「单价 × 数量」，退款上限按它校验；生成列唯一键不含 <code>closed</code></td><td>叠加优惠后必须改用「行实付」作为退款上限，否则会超退；新增 <code>item_paid_cents</code></td></tr>
         <tr><td><code>boarding_bookings</code></td><td><code>room_total_cents</code> + <code>services_total_cents</code>、定金/尾款/退款字段、状态机</td><td>改签总额 = 房费 + 附加服务；差价 = 新总额 − 原总额；未补差不得切换占用</td></tr>
@@ -206,7 +207,7 @@ audit_logs：只追加，记录 /api/admin/* 与 /api/staff/* 的写操作</code
       <thead><tr><th>数据</th><th>权威来源</th><th>兼容/派生</th><th>写入规则</th></tr></thead>
       <tbody>
         <tr><td>商品售价</td><td><code>product_skus.price_cents</code></td><td><code>products.price_cents</code> = 在售 SKU 最低价（缓存）</td><td>SKU 新增/改价/上下架时同事务重算缓存；商品级 <code>price</code> 仅单 SKU 时映射到默认 SKU</td></tr>
-        <tr><td>商品库存</td><td><code>product_skus.stock</code>（= 未过期批次数量之和）</td><td><code>products.stock</code> = 所有 SKU 库存合计（缓存）</td><td>下单/取消/批次调整按增量同步两个层级；管理端商品级库存仅在单 SKU 时允许</td></tr>
+        <tr><td>商品库存</td><td><code>product_skus.stock</code>（= 未过期批次数量之和，写侧缓存）</td><td><code>products.stock</code> = 所有 SKU 库存合计（缓存）；读侧按未过期批次合计实时计算</td><td><strong>SKU 库存只读，只能经批次接口变更</strong>（P-10）；后台旧 <code>stock</code> 入参自动折算成一条 <code>MANUAL-&lt;日期&gt;</code> 批次，与 SKU 缓存更新<strong>同一事务</strong>；下单/取消/批次调整按增量同步两个层级；管理端商品级库存仅在单 SKU 时允许</td></tr>
         <tr><td>商品重量</td><td><code>product_skus.weight_g</code></td><td><code>products.weight_g</code> = 新建 SKU 的默认值</td><td>运费按 SKU 重量；商品级重量不再参与运费计算</td></tr>
         <tr><td>低库存阈值</td><td><code>product_skus.low_stock_threshold</code>（可空）</td><td>回退 <code>products.low_stock_threshold</code>，再回退全局 10</td><td>预警按 SKU 行；已下架/已删除商品过滤</td></tr>
         <tr><td>订单商品金额</td><td><code>order_items.unit_price_cents × quantity</code> = 商品原价；<code>orders.product_cents</code> = 折后商品金额</td><td><code>goods_cents</code> = 商品原价（响应兼容字段，见 §7）</td><td>建单时快照；后续改价不影响历史订单</td></tr>
@@ -268,7 +269,7 @@ product_cents            = goods_cents − discount_cents − points_discount_ce
 total_cents              = product_cents + freight_cents
 goods_cents（响应）      = product_cents + discount_cents + points_discount_cents</code></pre>
     <p>行级分摊后必须满足：<code>Σ order_items.paid_cents = product_cents</code>，且每行 <code>paid_cents ≤ unit_price_cents × quantity</code>。这样售后按行退款时不会超过该行实付。</p>
-    <p class="lede">注意：<code>goods_cents</code> 在契约 v4 中恢复为「商品原价」，<code>product_cents</code> 表示「折后商品金额」；这与 v3 的 <code>goods_cents = total − freight</code> 语义相反，是 B-07 的核心破坏点。</p>
+    <p class="lede">注意：<code>orders</code> 表<strong>不存在 <code>goods_cents</code> 列</strong>——v3 中它是响应派生字段（<code>total − freight</code>），契约 v4（BC-04）只改它的<strong>派生口径</strong>为「商品原价」（= <code>product_cents + discount_cents + points_discount_cents</code>），<code>product_cents</code> 表示「折后商品金额」。这是响应层语义变更，不涉及任何 DDL；v4 派生口径与 v3 的 <code>goods_cents = total − freight</code> 相反，是 B-07 的核心破坏点。</p>
 
 
     <h2 id="s4">4. DDL 设计</h2>
@@ -312,6 +313,7 @@ goods_cents（响应）      = product_cents + discount_cents + points_discount_
       <li><code>weight_g</code> 由迁移从 <code>products.weight_g</code> 继承；新建 SKU 未传时取商品重量。</li>
       <li>状态只保留 <code>on_sale/off_shelf</code>：有订单/批次引用的 SKU 不物理删除；无引用才允许物理删除。</li>
       <li><code>barcode</code> 为空时必须写 <code>NULL</code>，不能写空字符串；否则全局唯一键会把多个「无条码」SKU 判为冲突。</li>
+      <li><strong><code>stock</code> 为写侧缓存列，本身只读（P-10）</strong>：一切库存变更只能落在 <code>product_batches</code>（经批次接口），再由同一事务重算 SKU 与商品缓存。后台旧 <code>stock</code> 入参在事务内折算为一条 <code>batch_no='MANUAL-&lt;Asia/Shanghai 当日&gt;'</code> 的批次（数量 = 目标值 − 当前批次合计），<strong>折算批次与 SKU 缓存更新在同一事务</strong>。AC-P-09 与 FEFO 均按此口径（§6.3）。</li>
     </ul>
 
     <h4>4.1.2 product_batches</h4>
@@ -469,7 +471,7 @@ goods_cents（响应）      = product_cents + discount_cents + points_discount_
   CONSTRAINT chk_member_levels_rate CHECK (discount_rate &gt; 0 AND discount_rate &lt;= 1),
   CONSTRAINT chk_member_levels_status CHECK (status IN ('active', 'inactive'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;</code></pre>
-    <p>Q-17 的「两档 1000/5000」落为 3 条等级：<code>V1 0 / 1.0000</code>、<code>V2 100000 / 0.9800</code>、<code>V3 500000 / 0.9500</code>。等级不落用户余额，按近 12 个月累计实付实时计算；下单时把等级与折扣率快照到订单。</p>
+    <p>Q-17 的「两档 1000/5000」落为 3 条等级：<code>V1 0 / 1.0000</code>、<code>V2 100000 / 0.9800</code>、<code>V3 500000 / 0.9500</code>。等级不落用户余额，按近 12 个月累计实付实时计算；下单时把等级与折扣率快照到订单。累计实付<strong>是否计入寄养订单</strong>待口径确认（C-05）；确认前默认仅用品订单。</p>
 
     <h4>4.3.2 user_points_ledger</h4>
     <pre><code>CREATE TABLE IF NOT EXISTS user_points_ledger (
@@ -792,7 +794,7 @@ ALTER TABLE orders
       <li><code>product_cents</code> 是<strong>折后商品金额</strong>（扣除会员、券、积分后，不含运费）；<code>total_cents = product_cents + freight_cents</code>。商品原价不落订单头，由 <code>Σ order_items.unit_price_cents × quantity</code> 汇总。</li>
       <li><code>points_used = points_discount_cents</code>；<code>points_earned = FLOOR(total_cents / 100)</code>，支付成功时写入，未支付为 0。</li>
       <li><code>coupon_name/member_level_code/member_discount_rate</code> 是下单快照，模板后续改名/改折扣不影响历史订单。</li>
-      <li><code>paid_at</code> 为建议新增：G-05 的 GMV 近 30 天需要支付时间；若不接受，指标只能退回按 <code>created_at</code> 统计（见 C-11）。</li>
+      <li><code>paid_at</code> 为建议新增：G-05 的 GMV 近 30 天需要支付时间。<span class="tag p2">待口径确认</span>是否新增该列、以及是否回填历史订单的支付时间（按状态流转变 latest 时间近似），用户尚未拍板（C-11）；确认前 005~009 不落此列，GMV 暂按 <code>created_at</code> 统计。</li>
       <li><code>address</code> 从 200 扩到 300：地址簿「省+市+区+详细地址」最多 40×3+120=240，200 会截断。</li>
       <li><code>carrier/tracking_no</code>：P-09 发货必填；<code>tracking_no</code> 6~32 位字母数字由应用校验。</li>
     </ul>
@@ -808,6 +810,12 @@ ALTER TABLE after_sales
     refund_cents IS NULL OR refund_cents &lt;= item_paid_cents
   );</code></pre>
     <p><code>item_amount_cents</code> 保留「行原价」用于展示；<code>item_paid_cents</code> 是「行实付（扣除分摊优惠后）」，审批退款金额不得超过它。历史售后回填 <code>item_paid_cents = item_amount_cents</code>（历史订单无优惠）。</p>
+    <h4>item_paid_cents 分摊规则（C-03 定稿）</h4>
+    <ul>
+      <li><strong>按售后数量比例分摊</strong>：<code>item_paid_cents = FLOOR(line_paid_cents × 售后数量 / line_quantity)</code>，除不尽的余数归同一 <code>order_item_id</code> 的最后一笔售后，保证同一订单行 <code>Σ item_paid_cents ≤ order_items.paid_cents</code>。</li>
+      <li>不允许直接写整行实付：2 件退 1 件时若 <code>item_paid_cents</code> 写整行实付，会大于 <code>item_amount_cents</code>（单价 × 售后数量）而直接触发 CHECK。例：单价 100 分 × 2 件、行实付 180 分，售后 1 件时 <code>item_amount_cents = 100</code>，写 180 违规；按比例 <code>FLOOR(180×1/2)=90</code> 合规。</li>
+      <li><strong>admin.js 现有「累计退款」计算必须同步修改</strong>：<code>server/src/routes/admin.js</code> 当前按 <code>item_amount_cents − 已退</code> 计算可退上限（<code>A.sumRefundedCents</code> 之后），要改为 <code>item_paid_cents − 已退</code>。单行 CHECK（<code>item_paid ≤ item_amount</code>、<code>refund ≤ item_paid</code>）只能挡单条记录，<strong>不能替代</strong>跨售后单的累计校验，两处都要改。</li>
+    </ul>
 
     <h3 id="s4-7">4.7 约束与索引清单</h3>
     <table class="compact">
@@ -847,6 +855,7 @@ ALTER TABLE after_sales
       </tbody>
     </table>
     <p>执行顺序由现有 <code>migrate.js</code> 按文件名排序保证；每个文件成功后写入 <code>schema_migrations</code>。按契约 v4：<strong>006 完成 SKU/购物车/订单行实付回填，007 完成批次，009 完成订单金额与会员/券/积分/审计</strong>；不可逆的唯一键/NOT NULL 集中在 006，订单金额恒等式集中在 009。</p>
+    <div class="note warn"><strong>发布单元（定稿）：</strong>005~009 与 BE-18/19/23/28 属于<strong>同一发布单元，禁止只发迁移或让旧 BE 连接新库</strong>——006 之后旧代码无法写购物车（<code>sku_id NOT NULL</code>）与订单行，009 之后旧计价会违反金额恒等式 CHECK；反过来只发应用不发迁移同样不可用。迁移与应用新版本必须同窗口上线，前端与测试按契约 §14 发布红线同批交付。</div>
 
     <h3 id="s5-2">5.2 幂等守卫模板</h3>
     <p>MySQL 8.0 不支持 <code>ADD COLUMN IF NOT EXISTS</code>，但单条 ALTER 是原子的。统一用 <code>information_schema</code> + 预处理语句判断对象是否存在，存在则 <code>DO 0</code>：</p>
@@ -892,6 +901,7 @@ SET @ddl := IF(
 PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;</code></pre>
     <ul>
       <li>表创建一律 <code>CREATE TABLE IF NOT EXISTS</code>。</li>
+      <li><strong>组合 ALTER 必须整条判定，不能逐子句拼</strong>：006 的 <code>MODIFY sku_id NOT NULL + DROP INDEX + ADD UNIQUE + ADD FK</code>、009 的多条约束等复合 ALTER，判定条件是<strong>目标唯一键/约束名是否已存在</strong>（以最终态对象为准）——存在即整条跳过，不存在即整条执行；禁止把一条 ALTER 拆成多个守卫子句（拆开后半成功状态没有统一的名字可判断，重跑会因部分对象已存在而报错）。</li>
       <li>数据回填一律 <code>INSERT ... SELECT ... WHERE NOT EXISTS</code> 或 <code>UPDATE ... WHERE 条件仍满足</code>。</li>
       <li>单条多子句 ALTER 原子：失败不会留下半列；重跑由守卫跳过已存在对象。</li>
       <li>这样现有 <code>migrate.js</code> 不需要改；即使文件执行到一半失败、版本未记录，直接重跑即可补齐。</li>
@@ -1053,12 +1063,28 @@ SET product_cents = total_cents - freight_cents,
     points_earned = 0,
     member_level_code = '',
     member_discount_rate = 1.0000
-WHERE product_cents = 0;
+WHERE product_cents = 0
+  AND created_at &lt; :s5_migration_start;  -- 009 执行时刻（UTC），由迁移执行器注入
 
 UPDATE after_sales
 SET item_paid_cents = item_amount_cents
 WHERE item_paid_cents = 0;</code></pre>
-    <p>历史订单 <code>total = product + freight</code> 仍成立；<code>goods_cents</code> 作为响应字段由 <code>product + discount + points</code> 派生，不需要落列。历史积分不追溯发放，避免改变已结算用户资产。</p>
+    <p>历史订单 <code>total = product + freight</code> 仍成立；<code>goods_cents</code> 作为响应字段由 <code>product + discount + points</code> 派生，不需要落列。历史积分不追溯发放，避免改变已结算用户资产。<strong>回填必须带时间边界</strong>（<code>created_at &lt; 009 执行时刻</code>）：避免迁移窗口内新建的「真实 0 元订单」（积分/券全额抵扣导致 <code>product_cents = 0</code> 且合法）被回填覆盖成 <code>total − freight</code>。</p>
+
+    <h4>加 CHECK 前的只读预检与订正（009）</h4>
+    <p>009 在加金额恒等式 CHECK 之前必须先跑只读预检，命中任何一条即终止迁移、先修数据：</p>
+    <pre><code>-- 预检 1：售后已退金额超过行原价
+SELECT id FROM after_sales
+WHERE refund_cents IS NOT NULL AND refund_cents &gt; item_amount_cents;
+
+-- 预检 2：订单总额小于运费（优惠把订单减穿）
+SELECT id FROM orders WHERE total_cents &lt; freight_cents;
+
+-- 预检 3：回填后仍 product_cents = 0 且 total_cents &gt; 0（时间边界外的异常数据）
+SELECT id FROM orders
+WHERE product_cents = 0 AND total_cents &gt; 0
+  AND created_at &gt;= :s5_migration_start;</code></pre>
+    <p>预检命中的行由<strong>订正脚本</strong>处理（方案 A 时可并入导入流程的回填阶段）：每条订正必须写 <code>audit_logs</code>（<code>action='migration.data_fix'</code>，含 object_type/object_id、before/after 摘要、执行人），<strong>禁止静默修复</strong>；无法自动订正的行人工核对后处理并同样留痕。</p>
 
     <h4>订单金额约束（009 收敛）</h4>
     <pre><code>ALTER TABLE orders
@@ -1077,10 +1103,11 @@ WHERE item_paid_cents = 0;</code></pre>
   ),
   ADD CONSTRAINT fk_orders_coupon FOREIGN KEY (coupon_id)
     REFERENCES coupons (id) ON DELETE SET NULL,
-  ADD CONSTRAINT fk_orders_user_coupon FOREIGN KEY (user_coupon_id)
-    REFERENCES user_coupons (id) ON DELETE SET NULL,
   ADD CONSTRAINT fk_orders_member_level FOREIGN KEY (member_level_id)
     REFERENCES member_levels (id) ON DELETE SET NULL;
+-- 注意：不再添加 fk_orders_user_coupon。orders.user_coupon_id 与 user_coupons.order_id
+-- 是循环外键，只保留 user_coupons.order_id 一个方向（§4.3.4 已有 FK）；
+-- orders.user_coupon_id 保留列与普通索引，写入由服务层在同一事务维护一致性。
 
 ALTER TABLE after_sales
   ADD CONSTRAINT chk_after_sales_paid CHECK (item_paid_cents &lt;= item_amount_cents),
@@ -1109,7 +1136,7 @@ ALTER TABLE after_sales
       <li><strong>预检</strong>：<code>SELECT user_id, sku_id, COUNT(*) FROM cart_items GROUP BY user_id, sku_id HAVING COUNT(*) &gt; 1</code>，结果应为 0；若不为 0，走 §5.4 的临时表合并。</li>
       <li><strong>回填</strong>：按 <code>product_id → DEFAULT SKU</code> 更新 <code>sku_id</code>；<code>WHERE sku_id IS NULL</code> 保证可重跑。</li>
       <li><strong>校验</strong>：<code>SELECT COUNT(*) FROM cart_items WHERE sku_id IS NULL</code> = 0；每个 <code>sku_id</code> 存在且属于同一 <code>product_id</code>。</li>
-      <li><strong>切换</strong>：单条 ALTER 完成 <code>MODIFY NOT NULL + DROP 旧唯一键 + ADD 新唯一键 + ADD FK</code>；MySQL 8.0 原子，失败整体回滚。</li>
+      <li><strong>切换</strong>：单条 ALTER 完成 <code>MODIFY NOT NULL + DROP 旧唯一键 + ADD 新唯一键 + ADD FK</code>；MySQL 8.0 原子，失败整体回滚。该组合 ALTER <strong>整条判定</strong>：以 <code>uk_cart_items_user_sku</code> 是否存在为准，存在即整条跳过，不逐子句拼（§5.2）。</li>
       <li><strong>回归</strong>：同一商品两个 SKU 可同时入车；同一 SKU 重复加购合并数量；跨商品不合并。</li>
     </ol>
     <div class="note warn">旧唯一键 <code>uk_cart_items_user_product</code> 必须删除，否则「同一商品不同规格」无法共存。该步骤不可逆；回滚只能恢复迁移前备份（§5.13）。</div>
@@ -1134,12 +1161,13 @@ ALTER TABLE after_sales
     <ol>
       <li><strong>seed.js</strong>：商品写入改为「商品 + DEFAULT SKU + INIT 批次」同一事务；价格/库存/重量写入 SKU，同时写商品缓存。重复执行保持幂等。</li>
       <li><strong>管理端新增商品</strong>：接受 <code>skus[]</code>；兼容旧 <code>price/stock</code> 时自动创建 DEFAULT SKU + INIT 批次；至少一个 SKU。</li>
-      <li><strong>SQLite 导入</strong>：现有流程是「<code>db:reset</code>（跑完全部迁移）→ 导入 16 表」，导入后 005~009 已记录且不会重跑，必须补一条路径：
+      <li><strong>SQLite 导入（C-15 定稿）</strong>：现有 <code>server/scripts/migrate-sqlite-to-mysql.js</code> 是「先调 <code>runMigrations</code> 跑完<strong>全部</strong>迁移 → 再导入 16 张旧表」。S5 合入后这会失败：006 已把 <code>cart_items.sku_id</code> 收敛为 <code>NOT NULL</code> + 唯一键，009 已加金额恒等式 CHECK，导入的无 SKU、未回填金额的旧表数据会在导入阶段违反约束而报错。必须择一改造：
         <ul>
-          <li>推荐：<code>db:reset --yes --to 004</code> → 导入 → <code>db:migrate</code>（005~009 对导入数据回填）；</li>
-          <li>或：导入完成后执行幂等的 <code>db:s5-backfill</code>（覆盖 006/007/009 的回填 DML 的脚本化版本），再启动。</li>
+          <li><strong>方案 A（推荐）</strong>：导入脚本加 <code>--to &lt;version&gt;</code> 参数，<code>server/src/migrate.js</code> 的 <code>runMigrations</code> 同步增加 <code>toVersion</code> 支持。流程变为：先跑 001~004 → 导入 16 张旧表 → 继续跑 005~009（对导入数据回填 DEFAULT SKU、INIT 批次、订单金额）。迁移执行器改动小，导入路径天然复用幂等守卫。</li>
+          <li><strong>方案 B</strong>：保持全量迁移不动，新增 <code>server/scripts/s5-backfill.js</code>，幂等执行 006/007/009 的回填 DML（DEFAULT SKU 生成、购物车/订单行映射、INIT 批次、订单金额与 <code>item_paid_cents</code> 回填），供「已跑完全部迁移的空库 + 导入」场景在导入后执行。</li>
+          <li><strong>无论 A/B</strong>，都必须同步修改 <code>server/test/migration-verify.test.js</code> 的断言：版本列表从 <code>001~004</code> 改为 <code>001~009</code>；表数断言从 16 改为 22 + S5 新增表；新增 SKU 断言（DEFAULT SKU 数 = 商品数）与金额断言（<code>sku.stock</code> = INIT 批次合计、<code>orders.product_cents + freight_cents = total_cents</code>、<code>item_paid_cents = item_amount_cents</code>）。只改脚本不改测试视为未完成。</li>
         </ul>
-        无论哪条，导入后必须跑 §8 校验，不能只看「行数一致」。
+        导入后必须跑 §8 校验，不能只看「行数一致」。
       </li>
       <li><strong>测试库</strong>：每个测试文件建独立 schema，迁移 + seed 后断言「每个商品至少一个 SKU、库存&gt;0 的 SKU 至少一个 INIT 批次」。</li>
     </ol>
@@ -1161,12 +1189,12 @@ ALTER TABLE after_sales
       <thead><tr><th>场景</th><th>动作</th><th>边界</th></tr></thead>
       <tbody>
         <tr><td>R1 代码回滚（未产生新数据）</td><td>回退到 a00c055 镜像/提交；恢复 005 前数据库备份；重新部署</td><td>006 已切换购物车唯一键与 <code>sku_id NOT NULL</code>，旧代码无法写购物车，因此<strong>必须同时恢复数据库</strong>，不能只回退代码</td></tr>
-        <tr><td>R2 反向 SQL（短期、数据可丢）</td><td>按 009→008→007→006→005 逆序执行 down 脚本：删 CHECK/FK/唯一键 → 恢复旧唯一键、允许 <code>sku_id NULL</code> → 删新列 → 删新表</td><td>只适用于刚上线、无新业务数据；新表数据会丢失；需 DBA 复核</td></tr>
+        <tr><td>R2 反向 SQL（短期、数据可丢）</td><td>按 009→008→007→006→005 逆序执行 down 脚本：删 CHECK/FK/唯一键 → 恢复旧唯一键、允许 <code>sku_id NULL</code> → 删新列 → 删新表</td><td>只适用于刚上线、无新业务数据；新表数据会丢失；需 DBA 复核。<strong>失效条件</strong>：一旦上线后出现「同一商品多个不同 SKU 同时在购物车」的数据（<code>cart_items</code> 出现 <code>(user_id, product_id)</code> 重复行），旧唯一键 <code>uk_cart_items_user_product</code> 无法重建，R2 只能停到「删新唯一键、允许 <code>sku_id NULL</code>」的中间态，无法恢复 001~004 结构，此时只能走 R3 前滚（§5.9）</td></tr>
         <tr><td>R3 前滚修复（超过窗口/数据量大）</td><td>不回退，按缺陷修复 + 数据订正脚本前滚；订正写审计</td><td>推荐；避免丢失新订单/批次/积分数据</td></tr>
       </tbody>
     </table>
     <p><strong>回滚顺序（R2）：</strong>009 删会员/券/积分/收藏/晒单/审计表与订单/售后金额列及恒等式约束 → 008 删物流节点/改签/评价表与物流列 → 007 删批次/订单批次表 → 006 删 SKU 表、恢复购物车旧唯一键、允许 <code>sku_id NULL</code>、删订单行 SKU 快照/行金额列 → 005 删地址表与订单收件列。每步先删外键再删列/表；<code>schema_migrations</code> 的 005~009 记录在结构核对通过后再删除。</p>
-    <div class="note warn">上线前必须做一次「备份 → 迁移 → 校验 → 恢复备份 → 再迁移」演练，确认备份可用且 005~009 可重复执行；演练记录随 PR 提交。</div>
+    <div class="note warn"><strong>上线门禁：</strong>「备份 → 迁移 → 校验 → 恢复备份 → 再迁移」演练是 005~009 的上线门禁——演练未通过不得执行生产迁移；演练同时验证 R2 的失效窗口（上线后是否已产生多 SKU 购物车数据）与备份可恢复性。演练记录随发布单元 PR 提交。</div>
 
 
     <h2 id="s6">6. 计价与库存不变量</h2>
@@ -1219,8 +1247,9 @@ ALTER TABLE after_sales
       <li><strong>下单扣减</strong>：按 SKU id 升序锁 SKU 行；查该 SKU <code>quantity&gt;0 AND expiry_date ≥ 上海当日</code> 的批次，按 <code>expiry_date ASC, id ASC</code> 锁行并逐批扣减；写 <code>order_item_batches</code>；同步 <code>product_skus.stock</code> 与 <code>products.stock</code> 缓存。</li>
       <li><strong>库存不足</strong>：任一批次不足则抛 400，整体回滚，购物车保留。</li>
       <li><strong>过期过滤</strong>：过期批次不计入可售；全部批次过期 → 前台「暂时缺货」（AC-P-07）。</li>
-      <li><strong>库存缓存</strong>：<code>product_skus.stock</code> 是「未过期批次合计」的写侧缓存；每日惰性/定时 sweep 重算，公共商品与购物车查询用未过期批次合计，避免零点后短暂虚高。</li>
-      <li><strong>一致性校验</strong>：<code>sku.stock = SUM(未过期 batch.quantity)</code>；不一致必须报告差异，不得静默修复。</li>
+      <li><strong>库存缓存</strong>：<code>product_skus.stock</code> 是「未过期批次合计」的<strong>写侧缓存</strong>；公共商品与购物车查询按<strong>读侧批次合计</strong>（未过期 <code>SUM(batch.quantity)</code>）实时计算，不依赖缓存精度，避免零点后短暂虚高。</li>
+      <li><strong>一致性比对</strong>：<code>sku.stock</code> 与未过期批次合计的等式<strong>仅在迁移完成后与人工触发时比对</strong>（§8.1 校验 7），不设每日自动 sweep；不一致必须报告差异，不得静默修复。</li>
+      <li><strong>写入口径（P-10）</strong>：SKU 库存只读，只能经批次接口变更；后台旧 <code>stock</code> 入参自动折算成一条 <code>MANUAL-&lt;日期&gt;</code> 批次，与 SKU 缓存更新同一事务（AC-P-09、FEFO 均按此描述）。</li>
       <li><strong>批次调整</strong>：管理员改批次数量后重算 SKU 与商品缓存，并写审计。</li>
     </ol>
 
@@ -1231,7 +1260,7 @@ ALTER TABLE after_sales
         <tr><td>待支付取消</td><td>按 <code>order_item_batches</code> 回补原批次；未过期才增加 SKU 库存</td><td>清空 <code>order_id</code>，<code>status</code> 仍 unused</td><td>返还下单时抵扣的积分（<code>restore</code>）</td><td>无（未支付）</td></tr>
         <tr><td>支付成功</td><td>不变</td><td><code>order_id</code> 保留，<code>status → used</code></td><td>发放 <code>FLOOR(total_cents/100)</code>（<code>earn</code>），写 <code>orders.points_earned</code></td><td>计入实付</td></tr>
         <tr><td>售后退款（部分）</td><td>仅退货退款确认收货后回补；过期批次不回补可售</td><td>不返还（Q-13）</td><td>按 <code>FLOOR(退款商品金额/100)</code> 扣回（<code>refund_deduct</code>），上限为已发放</td><td>按退款额减少</td></tr>
-        <tr><td>整单全退</td><td>同上</td><td>清空 order_id/used_at，恢复 unused</td><td>扣回全部已发放积分</td><td>减少到 0</td></tr>
+        <tr><td>整单全退</td><td>同上</td><td>清空 order_id/used_at，恢复 unused</td><td>扣回全部已发放积分</td><td>减少该单<strong>商品实付</strong>部分（<code>product_cents</code>）：整单退只退商品实付、不退运费（契约 BC-03/BC-04 口径），该单仍累计运费部分，<strong>不是归零</strong>。契约「累计实付 = total − 已退款，含运费」与此一致</td></tr>
       </tbody>
     </table>
     <p>积分扣回按契约 v4：整单退扣回 <code>orders.points_earned</code>；部分退款扣 <code>FLOOR(本次退款商品金额 / 100)</code>，并以该单已发放积分为上限；用 <code>aftersale:&lt;id&gt;:deduct</code> 幂等键防重复，余额可为负。</p>
@@ -1251,13 +1280,22 @@ users(id) → coupons(id) → user_coupons(id) → product_skus(id ASC) → prod
     <table class="compact">
       <thead><tr><th>指标</th><th>公式</th><th>数据来源 / 注意事项</th></tr></thead>
       <tbody>
-        <tr><td>入住率</td><td>Σ 已占用笼位晚 ÷ Σ 可售笼位晚</td><td>用 <code>boarding_cage_assignments</code> + 预约实际离店日重建；<strong>不要用 <code>boarding_cage_occupancy</code></strong>（释放即删，C-02）；停用笼位不计入分母</td></tr>
-        <tr><td>ADR</td><td>房费收入（含超期加收，扣退款）÷ 已售间夜</td><td><code>boarding_bookings.room_total_cents + surcharge_cents − refund_cents</code>；间夜按入住日期/晚数</td></tr>
+        <tr><td>入住率</td><td>占用笼位晚 ÷ 可售笼位晚（定稿公式见下方代码块，C-02 已关闭）</td><td>用 <code>boarding_cage_assignments</code>（全部记录，active+released）+ 预约实际离店日重建；<strong>不要用 <code>boarding_cage_occupancy</code></strong>（释放即删）；停用笼位不计入分母</td></tr>
+        <tr><td>ADR</td><td>房费收入（含超期加收，扣退款）÷ 已售间夜 <span class="tag p2">待口径确认</span></td><td><code>boarding_bookings.room_total_cents + surcharge_cents − refund_cents</code>；间夜按入住日期/晚数；用预订间夜还是实际间夜未定（C-12）</td></tr>
         <tr><td>RevPAR</td><td>房费收入 ÷ 可售间夜</td><td>与入住率同分母；按门店筛选</td></tr>
         <tr><td>GMV</td><td>用品实付（含运费，扣退款）+ 寄养实收（定金+尾款+超期−退款）</td><td>用品用 <code>orders.paid_at</code>（建议新增）或 <code>created_at</code>；寄养用 <code>paid_at</code>/<code>settled_at</code>；取消/拒单不计</td></tr>
-        <tr><td>复购率</td><td>区间内 ≥2 笔有效订单用户数 ÷ ≥1 笔有效订单用户数</td><td>有效 = 已支付/已发货/已完成；用品与寄养是否合并计数需确认（C-12）</td></tr>
+        <tr><td>复购率</td><td>区间内 ≥2 笔有效订单用户数 ÷ ≥1 笔有效订单用户数 <span class="tag p2">待口径确认</span></td><td>有效 = 已支付/已发货/已完成；用品与寄养是否合并计数未定（C-12）</td></tr>
       </tbody>
     </table>
+    <h4>入住率定稿公式（C-02，评审后写死，不再待确认）</h4>
+    <pre><code>占用笼位晚 = COUNT(DISTINCT booking_id, stay_date)
+  其中 stay_date ∈ [a.check_in_date, LEAST(a.check_out_date, COALESCE(b.actual_check_out_date, a.check_out_date)))
+  a = boarding_cage_assignments 的全部记录（status IN ('active','released')，换笼按 booking_id + stay_date 去重）
+  b = boarding_bookings（按 a.booking_id 关联；实际离店日早于预约离店日时截断）
+  说明：区间左闭右开，离店当天不计晚；同一预约换笼后同一天只算 1 晚（COUNT 去重保证）。
+
+可售笼位晚 = 查询区间内 boarding_cages.status = 'active' 的笼位数 × 区间天数
+  （停用/维护笼位不计入分母；区间内状态变化的笼位按自然日归属，在应用层逐日展开计算）</code></pre>
     <ul>
       <li>时间窗默认近 30 天，按 Asia/Shanghai 自然日切分；在应用层算出 UTC 起止时间再查询，禁止用数据库会话时区推导「今天」。</li>
       <li>结果进程内缓存 5 分钟，不引入 Redis；页面显示「数据截至 HH:mm」。</li>
@@ -1266,30 +1304,43 @@ users(id) → coupons(id) → user_coupons(id) → product_skus(id ASC) → prod
 
 
     <h2 id="s7">7. 破坏性变更（契约 v4 对齐）</h2>
-    <p class="lede">以下变更不能靠“新增字段”兼容，前后端与测试必须同批切换；建议契约升到 v4，并在 README/API 文档标注 deprecated 字段的保留期。</p>
+    <p class="lede">以下变更不能靠“新增字段”兼容，前后端与测试必须同批切换。契约 v4（<code>docs/contracts/api-contract-v4-s5.html</code>）已定稿并使用 BC-01~BC-08 编号，本表 B-01~B-16 与其映射见「契约 BC」列——<strong>不存在「契约升版」动作</strong>，双方编号以此对照为准。</p>
     <table>
-      <thead><tr><th>#</th><th>接口 / 字段</th><th>v3 现状</th><th>v4 设计</th><th>影响与对齐动作</th></tr></thead>
+      <thead><tr><th>#</th><th>契约 BC</th><th>接口 / 字段</th><th>v3 现状</th><th>v4 设计</th><th>影响与对齐动作</th></tr></thead>
       <tbody>
-        <tr><td>B-01</td><td><code>POST /api/cart</code> 入参</td><td><code>{ productId, quantity }</code></td><td><code>{ skuId, quantity }</code>；仅传 <code>productId</code> 时，若商品恰好 1 个启用 SKU 自动解析，否则 400「请选择商品规格」</td><td><strong>破坏</strong>：前端商品详情/列表加购、测试 <code>api.addToCart</code> 全部改 skuId</td></tr>
-        <tr><td>B-02</td><td><code>GET/POST/PUT /api/cart</code> 行结构</td><td><code>product_id, name, price_cents, stock</code></td><td>新增 <code>sku_id, sku_code, spec, flavor, weight_g, available_stock</code>；<code>price_cents</code> 改为所选 SKU 单价，<code>stock</code> 改为 SKU 可售库存</td><td>购物车页展示规格；库存校验按 SKU</td></tr>
-        <tr><td>B-03</td><td><code>GET /api/products</code> 价格/库存</td><td><code>price_cents</code> 单值、<code>stock</code> 商品级</td><td>新增 <code>min_price_cents/max_price_cents/sku_count</code>；<code>price_cents</code> 保留为最低 SKU 价、<code>stock</code> 为可售 SKU 库存合计</td><td>列表展示价格区间；筛选/排序按最低价；旧字段保留一个版本</td></tr>
-        <tr><td>B-04</td><td><code>GET /api/products/:id</code></td><td>无 SKU 列表</td><td>新增 <code>skus[]</code>（id/sku_code/spec/flavor/price_cents/stock/weight_g/status）与 <code>nearest_expiry_date</code>；单 SKU 商品前端隐藏选择器</td><td>详情页规格选择；未选 SKU 加购按钮禁用（AC-P-02）</td></tr>
-        <tr><td>B-05</td><td>管理端商品创建/修改</td><td><code>price</code>、<code>stock</code> 商品级，库存绝对值设置</td><td>新增 <code>skus[]</code> CRUD；单 SKU 时旧字段映射到 DEFAULT SKU；多 SKU 时旧字段 409</td><td><strong>破坏</strong>：<code>ProductManage.vue</code> 改为 SKU 子表；后端测试 stock 绝对值用例需改为 SKU 级</td></tr>
-        <tr><td>B-06</td><td><code>POST /api/orders</code> 入参/出参</td><td><code>address, province</code>；返回 <code>total_cents/freight_cents/goods_cents</code></td><td>新增 <code>addressId, couponId, pointsUsed</code>；返回 <code>goods_cents/product_cents/discount_cents/points_discount_cents/freight_cents/total_cents</code> 与行级 SKU 快照</td><td>结算页选地址/券/积分；后端计价服务统一</td></tr>
-        <tr><td>B-07</td><td><code>goods_cents</code> 语义</td><td><code>total_cents − freight_cents</code>（无优惠时=商品原价）</td><td><code>goods_cents</code> 恢复为<strong>商品原价</strong>；新增 <code>product_cents</code>=折后商品金额；<code>total_cents = product_cents + freight_cents</code></td><td><strong>破坏</strong>：旧 FE 的金额展示/对账需改为 <code>goods_cents</code>=原价、<code>product_cents</code>=应付商品；<code>total = goods + freight</code> 的旧公式失效</td></tr>
-        <tr><td>B-08</td><td>订单行结构</td><td><code>product_id, product_name, unit_price_cents, quantity</code></td><td>新增 <code>sku_id, sku_code, spec, flavor, weight_g, paid_cents</code>；<code>paid_cents</code> 为折后行实付</td><td>订单详情展示规格与行实付；售后用 <code>paid_cents</code></td></tr>
-        <tr><td>B-09</td><td>售后金额</td><td><code>item_amount_cents = 单价×数量</code>，退款上限按它</td><td>新增 <code>item_paid_cents</code>（行实付）；审批上限改为 <code>item_paid_cents</code>；<code>item_amount_cents</code> 保留原价</td><td><strong>破坏</strong>：退款上限更严格；前端展示「原价/实付」两列；测试断言调整</td></tr>
-        <tr><td>B-10</td><td>管理端发货</td><td><code>PUT /api/admin/orders/:id/status {status:'shipped'}</code> 即可</td><td>新增 <code>POST /api/admin/orders/:id/ship {carrier, trackingNo}</code>；旧状态接口转 shipped 也必须带两字段，否则 400；写 <code>shipped_at</code></td><td><strong>破坏</strong>：后台发货表单必填；旧调用直接 400</td></tr>
-        <tr><td>B-11</td><td><code>GET /api/admin/stock-alerts</code></td><td>商品级行：<code>id/name/stock/threshold</code></td><td>SKU 级行：<code>sku_id/product_id/product_name/sku_code/spec/stock/threshold/shortage</code>；计数按 SKU</td><td>后台预警页改列；下架商品过滤；每日汇总幂等键不变</td></tr>
-        <tr><td>B-12</td><td>运费重量来源</td><td><code>products.weight_g × 数量</code></td><td><code>product_skus.weight_g × 数量</code>；报价接口入参不变</td><td>按重量模板的订单金额可能变化；测试 <code>cart-weight</code> 改为 SKU 重量</td></tr>
-        <tr><td>B-13</td><td><code>products.price_cents/stock</code></td><td>唯一权威，可被后台直接覆盖</td><td>只读缓存：最低在售价 / 库存合计；多 SKU 时禁止直接写</td><td>数据口径变为派生；一致性校验纳入测试</td></tr>
-        <tr><td>B-14</td><td>订单地址</td><td><code>address VARCHAR(200)</code></td><td>扩到 300；新增 <code>receiver_name/receiver_phone/address_id</code></td><td>旧字段仍可用；结算写完整快照</td></tr>
-        <tr><td>B-15</td><td>新增接口</td><td>无</td><td>地址簿、会员/积分/券、收藏/晒单、评价、改签、物流节点、审计、指标</td><td>只新增，不动旧路径；权限：用户/管理员/店员分别守卫</td></tr>
-        <tr><td>B-16</td><td>商品/门店详情聚合</td><td>无评分/晒单</td><td>新增 <code>rating_avg/rating_count</code>、<code>review_summary</code>、<code>recent_reviews</code></td><td>只新增字段；旧客户端忽略</td></tr>
+        <tr><td>B-01</td><td class="nowrap">BC-01</td><td><code>POST /api/cart</code> 入参</td><td><code>{ productId, quantity }</code></td><td><code>{ skuId, quantity }</code>；仅传 <code>productId</code> 时，若商品恰好 1 个启用 SKU 自动解析，否则 400「请选择商品规格」</td><td><strong>破坏</strong>：前端商品详情/列表加购、测试 <code>api.addToCart</code> 全部改 skuId</td></tr>
+        <tr><td>B-02</td><td class="nowrap">BC-01</td><td><code>GET/POST/PUT /api/cart</code> 行结构</td><td><code>product_id, name, price_cents, stock</code></td><td>新增 <code>sku_id, sku_code, spec, flavor, weight_g, available_stock</code>；<code>price_cents</code> 改为所选 SKU 单价，<code>stock</code> 改为 SKU 可售库存</td><td>购物车页展示规格；库存校验按 SKU</td></tr>
+        <tr><td>B-03</td><td class="nowrap">BC-02</td><td><code>GET /api/products</code> 价格/库存</td><td><code>price_cents</code> 单值、<code>stock</code> 商品级</td><td>新增 <code>min_price_cents/max_price_cents/sku_count</code>；<code>price_cents</code> 保留为最低 SKU 价、<code>stock</code> 为可售 SKU 库存合计</td><td>列表展示价格区间；筛选/排序按最低价；旧字段保留一个版本</td></tr>
+        <tr><td>B-04</td><td class="nowrap">BC-02</td><td><code>GET /api/products/:id</code></td><td>无 SKU 列表</td><td>新增 <code>skus[]</code>（id/sku_code/spec/flavor/price_cents/stock/weight_g/status）与 <code>nearest_expiry_date</code>；单 SKU 商品前端隐藏选择器</td><td>详情页规格选择；未选 SKU 加购按钮禁用（AC-P-02）</td></tr>
+        <tr><td>B-05</td><td class="nowrap">BC-08</td><td>管理端商品创建/修改</td><td><code>price</code>、<code>stock</code> 商品级，库存绝对值设置</td><td>新增 <code>skus[]</code> CRUD；单 SKU 时旧字段映射到 DEFAULT SKU；多 SKU 时旧字段 409</td><td><strong>破坏</strong>：<code>ProductManage.vue</code> 改为 SKU 子表；后端测试 stock 绝对值用例需改为 SKU 级</td></tr>
+        <tr><td>B-06</td><td class="nowrap">BC-05</td><td><code>POST /api/orders</code> 入参/出参</td><td><code>address, province</code>；返回 <code>total_cents/freight_cents/goods_cents</code></td><td>新增 <code>addressId, couponId, pointsUsed</code>；返回 <code>goods_cents/product_cents/discount_cents/points_discount_cents/freight_cents/total_cents</code> 与行级 SKU 快照</td><td>结算页选地址/券/积分；后端计价服务统一</td></tr>
+        <tr><td>B-07</td><td class="nowrap">BC-04</td><td><code>goods_cents</code> 语义</td><td>响应派生 <code>total_cents − freight_cents</code>（无优惠时=商品原价）；<code>orders</code> 无此列</td><td><code>goods_cents</code> 仍为响应派生，口径改为<strong>商品原价</strong>（= <code>product + discount + points</code>）；新增 <code>product_cents</code>=折后商品金额列；<code>total_cents = product_cents + freight_cents</code></td><td><strong>破坏</strong>：旧 FE 的金额展示/对账需改为 <code>goods_cents</code>=原价、<code>product_cents</code>=应付商品；<code>total = goods + freight</code> 的旧公式失效。注意 <code>goods_cents</code> 不落库，无迁移动作（BC-04）</td></tr>
+        <tr><td>B-08</td><td class="nowrap">BC-03</td><td>订单行结构</td><td><code>product_id, product_name, unit_price_cents, quantity</code></td><td>新增 <code>sku_id, sku_code, spec, flavor, weight_g, paid_cents</code>；<code>paid_cents</code> 为折后行实付</td><td>订单详情展示规格与行实付；售后用 <code>paid_cents</code></td></tr>
+        <tr><td>B-09</td><td class="nowrap">BC-03</td><td>售后金额</td><td><code>item_amount_cents = 单价×数量</code>，退款上限按它</td><td>新增 <code>item_paid_cents</code>（行实付）；审批上限改为 <code>item_paid_cents</code>；<code>item_amount_cents</code> 保留原价</td><td><strong>破坏</strong>：退款上限更严格；前端展示「原价/实付」两列；测试断言调整</td></tr>
+        <tr><td>B-10</td><td class="nowrap">BC-06</td><td>管理端发货</td><td><code>PUT /api/admin/orders/:id/status {status:'shipped'}</code> 即可</td><td>新增 <code>POST /api/admin/orders/:id/ship {carrier, trackingNo}</code>；旧状态接口转 shipped 也必须带两字段，否则 400；写 <code>shipped_at</code></td><td><strong>破坏</strong>：后台发货表单必填；旧调用直接 400</td></tr>
+        <tr><td>B-11</td><td class="nowrap">BC-07</td><td><code>GET /api/admin/stock-alerts</code></td><td>商品级行：<code>id/name/stock/threshold</code></td><td>SKU 级行：<code>sku_id/product_id/product_name/sku_code/spec/stock/threshold/shortage</code>；计数按 SKU</td><td>后台预警页改列；下架商品过滤；每日汇总幂等键不变</td></tr>
+        <tr><td>B-12</td><td class="nowrap">—（D-32）</td><td>运费重量来源</td><td><code>products.weight_g × 数量</code></td><td><code>product_skus.weight_g × 数量</code>；报价接口入参不变</td><td>按重量模板的订单金额可能变化；测试 <code>cart-weight</code> 改为 SKU 重量</td></tr>
+        <tr><td>B-13</td><td class="nowrap">BC-08（语义支撑）</td><td><code>products.price_cents/stock</code></td><td>唯一权威，可被后台直接覆盖</td><td>只读缓存：最低在售价 / 库存合计；多 SKU 时禁止直接写</td><td>数据口径变为派生；一致性校验纳入测试</td></tr>
+        <tr><td>B-14</td><td class="nowrap">—（兼容扩展）</td><td>订单地址</td><td><code>address VARCHAR(200)</code></td><td>扩到 300；新增 <code>receiver_name/receiver_phone/address_id</code></td><td>旧字段仍可用；结算写完整快照</td></tr>
+        <tr><td>B-15</td><td class="nowrap">—（纯新增接口）</td><td>新增接口</td><td>无</td><td>地址簿、会员/积分/券、收藏/晒单、评价、改签、物流节点、审计、指标</td><td>只新增，不动旧路径；权限：用户/管理员/店员分别守卫</td></tr>
+        <tr><td>B-16</td><td class="nowrap">—（纯新增字段）</td><td>商品/门店详情聚合</td><td>无评分/晒单</td><td>新增 <code>rating_avg/rating_count</code>、<code>review_summary</code>、<code>recent_reviews</code></td><td>只新增字段；旧客户端忽略</td></tr>
       </tbody>
     </table>
 
     <div class="note info"><strong>建议兼容期：</strong>B-01/B-03/B-05 可在 v4 发布时保留一个版本的双读：<code>price_cents/stock</code> 继续返回缓存值，前端逐步切到 <code>min_price_cents/max_price_cents</code>；B-01 的 <code>productId</code> 仅在单 SKU 商品自动解析，多 SKU 400 并提示升级。</div>
+
+    <h3 id="s7-1">7.1 受影响文件清单</h3>
+    <table class="compact">
+      <thead><tr><th>范围</th><th>文件</th><th>改动性质</th></tr></thead>
+      <tbody>
+        <tr><td>迁移（新增）</td><td><code>server/migrations/005_s5_address.sql</code>、<code>006_s5_sku.sql</code>、<code>007_s5_batches.sql</code>、<code>008_s5_logistics_change_review.sql</code>、<code>009_s5_member_growth_audit.sql</code></td><td>新建；与 BE-18/19/23/28 同发布单元（§5.1）</td></tr>
+        <tr><td>server/src（修改）</td><td><code>src/migrate.js</code>（方案 A 的 <code>toVersion</code>）、<code>src/seed.js</code>（SKU + INIT 批次）、<code>src/routes/cart.js</code>、<code>products.js</code>、<code>orders.js</code>、<code>admin.js</code>（SKU CRUD、<code>/ship</code>、售后累计退款改 <code>item_paid_cents</code> 口径）、<code>afterSales.js</code>（实付分摊）、<code>freight.js</code>、<code>src/services/order.js</code>（计价/分摊/批次扣减）、<code>services/afterSale.js</code>、<code>services/boarding.js</code>（改签）、<code>src/middleware/auth.js</code>（新接口守卫）</td><td>破坏性变更 B-01~B-14 的服务端落点</td></tr>
+        <tr><td>server/src（新增）</td><td>地址簿、券/积分/会员、收藏、晒单、寄养评价、物流节点、审计、指标对应路由与服务；<code>server/scripts/migrate-sqlite-to-mysql.js</code> 加 <code>--to</code>（方案 A）或新增 <code>server/scripts/s5-backfill.js</code>（方案 B）</td><td>B-15 新增接口；C-15 导入路径二选一</td></tr>
+        <tr><td>server/test（修改）</td><td><code>orders-inventory</code>、<code>cart-weight</code>、<code>after-sale</code>、<code>after-sale-s4</code>、<code>freight-lowstock</code>、<code>freight-quote</code>、<code>seed-idempotency</code>、<code>authorization</code>、<code>boarding-inventory</code>、<code>boarding-state</code>、<code>migration-verify</code>（版本/表数/SKU/金额断言，见 §5.11）</td><td>按 §8.2 调整断言</td></tr>
+        <tr><td>server/test（新增）</td><td>SKU/批次/FEFO、金额恒等式与分摊、改签、评价、地址簿、审计、指标口径测试</td><td>对应 §0.1 交付物验收锚点</td></tr>
+        <tr><td>client（修改调用点）</td><td><code>src/api/index.js</code>、<code>api/products.js</code>、<code>api/admin.js</code>、<code>api/afterSales.js</code>、<code>api/freight.js</code>、<code>src/stores/cart.js</code>、<code>views/ProductDetail.vue</code>、<code>Cart.vue</code>、<code>Checkout.vue</code>、<code>OrderDetail.vue</code>、<code>Orders.vue</code>、<code>AfterSaleDetail.vue</code>、<code>views/admin/ProductManage.vue</code>、<code>OrderManage.vue</code>、<code>AfterSaleManage.vue</code>；新增会员/券/收藏/评价/地址/物流页面与 API 模块</td><td>与后端同批切换（BC-01~BC-08）</td></tr>
+      </tbody>
+    </table>
 
     <h2 id="s8">8. 校验 SQL 与测试影响</h2>
     <h3 id="s8-1">8.1 迁移后必须全 0 的校验</h3>
@@ -1304,12 +1355,14 @@ SELECT COUNT(*) AS cart_dup FROM (
   SELECT user_id, sku_id FROM cart_items GROUP BY user_id, sku_id HAVING COUNT(*) &gt; 1
 ) t;
 
--- 3) 历史订单行已映射（S5 上线前创建的订单）
+-- 3) 历史订单行已映射（S5 上线前创建的订单；排除 product_id 为 NULL 的行——
+--    商品已被物理删除（FK SET NULL），无法映射 SKU，由快照列兜底展示）
 SELECT COUNT(*) AS order_items_without_sku
 FROM order_items oi
 JOIN orders o ON o.id = oi.order_id
 WHERE o.created_at &lt; (SELECT applied_at FROM schema_migrations WHERE version = '009_s5_member_growth_audit')
-  AND oi.sku_id IS NULL;
+  AND oi.sku_id IS NULL
+  AND oi.product_id IS NOT NULL;
 
 -- 4) 订单金额恒等式（契约 v4）
 SELECT COUNT(*) AS bad_order_amount
@@ -1335,6 +1388,8 @@ FROM (
 ) t;
 
 -- 7) SKU 库存 = 未过期批次合计
+--    口径：sku.stock 是写侧缓存，读侧按未过期批次合计实时计算；
+--    本比对仅在迁移完成后与人工触发时执行（§6.3），不作为每日自动巡检
 SELECT COUNT(*) AS bad_batch_stock
 FROM (
   SELECT s.id, s.stock, COALESCE(SUM(b.quantity), 0) AS batch_stock
@@ -1373,9 +1428,9 @@ FROM (
       <tbody>
         <tr><td><code>server/test/orders-inventory.test.js</code></td><td>下单扣减从 <code>products.stock</code> 改为 SKU/批次；加购入参改 skuId</td><td>断言 SKU 库存与批次剩余；商品缓存同步断言；并发用例保持「只有一单成功」</td></tr>
         <tr><td><code>server/test/cart-weight.test.js</code></td><td>运费重量来源改 SKU</td><td>创建多 SKU 并断言按所选 SKU 重量计费</td></tr>
-        <tr><td><code>server/test/after-sale*.test.js</code></td><td>退款上限从行原价改为行实付</td><td>新增「有优惠订单部分退款不超实付」用例；历史订单回归</td></tr>
+        <tr><td><code>server/test/after-sale*.test.js</code></td><td>退款上限从行原价改为行实付；多件行按售后数量比例分摊</td><td>新增「有优惠订单部分退款不超实付」与「2 件退 1 件 <code>item_paid_cents = FLOOR(line_paid × 1/2)</code>」用例；验证 admin.js 累计退款改用 <code>item_paid_cents − 已退</code>；历史订单回归</td></tr>
         <tr><td><code>server/test/freight-lowstock.test.js</code></td><td>低库存预警变 SKU 级；阈值回退链</td><td>断言 SKU 阈值 &gt; 商品阈值 &gt; 全局 10 的优先级；下架过滤</td></tr>
-        <tr><td><code>server/test/migration-verify.test.js</code></td><td>硬编码版本 001~004、16 表；导入后需 S5 回填</td><td>版本断言改为 001~009；导入流程按 §5.11；新增 SKU/批次/金额校验</td></tr>
+        <tr><td><code>server/test/migration-verify.test.js</code></td><td>硬编码版本 001~004、16 表；导入脚本先跑全部迁移再导入会在 006/009 失败（C-15）</td><td>版本断言改为 001~009、表数改为 22 + S5 新增表；导入流程按 §5.11 方案 A（<code>--to</code>）或方案 B（<code>s5-backfill.js</code>）同步改造；新增 SKU/批次/金额校验断言</td></tr>
         <tr><td><code>server/test/seed-idempotency.test.js</code></td><td>seed 必须创建 SKU + INIT 批次</td><td>连续 seed 两次，商品/SKU/批次数量不变</td></tr>
         <tr><td><code>server/test/authorization.test.js</code></td><td>新增地址/券/评价/审计/指标接口</td><td>补充跨用户 404、普通用户 403、staff 门店隔离</td></tr>
         <tr><td><code>client/test/stock-rules.spec.js</code>、<code>freight-rules.spec.js</code></td><td>字段与 SKU 维度变化</td><td>改为 <code>min_price_cents/max_price_cents/stock</code>；补规格选择禁用态</td></tr>
@@ -1408,41 +1463,42 @@ FROM (
       <thead><tr><th>编号</th><th>冲突 / 缺口</th><th>影响</th><th>本文处理</th><th>需谁确认</th></tr></thead>
       <tbody>
         <tr><td>C-01 <span class="tag warn-tag">阻塞</span></td><td>给定 12 表清单没有 P-09 的物流节点表</td><td>节点倒序、最多 50 条、逐条审计无法落库</td><td>补第 14 张 <code>order_shipment_events</code>；若不允许，退化为 <code>orders.shipment_events JSON</code></td><td>架构 / 需求</td></tr>
-        <tr><td>C-02 <span class="tag warn-tag">阻塞</span></td><td><code>boarding_cage_occupancy</code> 释放即删除，G-05 无法直接算历史入住率</td><td>近 30 天入住率/RevPAR 分母、分子失真</td><td>不改表；指标从 <code>boarding_cage_assignments</code> + <code>actual_check_out_date</code> 重建；若要求精确到日，另议软释放改造</td><td>后端 / 需求</td></tr>
-        <tr><td>C-03 <span class="tag warn-tag">阻塞</span></td><td>售后 <code>item_amount_cents</code> 是行原价，叠加优惠后高估退款上限</td><td>可能超退，资损</td><td>新增 <code>item_paid_cents</code>，审批上限改用它；历史回填相等</td><td>后端 / 财务</td></tr>
+        <tr><td>C-02 <span class="tag ok">已定稿</span></td><td><code>boarding_cage_occupancy</code> 释放即删除，G-05 无法直接算历史入住率</td><td>近 30 天入住率/RevPAR 分母、分子失真</td><td>不改表；指标从 <code>boarding_cage_assignments</code>（全部记录，active+released）+ <code>actual_check_out_date</code> 重建；入住率公式已按评审结论写死在 §6.6（占用笼位晚 COUNT(DISTINCT booking_id, stay_date)、可售笼位晚 = active 笼位 × 天数）</td><td>已关闭（评审定稿）</td></tr>
+        <tr><td>C-03 <span class="tag ok">已定稿</span></td><td>售后 <code>item_amount_cents</code> 是行原价，叠加优惠后高估退款上限</td><td>可能超退，资损</td><td>新增 <code>item_paid_cents</code>，按售后数量比例分摊 <code>FLOOR(line_paid × 售后数量 / line_quantity)</code>，余数归最后一行（§4.6.5）；admin.js 累计退款从 <code>item_amount_cents − 已退</code> 改为 <code>item_paid_cents − 已退</code>，单行 CHECK 不替代该逻辑；历史回填相等</td><td>已关闭（评审定稿）</td></tr>
         <tr><td>C-04 <span class="tag p2">高</span></td><td>商品价格/库存归属变更 vs 现有「库存绝对值设置」与测试</td><td>管理端字段语义、测试断言、并发缓存一致性</td><td>SKU 权威；商品级字段变派生缓存；单 SKU 兼容旧字段，多 SKU 409</td><td>前后端 / 测试</td></tr>
-        <tr><td>C-05 <span class="tag p2">中</span></td><td>会员「近 12 个月累计实付」是否含寄养</td><td>等级边界与折扣成本</td><td>默认仅用品订单实付（含运费）−退款；寄养不计；待业务确认</td><td>业务 / 财务</td></tr>
+        <tr><td>C-05 <span class="tag p2">待口径确认</span></td><td>会员「近 12 个月累计实付」是否含寄养</td><td>等级边界与折扣成本</td><td>默认仅用品订单实付（含运费）−退款；寄养不计；<strong>待口径确认</strong>，确认前不得冻结实现</td><td>用户拍板</td></tr>
         <tr><td>C-06 <span class="tag p3">已定</span></td><td>积分 20% 抵扣基数、券门槛基数</td><td>优惠叠加后的价格</td><td>契约 v4 已明确：券门槛与积分上限均按<strong>商品原价</strong>；本文按此实现，不再待确认</td><td>契约 v4</td></tr>
-        <tr><td>C-07 <span class="tag p3">低</span></td><td>已抵扣积分在退款时是否返还</td><td>用户资产与对账</td><td>默认：部分/整单退款不返还已抵扣积分；仅待支付取消返还</td><td>业务</td></tr>
-        <tr><td>C-08 <span class="tag p3">低</span></td><td>一单可用几张券</td><td>订单金额与并发</td><td>默认最多 1 张（<code>UNIQUE(order_id)</code>）；待确认</td><td>业务</td></tr>
+        <tr><td>C-07 <span class="tag p2">待口径确认</span></td><td>已抵扣积分在退款时是否返还</td><td>用户资产与对账</td><td>默认：部分/整单退款不返还已抵扣积分；仅待支付取消返还；<strong>待口径确认</strong></td><td>用户拍板</td></tr>
+        <tr><td>C-08 <span class="tag p2">待口径确认</span></td><td>一单可用几张券</td><td>订单金额与并发</td><td>默认最多 1 张（<code>UNIQUE(order_id)</code>）；<strong>待口径确认</strong></td><td>用户拍板</td></tr>
         <tr><td>C-09 <span class="tag p3">低</span></td><td>Q-10 门店回复列 P3</td><td>表结构演进</td><td>本期不加；P3 时增 <code>store_reply/replied_at/replied_by</code> 可空列</td><td>需求</td></tr>
         <tr><td>C-10 <span class="tag p2">中</span></td><td>B-20 要求释放「原预分配笼位」，现有代码入住时才分笼</td><td>改签逻辑范围</td><td>confirmed 无笼位，改签只迁移房态；若业务要求预分笼，需另立需求</td><td>需求 / 后端</td></tr>
-        <tr><td>C-11 <span class="tag p2">中</span></td><td><code>orders</code> 无 <code>paid_at</code>，G-05 的 GMV 时间窗缺支付时间</td><td>近 30 天口径</td><td>建议本次加 <code>paid_at</code>；若拒绝，GMV 暂按 <code>created_at</code></td><td>需求 / 财务</td></tr>
-        <tr><td>C-12 <span class="tag p2">中</span></td><td>Q-18 复购率是否合并用品+寄养；ADR 用预订间夜还是实际间夜</td><td>指标数字</td><td>默认合并计数、ADR 用实际入住间夜；需财务签字</td><td>财务 / 运营</td></tr>
+        <tr><td>C-11 <span class="tag p2">待口径确认</span></td><td><code>orders</code> 无 <code>paid_at</code>，G-05 的 GMV 时间窗缺支付时间</td><td>近 30 天口径</td><td>是否新增 <code>paid_at</code> 与回填历史支付时间<strong>待口径确认</strong>；确认前 GMV 暂按 <code>created_at</code></td><td>用户拍板</td></tr>
+        <tr><td>C-12 <span class="tag p2">待口径确认</span></td><td>Q-18 复购率是否合并用品+寄养；ADR 用预订间夜还是实际间夜</td><td>指标数字</td><td>复购率/ADR 口径<strong>待口径确认</strong>；默认合并计数、ADR 用实际入住间夜</td><td>用户拍板</td></tr>
         <tr><td>C-13 <span class="tag p3">低</span></td><td>Q-17「两档」是否意味着只有 V2/V3，无 V1</td><td>等级种子与边界</td><td>落为 V1/V2/V3 三行（V1 0 元 100%），与 AC-G-01 的 999→V1 一致</td><td>业务</td></tr>
         <tr><td>C-14 <span class="tag p2">中</span></td><td>B-20 改日期时附加服务如何重算</td><td>改签差价</td><td>默认 per_stay 不变、per_night×新晚数、per_unit×数量；待确认</td><td>业务</td></tr>
-        <tr><td>C-15 <span class="tag warn-tag">高</span></td><td>新装 seed 与 SQLite 导入都发生在 005~009 完成之后，不会自动补 SKU/批次</td><td>空库/导入库商品无 SKU，前台不可售</td><td>seed/管理端创建必须写 SKU+INIT 批次；SQLite 导入改为 <code>reset --to 004 → 导入 → migrate</code> 或补 <code>db:s5-backfill</code></td><td>后端 / 运维</td></tr>
+        <tr><td>C-15 <span class="tag ok">已定稿</span></td><td>导入脚本先跑全部迁移再导入：006 <code>cart_items.sku_id NOT NULL</code> 与 009 金额 CHECK 会拒绝未回填的旧表数据；新装 seed 也发生在 005~009 之后</td><td>空库/导入库商品无 SKU，导入直接失败</td><td>方案 A（推荐）：导入脚本加 <code>--to &lt;version&gt;</code>，先跑 001~004 → 导入 → 再跑 005~009 回填；方案 B：新增 <code>scripts/s5-backfill.js</code>。两条均须同步修改 <code>server/test/migration-verify.test.js</code> 的版本/表数/SKU/金额断言（§5.11）；seed/管理端创建必须写 SKU+INIT 批次</td><td>已关闭（评审定稿）</td></tr>
         <tr><td>C-16 <span class="tag p3">低</span></td><td>README/测试仍按商品重量与商品库存描述</td><td>文档与断言不一致</td><td>实现时同步 README 第 34 行、测试与契约；本文不改需求口径</td><td>后端 / 测试</td></tr>
         <tr><td>C-17 <span class="tag p2">中</span></td><td>契约 §3.2 把 <code>orders.product_cents</code> 写成「商品原价」，与 §10.4 的「折后商品金额」矛盾</td><td>字段语义与恒等式</td><td>本文按 §10.4 与算例执行：<code>product_cents</code>=折后商品金额，<code>goods_cents</code>=商品原价；建议契约 §3.2 修正措辞</td><td>契约维护人</td></tr>
       </tbody>
     </table>
 
-    <div class="note warn"><strong>处理原则：</strong>上述“本文处理”是实现建议，不是对需求口径的最终裁定。C-01/C-02/C-03/C-15 未关闭前，不建议进入 005~009 实现；其余可在实现中按默认值推进，但必须在契约 v4 与测试断言中显式标注“待确认默认值”。</div>
+    <div class="note warn"><strong>处理原则：</strong>上述“本文处理”是实现建议，不是对需求口径的最终裁定。R2 修订后：<strong>C-02/C-03/C-15 已按评审结论定稿关闭</strong>（公式与方案写进正文）；C-01 仍待架构确认（补遗表）；C-05/C-07/C-08/C-11/C-12 标注「待口径确认」，用户拍板前相关章节只按默认值推进、不冻结实现，且必须在测试断言中显式标注“待确认默认值”。</div>
 
     <h2 id="s10">10. 评审要点</h2>
     <ol>
       <li><strong>DDL 类型与约束</strong>：主键/外键全部 <code>BIGINT UNSIGNED</code>；金额 <code>BIGINT UNSIGNED</code> 分；时间 UTC；CHECK 可在 MySQL 8.0.30 执行；生成列唯一键表达式正确。</li>
-      <li><strong>订单金额恒等式</strong>：<code>total = product − discount − points + freight</code>；<code>discount = member + coupon</code>；行级 <code>paid + discount = line</code>；<code>Σ行实付 = total − freight</code>。评审时用 §8 SQL 在样例数据上跑一遍。</li>
+      <li><strong>订单金额恒等式</strong>：<code>total = product + freight</code>（<code>product_cents</code> 已是扣除会员/券/积分后的净额，优惠不在它之外再减一遍）；<code>goods_cents</code> 为响应派生商品原价（= <code>product + discount + points</code>），不是列；<code>discount = member + coupon</code>；行级 <code>paid + discount = line 原价</code>；<code>Σ行实付 = product_cents</code>。评审时用 §8 SQL 在样例数据上跑一遍。</li>
       <li><strong>SKU 存量迁移</strong>：DEFAULT SKU 生成、价格/库存/重量继承、低库存回退链、INIT 批次到期策略；单 SKU 与多 SKU 行为差异。</li>
       <li><strong>购物车唯一键切换</strong>：旧唯一键删除时机、重复行合并、<code>sku_id NOT NULL</code>、同一商品多 SKU 可共存。</li>
       <li><strong>历史订单兼容</strong>：订单行映射默认 SKU、金额回填、售后行实付、已发货订单物流为空、历史批次不伪造。</li>
       <li><strong>新装/导入路径</strong>：seed 创建 SKU+批次；SQLite 导入后必须回填；测试库独立 schema；这是最容易在上线后暴露的缺口（C-15）。</li>
-      <li><strong>FEFO 与过期</strong>：按到期日升序、过期过滤、SKU 库存=未过期批次合计、每日 sweep、批次调整审计。</li>
+      <li><strong>FEFO 与过期</strong>：按到期日升序、过期过滤、SKU 库存为「写侧缓存 + 读侧批次合计」双口径（等式仅迁移后/人工触发比对，§6.3）、SKU 库存只读且仅经批次接口变更（旧 <code>stock</code> 入参折算 MANUAL 批次）、批次调整审计。</li>
       <li><strong>并发</strong>：领券不超发、积分不双花、改签不重复、订单状态条件更新；锁顺序与死锁重试。</li>
       <li><strong>指标口径</strong>：入住率不得用已删除的 occupancy；GMV/ADR/RevPAR/复购率的时间窗与有效订单定义需财务签字。</li>
       <li><strong>审计</strong>：只写 admin/staff 写操作、GET 不记、手机号脱敏、180 天清理、写失败不阻断。</li>
-      <li><strong>破坏性变更</strong>：B-01~B-16 与契约 v4 同步；前端/测试同批切换，不静默保留双口径。</li>
-      <li><strong>回滚演练</strong>：005 前备份 → 005~009 → 校验 → 恢复备份 → 再迁移；确认 009 的唯一键/NOT NULL 不可逆边界。</li>
+      <li><strong>破坏性变更</strong>：B-01~B-16 按 §7 映射表对齐契约 BC-01~BC-08；前端/测试同批切换，不静默保留双口径。</li>
+      <li><strong>发布单元</strong>：005~009 与 BE-18/19/23/28 同一发布单元，禁止只发迁移或旧 BE 连新库（§5.1）；组合 ALTER 整条判定；009 加 CHECK 前先跑只读预检并留痕订正（§5.7）。</li>
+      <li><strong>回滚演练</strong>：「备份 → 005~009 → 校验 → 恢复备份 → 再迁移」是上线门禁；确认 009 的唯一键/NOT NULL 不可逆边界，以及 R2 在出现多 SKU 购物车数据后的失效条件（§5.13）。</li>
     </ol>
 
     <div class="note ok"><strong>评审通过后的实现顺序建议：</strong>① 005 结构 + 006/007/008 结构（可并行评审）→ ② 009 回填/约束 → ③ SKU 接入购物车/下单/后台 → ④ 批次/FEFO → ⑤ 地址/物流 → ⑥ 会员/券/积分 → ⑦ 评价/收藏/晒单 → ⑧ 审计/指标。每一步都以 §8 校验与对应 AC 为完成门槛。</div>
@@ -1453,7 +1509,7 @@ FROM (
 </div>
 
 <footer>
-  cc-shop-plan · S5 包 0 模型与迁移设计 · v1.0 · 2026-12-17 · 基线 a00c055 · 本文只定义模型、迁移与契约影响，不包含业务代码
+  cc-shop-plan · S5 包 0 模型与迁移设计 · v1.1（R2 评审修订）· 2026-12-28 · 基线 a00c055 · 本文只定义模型、迁移与契约影响，不包含业务代码
 </footer>
 
 </body>
