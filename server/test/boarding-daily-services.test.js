@@ -15,6 +15,18 @@ async function createService(adminToken, body) {
   return res.body.data;
 }
 
+// 入住日从 today+10 起顺延到最近的周一~周三（判定口径与 src/routes/admin.js 的
+// isWeekendNight 一致：按日期的 UTC 星期，5=周五、6=周六加价 20%）。
+// 这样两晚（入住日与次日）都不会命中周末加价，房费期望恒为「单价 × 晚数」，
+// 断言值不再随运行日期落在周几而变化。房型开放天数上限 60，最多顺延 4 天仍在范围内。
+function weekdayStay(startOffset = 10, nights = 2) {
+  let checkIn = addDays(today(), startOffset);
+  while (new Date(`${checkIn}T00:00:00Z`).getUTCDay() > 3) {
+    checkIn = addDays(checkIn, 1);
+  }
+  return { checkIn, checkOut: addDays(checkIn, nights) };
+}
+
 async function checkedInBooking(
   userToken,
   adminToken,
@@ -206,11 +218,13 @@ test('AC-B-31/B-32 附加服务三种计价、总额与定金、改价不影响�
     petSpecies: 'all',
   });
 
+  // 用 weekdayStay 固定工作日入住，避免周末加价 20% 干扰金额断言
+  const { checkIn, checkOut } = weekdayStay();
   const created = await api.createBooking(user.token, {
     roomTypeId: roomType.id,
     petId: pet.id,
-    checkIn: addDays(today(), 10),
-    checkOut: addDays(today(), 12),
+    checkIn,
+    checkOut,
     services: [
       { serviceId: walk.id },
       { serviceId: medicine.id, quantity: 5 },
@@ -260,11 +274,13 @@ test('AC-B-33 取消按已付定金退，附加服务不单独退', async () => 
     petSpecies: 'dog',
   });
 
+  // 用 weekdayStay 固定工作日入住，避免周末加价 20% 干扰金额断言
+  const { checkIn, checkOut } = weekdayStay();
   const booking = await api.createPaidBooking(user.token, {
     roomTypeId: roomType.id,
     petId: pet.id,
-    checkIn: addDays(today(), 10),
-    checkOut: addDays(today(), 12),
+    checkIn,
+    checkOut,
     services: [{ serviceId: walk.id }],
   });
   assert.equal(booking.services_total_cents, 6000);
