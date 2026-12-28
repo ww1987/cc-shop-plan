@@ -63,7 +63,7 @@
 
 <header class="topbar">
   <h1>cc-shop-plan 下一阶段需求分析</h1>
-  <div class="sub">SQLite → MySQL 迁移方案 · 工程收尾 · 寄养 / 用品 / 增长运营 P1–P3 · Docker + Nginx 部署 · v1.2（13 项决策已冻结） · 2026-12-16</div>
+  <div class="sub">SQLite → MySQL 迁移方案 · 工程收尾 · 寄养 / 用品 / 增长运营 P1–P3 · Docker + Nginx 部署 · v1.4（D-36~D-40 冻结，Q-22~Q-26 关闭） · 2026-12-28</div>
 </header>
 
 <div class="layout">
@@ -97,15 +97,15 @@
 
   <main>
     <table class="kv">
-      <tr><td>文档版本</td><td>v1.3（S5 的 12 项决策全部关闭，Q-04/09/10/11/14/17/18/19 + D-32~D-35；迁移、部署与 24 个功能项分级）</td></tr>
-      <tr><td>编写日期</td><td>2026-12-17（v1.2：2026-12-16）</td></tr>
+      <tr><td>文档版本</td><td>v1.4（R2：新增并关闭 Q-22~Q-26，冻结 D-36~D-40 五项 S5 评审遗留业务口径；契约 <code>api-contract-v4-s5.html</code> 同步升至 v4.1，技术口径以 <code>origin/s5/design-r2@4edb650</code> 为准。v1.3：S5 的 12 项决策全部关闭，Q-04/09/10/11/14/17/18/19 + D-32~D-35；迁移、部署与 24 个功能项分级）</td></tr>
+      <tr><td>编写日期</td><td>2026-12-28（v1.3：2026-12-17；v1.2：2026-12-16）</td></tr>
       <tr><td>基线</td><td>仓库 <code>cc-shop-plan</code> main @ <code>a00c055</code>（S1–S4 已全部合入：MySQL、金额分、部署、运营闭环；<code>server/test</code> 现有 18 个测试文件）</td></tr>
       <tr><td>需求依据</td><td><code>pet-store-requirements.html</code> v0.4（术语、状态机、BR-/AC-/D- 决策）、<code>api-contract-slice1~4.html</code>、<code>P0-CODE-AUDIT-v4.md</code>（T-03~T-07、T-10）、<code>README.md</code>，以及 <code>server/</code>、<code>client/</code> 源码</td></tr>
       <tr><td>覆盖范围</td><td>SQLite→MySQL 迁移方案（表结构/类型映射、驱动与方言、事务与并发、数据迁移与种子、开发与 CI、回滚与验收）、工程收尾、寄养、用品、增长与运营四类功能的需求项（用户故事、业务规则、验收标准、前后端改动点、依赖）、不做范围、待确认问题</td></tr>
       <tr><td>标注约定</td><td><span class="tag p1">P1</span> 本阶段必须（可迁移、可运营）；<span class="tag p2">P2</span> 增强（有 P1 前置）；<span class="tag p3">P3</span> 增长实验（需 P2 数据基础）。<span class="tag t-doc">复用</span> / <span class="tag t-sug">改造</span> / <span class="tag t-sug">新增</span> 描述对现有代码的改动性质；<span class="tag t-todo">待确认</span> 表示业务未定义，需澄清后才可作为验收依据</td></tr>
     </table>
 
-    <div class="note info">本文只做需求与方案层结论，不落地代码。影响 P1 的 <strong>13 项</strong>已于 2026-12-16 按建议默认值冻结（Q-01/02/03/05/06/07/08/12/13/15/16/20/21，D-11~D-23，见 §7.1）；影响 S5（P2）的 <strong>8 项</strong>已于 2026-12-17 确认（Q-04/09/10/11/14/17/18/19，D-24~D-31），并新增 <strong>4 项</strong>实现级决策（D-32~D-35，见 §7.2）。至此 21 项 Q 全部关闭，可直接作为验收基线。P0 已验收的决策（D-01~D-08）继续有效，本阶段不重开。</div>
+    <div class="note info">本文只做需求与方案层结论，不落地代码。影响 P1 的 <strong>13 项</strong>已于 2026-12-16 按建议默认值冻结（Q-01/02/03/05/06/07/08/12/13/15/16/20/21，D-11~D-23，见 §7.1）；影响 S5（P2）的 <strong>8 项</strong>已于 2026-12-17 确认（Q-04/09/10/11/14/17/18/19，D-24~D-31），并新增 <strong>4 项</strong>实现级决策（D-32~D-35，见 §7.2）。2026-12-28 v1.4 针对 S5 设计评审（<code>s5/design-r2</code>，评审编号 C-01~C-17）遗留的 5 项业务口径新增 <strong>Q-22~Q-26 并于当日冻结关闭</strong>（D-36~D-40，见 §7.2）；其中 C-02/C-03/C-15 为技术定稿，已直接写入契约 v4.1 与设计稿，不新增业务 Q。至此 26 项 Q 全部关闭，可直接作为验收基线。P0 已验收的决策（D-01~D-08）继续有效，本阶段不重开。</div>
 
     <h2 id="s1">1. 结论摘要</h2>
     <ol>
@@ -803,11 +803,11 @@ await withTransaction(async (tx) =&gt; {
     <p><strong>用户故事</strong>：作为宠物主，我希望保存多个收货地址并在结算时直接选择；作为商家，我希望按件数/重量/满额设置运费，而不是所有订单免运费。</p>
     <p><strong>业务规则</strong></p>
     <ol>
-      <li>地址簿字段：收货人（≤40）、手机（≤20，格式校验）、省/市/区（≤40）、详细地址（≤120）、邮编（可选）、是否默认；每人最多 20 条。</li>
-      <li>默认地址唯一：设置新默认时旧默认自动取消；删除默认地址后自动把最新一条设为默认（无地址则无默认）。</li>
+      <li>地址簿字段：收货人（≤40）、手机（≤20，<strong>6~20 位数字/加号/连字符</strong>，与设计稿及契约 v4.1 统一，不限大陆号段）、省/市/区（≤40）、详细地址（≤120）、邮编（可选）、是否默认；每人最多 20 条。</li>
+      <li>默认地址唯一：设置新默认时旧默认自动取消；删除默认地址后同一事务把 <code>id</code> 最大的剩余地址设为默认（<code>ORDER BY id DESC LIMIT 1</code>，与设计稿统一；无地址则无默认）。</li>
       <li>下单可选地址簿或手填；订单落库仍保存<strong>地址文本快照</strong>（沿用 <code>orders.address</code>），地址簿后续修改不影响历史订单。</li>
       <li>运费模板：计费方式 <code>by_piece</code>（首件 + 续件）/ <code>by_weight</code>（首重 + 续重）/ <code>free_over</code>（满额包邮）；每种含默认区域价与偏远区域加价。<strong>Q-12 已确认</strong>（D-14：三种计费方式并存，默认区域 + 偏远加价）。</li>
-      <li>运费计入 <code>orders.freight_cents</code>；<code>total_cents = 商品金额 + 运费 − 优惠</code>（优惠在 G-01）。</li>
+      <li>运费计入 <code>orders.freight_cents</code>；恒等式 <code>total_cents = product_cents（折后商品金额，已扣会员/券/积分）+ freight_cents</code>（优惠拆分见 G-01 与契约 v4.1 §10.4）。</li>
       <li>运费金额四舍五入到分；包邮阈值边界为"≥ 阈值即包邮"。</li>
       <li>退款是否退运费：默认不退（整单取消退全部），与售后规则统一。<strong>Q-13 已确认</strong>（D-15：不退运费；部分退款不返券）。</li>
     </ol>
@@ -815,7 +815,7 @@ await withTransaction(async (tx) =&gt; {
       <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
       <tbody>
         <tr><td>AC-O-08</td><td>已有默认地址 A</td><td>把地址 B 设为默认</td><td>A 的默认标记取消，B 为默认；列表中默认唯一</td></tr>
-        <tr><td>AC-O-09</td><td>删除默认地址</td><td>回到地址列表</td><td>最新一条自动成为默认；若为空则提示"请先添加地址"</td></tr>
+        <tr><td>AC-O-09</td><td>删除默认地址</td><td>回到地址列表</td><td><code>id</code> 最大的剩余地址自动成为默认（非按更新时间）；若为空则提示"请先添加地址"</td></tr>
         <tr><td>AC-O-10</td><td>模板：首件 8 元、续件 3 元，买 3 件</td><td>结算</td><td>运费 = 8 + 3×2 = 14 元（<code>freight_cents=1400</code>）；总额含运费；按重量模板时总重量取各 SKU 的 <code>weight_g</code>（D-32）</td></tr>
         <tr><td>AC-O-11</td><td>模板：满 99 包邮，商品 99 元</td><td>结算</td><td>运费 0（等于阈值即包邮）；98.99 元时收运费</td></tr>
         <tr><td>AC-O-12</td><td>地址簿地址被修改</td><td>查看历史订单</td><td>订单仍显示下单时的地址快照，不随地址簿变化</td></tr>
@@ -992,12 +992,12 @@ await withTransaction(async (tx) =&gt; {
     <p><strong>用户故事</strong>：作为老客，我希望消费累积积分、升级会员并领券，下单时自动享受对应优惠；作为运营，我希望用券拉动复购。</p>
     <p><strong>业务规则</strong></p>
     <ol>
-      <li>会员等级按<strong>近 12 个月累计实付</strong>：V1 &lt; 1000 元、V2 1000~4999 元、V3 ≥ 5000 元；对应商品折扣 100% / 98% / 95%（<strong>Q-17 已确认 / D-29</strong>），仅作用于商品金额，不含运费。</li>
-      <li>积分：实付 1 元累计 1 分（退款按比例扣回，可为负但展示为 0）；100 分抵 1 元，单笔最多抵订单商品金额的 20%（<strong>Q-17 / D-29</strong>）。<strong>D-34</strong>：积分于<strong>支付成功时</strong>发放；整单退款按实付扣回对应积分，部分退款按退款额向下取整扣回。</li>
-      <li>优惠券：满减（门槛 + 面额）与折扣（上限金额）；领取上限、每人限领、有效期；下单核销，取消/整单退款返还，部分退款不返还（Q-13）。</li>
+      <li>会员等级按<strong>近 12 个月累计实付</strong>：V1 &lt; 1000 元、V2 1000~4999 元、V3 ≥ 5000 元；对应商品折扣 100% / 98% / 95%（<strong>Q-17 已确认 / D-29</strong>），仅作用于商品金额，不含运费。<strong>D-36（v1.4 / Q-22）</strong>：累计实付<strong>仅统计用品订单</strong>（paid/shipped/completed 的 <code>orders</code>），金额为 <code>total_cents − 已退款</code>，<strong>含运费</strong>；寄养不计。</li>
+      <li>积分：实付 1 元累计 1 分（退款按比例扣回，可为负但展示为 0）；100 分抵 1 元，单笔封顶同时满足余额、商品原价 20% 与 <strong>P−M−C</strong>（券后应付，抵扣后 <code>product_cents</code> 不得为负）（<strong>Q-17 / D-29 + v1.4 契约订正</strong>）。<strong>D-34</strong>：积分于<strong>支付成功时</strong>发放；整单退款按实付扣回对应已发放积分，部分退款按退款额向下取整扣回。<strong>D-37（v1.4 / Q-23）</strong>：下单已抵扣的积分（spend）在已支付订单退款时不返还；仅待支付订单取消按原数 <code>restore</code> 返还。</li>
+      <li>优惠券：满减（门槛按<strong>商品原价 P</strong> 判断）与折扣（按会员折后 P−M 计算，上限金额）；领取上限、每人限领、有效期；<strong>D-38（v1.4 / Q-24）一单最多 1 张</strong>，<code>user_coupons.order_id</code> 加唯一约束；下单核销，待支付取消与整单退款返还，部分退款不返还（Q-13）。</li>
       <li>叠加顺序固定：<strong>会员折扣 → 优惠券 → 积分抵扣 → 加运费</strong>；全程整数分，折扣向下取整到分。</li>
-      <li>金额落库拆分：<code>product_cents</code>、<code>freight_cents</code>、<code>discount_cents</code>、<code>points_discount_cents</code>、<code>total_cents</code>，且必须满足恒等式。</li>
-      <li>并发领券不超发：库存券用条件更新 <code>remaining &gt; 0</code>，扣减失败即"已领完"。</li>
+      <li>金额落库拆分：<code>product_cents</code>（<strong>折后商品金额</strong>）、<code>freight_cents</code>、<code>member_discount_cents/coupon_discount_cents/discount_cents</code>、<code>points_discount_cents</code>、<code>total_cents</code>；恒等式 <code>product_cents + freight_cents = total_cents</code>。<code>goods_cents</code> 是响应派生的商品原价（= <code>product + discount + points</code>），不是表列（契约 v4.1 BC-04）。</li>
+      <li>并发领券不超发：限量券用条件更新 <code>remaining_quantity IS NULL OR remaining_quantity &gt; 0</code>（NULL 为不限量），扣减失败即"已领完"；一单一券由 <code>user_coupons.order_id</code> UNIQUE 兜底，并发占用冲突返回 409。</li>
     </ol>
     <table class="ac">
       <thead><tr><th>编号</th><th>前置</th><th>操作</th><th>预期</th></tr></thead>
@@ -1006,7 +1006,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>AC-G-02</td><td>商品 200 元、运费 10 元、V3、满 100 减 20 券、200 积分</td><td>下单</td><td>商品 200×0.95=190；券减 20=170；积分抵 2 元=168；+运费 10=178 元；恒等式成立</td></tr>
         <tr><td>AC-G-03</td><td>同一张券</td><td>两个订单先后使用</td><td>第二次提示"优惠券已使用"；不重复抵扣</td></tr>
         <tr><td>AC-G-04</td><td>券剩余 1 张</td><td>两用户并发领取</td><td>仅 1 人成功，另一人"已领完"；<code>remaining</code> 不为负</td></tr>
-        <tr><td>AC-G-05</td><td>订单实付 178 元，整单退款</td><td>退款完成</td><td>积分扣回 178 分（支付成功时已发放，D-34）；券返还且恢复可用；会员累计实付同步减少</td></tr>
+        <tr><td>AC-G-05</td><td>订单实付 178 元（下单使用 200 积分抵扣 2 元、1 张券），整单退款；另备 1 单待支付后取消</td><td>退款完成 / 取消</td><td>退款单：已发放积分扣回 178 分（D-34），<strong>已抵扣的 200 积分不返还</strong>（D-37）；券返还且恢复可用；会员累计实付同步减少（运费部分保留，D-36）。取消单：200 积分按原数 restore、券清空 order_id 恢复 unused（D-37/D-38）</td></tr>
       </tbody>
     </table>
     <table>
@@ -1017,7 +1017,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>等级边界、叠加顺序、恒等式、并发领券、退款回滚</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：E-01、P-08、P-12；G-05 的 GMV 需扣除优惠与退款。<b>已确认</b> <span class="tag t-doc">Q-17 / D-29</span>（1000/5000 两档、98%/95%、1 元 1 分、100 分 1 元、最多抵 20%）、<span class="tag t-doc">D-34</span>（支付成功发放积分）</p>
+    <p class="meta"><b>依赖</b>：E-01、P-08、P-12；G-05 的 GMV 需扣除优惠与退款。<b>已确认</b> <span class="tag t-doc">Q-17 / D-29</span>（1000/5000 两档、98%/95%、1 元 1 分、100 分 1 元、最多抵 20%）、<span class="tag t-doc">D-34</span>（支付成功发放积分）、<span class="tag t-doc">D-36~D-38（v1.4 / Q-22~Q-24）</span>（会员仅用品累计含运费、抵扣积分退款不返/取消 restore、一单一券）；契约 v4.1 §10</p>
 
     <h3 id="f-g02">G-02 寄养 + 用品组合套餐 <span class="tag p3">P3</span></h3>
     <p class="meta"><b>角色</b> 宠物主 / 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> B-19、P-07、P-08</p>
@@ -1112,11 +1112,11 @@ await withTransaction(async (tx) =&gt; {
     <ol>
       <li>口径（<strong>Q-18 已确认 / D-30</strong>，按建议值由业务/财务签字）：
         <ul>
-          <li><strong>入住率</strong> = Σ 已占用笼位晚 ÷ Σ 可售笼位晚（按房型 × 日期汇总，剔除停用笼位）。</li>
-          <li><strong>ADR</strong> = 房费收入（含超期加收，扣退款）÷ 已售间夜。</li>
-          <li><strong>RevPAR</strong> = 房费收入 ÷ 可售间夜。</li>
-          <li><strong>GMV</strong> = 用品实付（含运费，扣退款）+ 寄养实收（定金 + 尾款 + 超期 − 退款）。</li>
-          <li><strong>复购率</strong> = 区间内 ≥2 笔有效订单的用户数 ÷ 区间内 ≥1 笔有效订单的用户数；有效 = 已支付/已发货/已完成（不含取消、拒单）。</li>
+          <li><strong>入住率（v1.4 / C-02 技术定稿）</strong> = 占用笼位晚 ÷ 可售笼位晚；<strong>不得用释放即删的 <code>boarding_cage_occupancy</code></strong>，分子从 <code>boarding_cage_assignments</code>（含 released）关联预约、按 <code>[check_in_date, LEAST(check_out_date, COALESCE(actual_check_out_date, check_out_date)))</code> 左闭右开逐晚展开，<code>COUNT(DISTINCT booking_id, stay_date)</code>；分母 = 启用笼位数 × 区间天数（剔除停用笼位）。</li>
+          <li><strong>ADR（D-40 / Q-26）</strong> = 房费收入（<code>room_total_cents + surcharge_cents − refund_cents</code>，含超期加收，扣退款）÷ <strong>实际入住间夜</strong>（按实际离店日截断，不直接用预订晚数）。</li>
+          <li><strong>RevPAR</strong> = 房费收入 ÷ 可售间夜（分母与入住率一致）。</li>
+          <li><strong>GMV（D-39 / Q-25）</strong> = 用品实付（含运费，扣退款）+ 寄养实收（定金 + 尾款 + 超期 − 退款）；用品订单按 <code>orders.paid_at</code> 归期（历史单回填 <code>COALESCE(completed_at, created_at)</code>，仅 paid/shipped/completed），退款按 <code>after_sales.refunded_at</code> 所在区间扣减。</li>
+          <li><strong>复购率（D-40 / Q-26）</strong> = 区间内 ≥2 笔有效单据的用户数 ÷ ≥1 笔有效单据的用户数；<strong>用品与寄养合并计数</strong>：用品有效 = paid/shipped/completed（<code>orders</code>），寄养有效 = confirmed/checked_in/checked_out/completed（<code>boarding_bookings</code>）；不含待支付、取消、退款等未成立单据。</li>
         </ul>
       </li>
       <li>时间窗默认近 30 天，按 Asia/Shanghai 自然日切分；支持按门店筛选。</li>
@@ -1128,8 +1128,8 @@ await withTransaction(async (tx) =&gt; {
       <tbody>
         <tr><td>AC-G-15</td><td>构造：10 个笼位 × 10 天 = 100 笼位晚，已占 40 晚</td><td>查询入住率</td><td>40.0%；停用笼位不计入分母</td></tr>
         <tr><td>AC-G-16</td><td>房费收入 12000 元，已售 40 间夜</td><td>查询 ADR / RevPAR</td><td>ADR = 300 元；RevPAR = 120 元</td></tr>
-        <tr><td>AC-G-17</td><td>5 笔订单中 1 笔取消、1 笔退款 100 元</td><td>查询 GMV</td><td>取消单不计；退款从 GMV 扣除；金额与手工核对一致</td></tr>
-        <tr><td>AC-G-18</td><td>10 个下单用户中 3 人有 2 笔以上有效订单</td><td>查询复购率</td><td>30.0%；取消单用户不计入分子与分母</td></tr>
+        <tr><td>AC-G-17</td><td>5 笔订单中 1 笔取消、1 笔退款 100 元（退款发生在下一区间）；构造跨期 paid_at/refunded_at</td><td>查询 GMV</td><td>取消单不计；支付额按 <code>paid_at</code> 归入支付区间，退款 100 元按 <code>refunded_at</code> 扣入退款所在区间、不回冲原区间（D-39）；金额与手工核对一致</td></tr>
+        <tr><td>AC-G-18</td><td>10 个有有效单据用户中 3 人有 2 笔以上有效单据（含用品+寄养混合）</td><td>查询复购率</td><td>30.0%；混合单据合并计数（D-40）；待支付/取消/退款单用户不计入分子与分母</td></tr>
         <tr><td>AC-G-19</td><td>Asia/Shanghai 12-16 23:30</td><td>查询"近 30 天"</td><td>区间右端为 12-16，不出现 12-17 的数据</td></tr>
       </tbody>
     </table>
@@ -1141,7 +1141,7 @@ await withTransaction(async (tx) =&gt; {
         <tr><td>测试</td><td>构造数据集核对 5 个指标、边界日、缓存刷新</td></tr>
       </tbody>
     </table>
-    <p class="meta"><b>依赖</b>：E-01、P-12、G-01；指标口径需财务/运营签字后冻结。<b>已确认</b> <span class="tag t-doc">Q-18 / D-30</span>（按 §4.4 定义，默认近 30 天，Asia/Shanghai 自然日；已签字）</p>
+    <p class="meta"><b>依赖</b>：E-01、P-12、G-01；指标口径需财务/运营签字后冻结。<b>已确认</b> <span class="tag t-doc">Q-18 / D-30</span>（按 §4.4 定义，默认近 30 天，Asia/Shanghai 自然日；已签字）；v1.4 追加 <span class="tag t-doc">D-39 / Q-25</span>（paid_at/refunded_at 归期）、<span class="tag t-doc">D-40 / Q-26</span>（复购合并寄养、ADR 实际间夜），技术公式（C-02 入住率重建）见契约 v4.1 §12.1 与 design-r2 §6.6</p>
 
     <h3 id="f-g07">G-07 操作审计日志 <span class="tag p2">P2</span></h3>
     <p class="meta"><b>角色</b> 平台管理员 · <b>改动性质</b> <span class="tag t-sug">新增</span> · <b>依赖</b> G-06（操作人身份与停用语义）</p>
@@ -1401,7 +1401,7 @@ networks:
     </table>
 
     <h2 id="s7">7. 待确认问题</h2>
-    <p class="lede"><strong>影响 P1 的 13 项已于 2026-12-16 冻结（D-11~D-23，见 §7.1）</strong>；<strong>影响 S5（P2）的 8 项已于 2026-12-17 确认（D-24~D-31）</strong>，并新增 4 项实现级决策（D-32~D-35，见 §7.2）。至此 21 项 Q 全部关闭，测试可直接断言文档中的具体数值；后续变更按需求变更流程处理。</p>
+    <p class="lede"><strong>影响 P1 的 13 项已于 2026-12-16 冻结（D-11~D-23，见 §7.1）</strong>；<strong>影响 S5（P2）的 8 项已于 2026-12-17 确认（D-24~D-31）</strong>，并新增 4 项实现级决策（D-32~D-35，见 §7.2）；2026-12-28 v1.4 再新增并关闭 Q-22~Q-26（D-36~D-40，S5 设计评审 C-05/C-07/C-08/C-11/C-12 遗留口径，见 §7.2）。至此 <strong>26 项 Q 全部关闭</strong>，测试可直接断言文档中的具体数值；后续变更按需求变更流程处理。</p>
     <table>
       <thead><tr><th>编号</th><th>问题</th><th>建议默认</th><th>影响项</th><th>阻塞度</th></tr></thead>
       <tbody>
@@ -1426,6 +1426,11 @@ networks:
         <tr><td>Q-19 <span class="tag t-doc">已关闭 D-31</span></td><td>审计日志保留期与是否审计读操作</td><td>180 天；只审计写操作</td><td>G-07</td><td>低</td></tr>
         <tr><td>Q-20</td><td>对外端口与是否绑定域名/HTTPS</td><td>宿主 8080，HTTP；HTTPS 列 P2</td><td>D-01~D-06、D-07</td><td>中</td></tr>
         <tr><td>Q-21</td><td>容器镜像是否需推送仓库、是否需多环境</td><td>本期不推送、仅一套环境</td><td>D-08、D-09</td><td>低</td></tr>
+        <tr><td>Q-22 <span class="tag t-doc">已关闭 D-36（v1.4）</span></td><td>会员近 12 个月累计实付是否包含寄养订单（评审 C-05）</td><td><strong>仅用品</strong>：<code>total_cents − 已退款</code>（含运费）；寄养不计</td><td>G-01、AC-G-01</td><td>中（定等级口径）</td></tr>
+        <tr><td>Q-23 <span class="tag t-doc">已关闭 D-37（v1.4）</span></td><td>下单已抵扣积分在退款时是否返还（评审 C-07）</td><td>已支付退款<strong>不返还</strong>；仅待支付取消按原数 <code>restore</code> 返还；退款扣回的是已发放积分</td><td>G-01、AC-G-05</td><td>高（用户资产）</td></tr>
+        <tr><td>Q-24 <span class="tag t-doc">已关闭 D-38（v1.4）</span></td><td>一单可用几张券（评审 C-08）</td><td>最多 <strong>1 张</strong>；<code>user_coupons.order_id</code> 加 UNIQUE；待支付取消释放券</td><td>G-01、AC-G-02/03</td><td>中</td></tr>
+        <tr><td>Q-25 <span class="tag t-doc">已关闭 D-39（v1.4）</span></td><td>GMV 时间窗是否需要 <code>orders.paid_at</code> 及历史回填（评审 C-11）</td><td>新增 <code>paid_at</code>；历史 paid/shipped/completed 回填 <code>COALESCE(completed_at, created_at)</code>；GMV 按 <code>paid_at</code> 归期、退款按 <code>refunded_at</code> 扣减</td><td>G-05、AC-G-15~19</td><td>高（指标口径 + 迁移）</td></tr>
+        <tr><td>Q-26 <span class="tag t-doc">已关闭 D-40（v1.4）</span></td><td>复购率是否合并用品+寄养；ADR 用预订间夜还是实际间夜（评审 C-12）</td><td>合并计数（用品 paid/shipped/completed；寄养 confirmed/checked_in/checked_out/completed）；ADR 用<strong>实际入住间夜</strong></td><td>G-05、AC-G-15~19</td><td>高（指标口径）</td></tr>
       </tbody>
     </table>
 
@@ -1451,8 +1456,8 @@ networks:
     </table>
     <div class="note info">冻结后如需变更，按"需求变更"处理：更新对应 D 编号与规则/AC，评估受影响任务与已通过用例，并同步给前后端与测试；<strong>不允许在实现中静默偏离默认值</strong>。</div>
 
-    <h3 id="s7-2">7.2 S5（P2）决策冻结（2026-12-17）</h3>
-    <p class="lede">以下 8 项原待确认 Q（Q-04/09/10/11/14/17/18/19）按建议默认值确认，并新增 4 项实现级决策（D-32~D-35）。<strong>结论即验收基线</strong>，可直接写断言；实现不得偏离。</p>
+    <h3 id="s7-2">7.2 S5（P2）决策冻结（2026-12-17；v1.4 于 2026-12-28 追加 D-36~D-40）</h3>
+    <p class="lede">以下 8 项原待确认 Q（Q-04/09/10/11/14/17/18/19）按建议默认值确认，并新增 4 项实现级决策（D-32~D-35）。<strong>v1.4 追加</strong>：S5 设计评审（<code>origin/s5/design-r2@4edb650</code>，评审项 C-01~C-17）中 5 项业务口径经业务方冻结，编号 <strong>D-36~D-40</strong>，对应新增并关闭 Q-22~Q-26；C-02/C-03/C-15 属技术定稿，已写入契约 v4.1，不在此重复立 Q。<strong>结论即验收基线</strong>，可直接写断言；实现不得偏离。</p>
     <table>
       <thead><tr><th>决策 / Q</th><th>问题</th><th>确认结论（验收基线）</th><th>影响需求 / AC</th><th>DDL / 契约影响</th><th>受影响任务</th></tr></thead>
       <tbody>
@@ -1468,9 +1473,14 @@ networks:
         <tr><td>D-33 / 新增</td><td>低库存阈值是否下移 SKU</td><td><strong>是</strong>：SKU 阈值可空，空则回退商品级，再回退全局 <strong>10</strong>；预警列表到 SKU</td><td>P-07、P-11；AC-P-10~13</td><td><code>product_skus.low_stock_threshold INT NULL</code>；<code>/api/admin/stock-alerts</code> 返回 SKU 维度</td><td>BE-18/19、BE-24 回归、FE-13/18、QA-15/19</td></tr>
         <tr><td>D-34 / 新增</td><td>积分发放时点</td><td><strong>支付成功时发放</strong>；整单退款按实付扣回，部分退款按退款额向下取整扣回</td><td>G-01；AC-G-02、AC-G-05</td><td><code>user_points_ledger</code> 幂等键；订单记录 <code>points_used/points_earned</code></td><td>BE-27/28、FE-21、QA-20</td></tr>
         <tr><td>D-35 / 新增</td><td>P-08 地址簿补做还是降级</td><td><strong>补做最小版</strong>：地址 CRUD、默认唯一与删除回退、结算选择并落地址文本快照；<strong>BE-20/FE-14/QA-16 纳入 S5</strong></td><td>P-08 AC-O-08/09/12；P-09 地址区</td><td>新表 <code>user_addresses</code>；<code>POST /api/orders</code> 支持 <code>addressId</code>，与手填地址二选一</td><td>BE-20、FE-14、QA-16、FE-16</td></tr>
+        <tr><td>D-36 / Q-22（v1.4，评审 C-05）</td><td>会员累计实付是否含寄养</td><td><strong>仅用品订单</strong>：状态 ∈ paid/shipped/completed 的 <code>orders</code>，累计 <code>total_cents − 已退款</code>（<strong>含运费</strong>，整单全退保留运费部分，不归零）；寄养预约/订单不计入</td><td>G-01；AC-G-01</td><td>会员等级计算服务只扫 <code>orders</code>；契约 v4.1 §10.1/§12.1</td><td>BE-27/28、QA-20</td></tr>
+        <tr><td>D-37 / Q-23（v1.4，评审 C-07）</td><td>已抵扣积分退款是否返还</td><td>下单已抵扣的积分（<code>spend</code>）在<strong>已支付订单退款（整单/部分）时不返还</strong>；仅<strong>待支付订单取消</strong>按原数写 <code>restore</code> 流水返还；退款扣回的是已发放积分 <code>points_earned</code>（D-34，<code>refund_deduct</code>）</td><td>G-01；AC-G-05</td><td><code>user_points_ledger.type</code> 已有 restore；取消与退款两条路径分流；契约 v4.1 §10.2/§10.5</td><td>BE-28、QA-20</td></tr>
+        <tr><td>D-38 / Q-24（v1.4，评审 C-08）</td><td>一单可用几张券</td><td>最多 <strong>1 张</strong>：<code>user_coupons.order_id</code> 加 <code>UNIQUE</code>（未占用 NULL 可多行）；待支付取消同事务清空 <code>order_id/used_at</code> 并恢复 unused；已支付整单退款返还、部分退款不返（D-15）</td><td>G-01；AC-G-02/03/05</td><td><code>user_coupons</code> 唯一索引；并发占用冲突返回 409；契约 v4.1 §3.1/§10.3/§10.5</td><td>BE-28、QA-20</td></tr>
+        <tr><td>D-39 / Q-25（v1.4，评审 C-11）</td><td>GMV 支付时间字段与历史回填</td><td>新增 <code>orders.paid_at</code>，支付成功时写入；历史仅 <code>paid/shipped/completed</code> 单回填 <code>COALESCE(completed_at, created_at)</code>，pending/cancelled 不回填；<strong>GMV 按 <code>paid_at</code> 归期，退款按 <code>after_sales.refunded_at</code> 所在区间扣减</strong>，不回冲原支付区间</td><td>G-05；AC-G-15~19</td><td>迁移 009 加列 + 回填；指标 SQL 时间列切换；契约 v4.1 §3.2/§12.1；导入 <code>--to</code> 方案同步（C-15）</td><td>BE-31、BE 迁移、QA-21</td></tr>
+        <tr><td>D-40 / Q-26（v1.4，评审 C-12）</td><td>复购率合并范围与 ADR 间夜口径</td><td>复购率<strong>合并用品与寄养单据计数</strong>：用品有效 = paid/shipped/completed（<code>orders</code>），寄养有效 = confirmed/checked_in/checked_out/completed（<code>boarding_bookings</code>）；ADR 分母用<strong>实际入住间夜</strong>（按 <code>actual_check_out_date</code> 截断，左闭右开逐晚计数）；入住率按 C-02 公式从 assignments 重建</td><td>G-05；AC-G-15~19</td><td>指标服务双源 UNION 用户计数；契约 v4.1 §12.1</td><td>BE-31、QA-21</td></tr>
       </tbody>
     </table>
-    <div class="note">D-32/D-33 对已交付的 P-08 按重量运费、P-11 低库存预警构成<strong>回归要求</strong>；D-35 属 P1 残留补做，不计入 P2 的 9 项功能数，但占用 S5 执行窗口。接口字段、错误码与切换顺序见 <code>docs/contracts/api-contract-v4-s5.html</code>。</div>
+    <div class="note">D-32/D-33 对已交付的 P-08 按重量运费、P-11 低库存预警构成<strong>回归要求</strong>；D-35 属 P1 残留补做，不计入 P2 的 9 项功能数，但占用 S5 执行窗口。D-36~D-40 为 v1.4 冻结的业务口径，技术实现细节（入住率重建公式、<code>item_paid_cents</code> 分摊、库存写路径、导入 <code>--to</code> 等）以 <code>origin/s5/design-r2@4edb650</code> 与 <code>docs/contracts/api-contract-v4-s5.html</code> v4.1 为准。</div>
 
     <h2 id="s8">8. 验收与发布门槛</h2>
     <h3>8.1 单项需求完成定义（DoD）</h3>
@@ -1489,7 +1499,7 @@ networks:
       <tbody>
         <tr><td>迁移门槛</td><td>AC-DB-01~AC-DB-12 全过；30 个既有用例在 MySQL 下全绿；契约快照差异仅限金额单位</td></tr>
         <tr><td>P1 门槛</td><td>AC-E-*、AC-N-*、AC-B-26~34、AC-O-10~11、AC-P-10~13、AC-AS-09~14、AC-AUTH-06~09、AC-DEP-01~13 全过；演示脚本可从零走通"建档 → 预约 → 入住 → 日报 → 离店 → 用品下单 → 售后 → 看板"（地址簿 AC-O-08/09/12 按 D-35 移至 S5）</td></tr>
-        <tr><td>P2 门槛（S5）</td><td>AC-B-35~42、AC-P-01~09、AC-O-13~15、AC-G-01~05、AC-G-12~19、AC-G-20~23 全过；<strong>地址簿 AC-O-08/09/12 随 S5 补做并通过</strong>；指标口径已按 D-30 签字；上线前完成一次数据备份与回滚演练</td></tr>
+        <tr><td>P2 门槛（S5）</td><td>AC-B-35~42、AC-P-01~09、AC-O-13~15、AC-G-01~05、AC-G-12~19、AC-G-20~23 全过；<strong>地址簿 AC-O-08/09/12 随 S5 补做并通过</strong>；指标口径已按 D-30 签字，且 D-36~D-40（会员仅用品累计、积分 restore 边界、一单一券、paid_at 归期、复购合并/实际间夜）有对应断言；契约 v4.1 与 design-r2 评审项 C-01~C-17 一致（C-01 物流事件表、C-02 入住率公式、C-03 售后分摊、C-15 导入 <code>--to</code> 均已落入契约）；上线前完成一次数据备份与回滚演练</td></tr>
         <tr><td>P3 门槛</td><td>P1/P2 全部稳定；套餐/订阅有独立开关（可整体关闭不影响主链路）</td></tr>
       </tbody>
     </table>
@@ -1502,13 +1512,14 @@ networks:
         <tr><td>v1.1</td><td>2026-12-16</td><td>范围补充：新增 §5 部署与交付（D-01~D-10）：后端/前端 Dockerfile、Nginx 配置、docker-compose 编排、本地与 CI 构建验证、部署说明，含 AC-DEP-01~13 与依赖关系；同步更新分级总表、待确认（Q-20/Q-21）与发布门槛</td></tr>
         <tr><td>v1.2</td><td>2026-12-16</td><td>13 项影响 P1 的待确认按建议默认值确认并冻结：新增 §7.1 已确认默认值（D-11~D-23），回写 E-01（金额彻底改分）、B-16~B-19（站内通知、URL 日报、疫苗阈值、附加计入定金）、P-08（三种运费模板、不退运费）、P-11（阈值 10）、P-12（closed 可重开、凭证仅 URL）、§3.2.1/§3.7（MySQL 8.0.30+、不保留双驱动）、§5（8080/HTTP、单环境）；Q-01/02/03/05/06/07/08/12/13/15/16/20/21 标为已关闭，剩余 8 项仍待确认</td></tr>
         <tr><td>v1.3</td><td>2026-12-17</td><td>S5（P2）12 项决策冻结：新增 §7.2（D-24~D-35），关闭 Q-04/09/10/11/14/17/18/19；回写 B-20 两步改签、B-21 不可修改、P-07 默认 SKU/weight_g/低库存下移、P-10 强管控 FEFO、G-01 积分支付成功发放、G-05 口径签字、G-07 只审计写操作；P-08 地址簿（BE-20/FE-14/QA-16）按 D-35 纳入 S5 并明确与 P-09 关系；更新 §8.2 P1/P2 发布门槛与基线至 main @ a00c055</td></tr>
+        <tr><td>v1.4</td><td>2026-12-28</td><td>S5 契约 R2 对齐（技术口径以 <code>origin/s5/design-r2@4edb650</code> 为准）：新增并关闭 Q-22~Q-26，§7.2 追加 D-36~D-40——D-36 会员累计仅用品（total−已退款、含运费，寄养不计）；D-37 已抵扣积分退款不返还、仅待支付取消 restore；D-38 一单最多 1 张券（<code>user_coupons.order_id</code> UNIQUE）；D-39 新增 <code>orders.paid_at</code> 并回填 <code>COALESCE(completed_at, created_at)</code>（仅 paid/shipped/completed），GMV 按 paid_at、退款按 refunded_at 归期；D-40 复购率合并用品+寄养状态计数、ADR 用实际入住间夜。同步契约 <code>api-contract-v4-s5.html</code> 升 v4.1：补 <code>order_shipment_events</code>（14 张表）、orders/after_sales 列清单、<code>product_cents</code> 折后语义与 <code>goods_cents</code> 派生口径、P−M−C 积分封顶、券 NULL 余量与门槛基数、BC-08 多 SKU 旧 body 409、地址 <code>MAX(id)</code> 回退与手机号 6~20 位规则、BC-03 售后比例分摊、批次只读写路径与旧 stock 折算 MANUAL 批次、C-02 入住率公式、C-15 导入 <code>--to</code> 方案；§8.2 增加对应断言与评审一致性门槛</td></tr>
       </tbody>
     </table>
   </main>
 </div>
 
 <footer>
-  cc-shop-plan 下一阶段需求分析 · v1.0 · 2026-12-16 · 基线 main @ 05fb0a6 · 配套任务清单见 <code>docs/next-stage-task-breakdown.html</code>
+  cc-shop-plan 下一阶段需求分析 · v1.4 · 2026-12-28 · 基线 main @ a00c055 · 配套任务清单见 <code>docs/requirements/next-stage-task-breakdown.html</code> · 契约 v4.1 见 <code>docs/contracts/api-contract-v4-s5.html</code>
 </footer>
 
 </body>
