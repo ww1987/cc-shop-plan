@@ -315,14 +315,25 @@ async function submitChange(booking, body, { createdBy } = {}, tx = db) {
   const locked = await tx.get('SELECT * FROM boarding_bookings WHERE id = ? FOR UPDATE', [
     booking.id,
   ]);
+  // NEW-03：锁后快照与请求建立时快照不一致，说明该请求与其它改签/补差并发，
+  // 其报价基于旧快照已不可信，直接 409，由用户刷新后重新发起
+  const staleSnapshot =
+    locked.store_id !== booking.store_id ||
+    locked.room_type_id !== booking.room_type_id ||
+    locked.check_in_date !== booking.check_in_date ||
+    locked.check_out_date !== booking.check_out_date;
+  if (staleSnapshot) throw new HttpError(409, '预约信息已变更，请刷新后重试');
   assertChangeable(locked);
 
-  // NEW-01/02：同一预约任何时刻最多一条 pending_payment——
+  // NEW-01/02/03：同一预约任何时刻最多一条 pending_payment——
   // 在目标解析与差价计算之前统一校验，对 diff > 0 / = 0 / < 0 三条路径同样生效：
-  // 未过期 pending 直接 409（生效路径不得绕过）；过期单自动置 cancelled 让位
+  // 未过期 pending 直接 409（生效路径不得绕过）；过期单自动置 cancelled 让位。
+  // NEW-03：pending 用 FOR UPDATE 当前读——REPEATABLE READ 下普通读走的还是
+  // 事务建立时的旧快照，看不到并发事务刚提交的 pending，会造成孤儿待补差单
   const pending = await tx.get(
     `SELECT id, expires_at <= UTC_TIMESTAMP() AS expired
-     FROM boarding_booking_changes WHERE booking_id = ? AND status = 'pending_payment'`,
+     FROM boarding_booking_changes WHERE booking_id = ? AND status = 'pending_payment'
+     FOR UPDATE`,
     [locked.id]
   );
   if (pending) {

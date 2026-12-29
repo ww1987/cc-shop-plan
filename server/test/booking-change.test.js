@@ -457,7 +457,8 @@ test('DEF-01 并发提交差价≤0改签：仅 1 条 applied、房态只扣一�
   assert.equal(responses.filter((res) => res.status === 200).length, 1);
   const conflicts = responses.filter((res) => res.status === 409);
   assert.equal(conflicts.length, 2);
-  assert.ok(conflicts.every((res) => /该改签已生效/.test(res.body.message)));
+  // NEW-03 后并发失败方可能拿到「快照已变更」或「已生效」文案，二者都是 409 拒绝
+  assert.ok(conflicts.every((res) => /(该改签已生效|预约信息已变更)/.test(res.body.message)));
 
   // 只有 1 条 applied 记录（DEF-01 生效唯一）
   const row = await db.get(
@@ -739,4 +740,70 @@ test('NEW-01④ 连续合法改签不被 pending 校验误拦', async () => {
   assert.equal(detail.body.data.room_total_cents, 20000);
   assert.equal(await availableOn(admin, roomB.id, today()), 1);
   assert.equal(await availableOn(admin, roomA.id, today()), 0);
+});
+
+test('NEW-03 混合差价并发提交：5 轮各恰好 1 个 200 且无孤儿 pending', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const checkIn = today();
+  const checkOut = addDays(today(), 2);
+
+  for (let round = 1; round <= 5; round += 1) {
+    // 正差价（store2 120）与负差价（store1 80）同时提交
+    const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+    const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+    const roomC = await api.createRoomType(admin, { storeId: 1, price: 80, cageCount: 2 });
+    const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+    const [positive, negative] = await Promise.all([
+      submit(user.token, booking.id, {
+        targetStoreId: 2,
+        targetRoomTypeId: roomB.id,
+        checkInDate: checkIn,
+        checkOutDate: checkOut,
+      }),
+      submit(user.token, booking.id, {
+        targetStoreId: 1,
+        targetRoomTypeId: roomC.id,
+        checkInDate: checkIn,
+        checkOutDate: checkOut,
+      }),
+    ]);
+    const responses = [positive, negative];
+    assert.equal(responses.filter((res) => res.status === 200).length, 1, `round ${round}`);
+    const rejected = responses.filter((res) => res.status === 409);
+    assert.equal(rejected.length, 1, `round ${round}`);
+    assert.ok(
+      rejected.every((res) =>
+        /(已有待补差的改签单|该改签已生效|预约信息已变更)/.test(res.body.message)
+      ),
+      `round ${round}: ${rejected[0].body.message}`
+    );
+
+    // 恰好一条有效记录：要么 1 applied、要么 1 pending，不允许两者并存（孤儿 pending）
+    const rows = await db.all(
+      'SELECT id, status, from_room_type_id FROM boarding_booking_changes WHERE booking_id = ?',
+      [booking.id]
+    );
+    const pendings = rows.filter((row) => row.status === 'pending_payment');
+    const applieds = rows.filter((row) => row.status === 'applied');
+    assert.equal(applieds.length + pendings.length, 1, `round ${round}`);
+
+    const detail = await request(app)
+      .get(`/api/boarding/bookings/${booking.id}`)
+      .set(auth(user.token));
+    if (applieds.length === 1) {
+      // 负差价生效：预约迁移、原房态释放一次、目标只占一次
+      assert.equal(detail.body.data.room_type_id, roomC.id, `round ${round}`);
+      assert.equal(await availableOn(admin, roomA.id, checkIn), 1, `round ${round}`);
+      assert.equal(await availableOn(admin, roomC.id, checkIn), 1, `round ${round}`);
+      assert.equal(await availableOn(admin, roomB.id, checkIn), 1, `round ${round}`);
+    } else {
+      // 正差价胜出：预约未变、目标房态未占，且 pending 的 from 快照与预约一致（可支付，非孤儿）
+      assert.equal(detail.body.data.room_type_id, roomA.id, `round ${round}`);
+      assert.equal(await availableOn(admin, roomA.id, checkIn), 0, `round ${round}`);
+      assert.equal(await availableOn(admin, roomC.id, checkIn), 2, `round ${round}`);
+      assert.equal(pendings[0].from_room_type_id, roomA.id, `round ${round}`);
+    }
+  }
 });
