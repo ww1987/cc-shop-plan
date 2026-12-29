@@ -1,9 +1,10 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getStore } from '../../api/boarding';
+import { getStore, listStoreReviews } from '../../api/boarding';
 import { formatCents } from '../../utils';
-import { speciesLabelOf } from '../../utils/boarding';
+import { speciesLabelOf, formatDate } from '../../utils/boarding';
+import { ratingAvgText, ratingCountText } from '../../utils/review';
 import EmptyState from '../../components/EmptyState.vue';
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue';
 
@@ -28,6 +29,7 @@ async function fetchStore() {
   try {
     store.value = await getStore(route.params.id);
     document.title = `${store.value.name} · CC Shop`;
+    fetchReviews();
   } catch (e) {
     store.value = null;
     if (e.response?.status === 404) notFound.value = true;
@@ -38,6 +40,31 @@ async function fetchStore() {
 }
 
 onMounted(fetchStore);
+
+// ---- 公开评价（B-21）：仅 visible，created_at DESC；均分只统计可见评价 ----
+const reviews = ref([]);
+const reviewTotal = ref(0);
+const reviewsLoading = ref(false);
+const reviewQuery = reactive({ page: 1, pageSize: 5 });
+
+async function fetchReviews() {
+  reviewsLoading.value = true;
+  try {
+    const data = await listStoreReviews(route.params.id, reviewQuery);
+    reviews.value = data.list;
+    reviewTotal.value = data.total;
+  } catch (e) {
+    reviews.value = [];
+    reviewTotal.value = 0;
+  } finally {
+    reviewsLoading.value = false;
+  }
+}
+
+function changeReviewPage(page) {
+  reviewQuery.page = page;
+  fetchReviews();
+}
 </script>
 
 <template>
@@ -92,6 +119,10 @@ onMounted(fetchStore);
             </div>
           </dl>
           <p class="hero-note">到店前请电话确认；入住当天门店会核对疫苗记录与宠物状态。</p>
+          <div class="hero-rating">
+            <span class="hero-rating-score">{{ ratingAvgText(store) }}</span>
+            <span class="hero-rating-count">{{ ratingCountText(store) }}</span>
+          </div>
         </div>
       </header>
 
@@ -141,6 +172,56 @@ onMounted(fetchStore);
           </article>
         </div>
       </section>
+
+      <!-- 离店评价（B-21）：仅展示可见评价，均分保留 1 位小数 -->
+      <section class="reviews-section" aria-labelledby="reviews-title">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Reviews</p>
+            <h2 id="reviews-title" class="section-title">寄养评价</h2>
+          </div>
+          <p class="section-hint">
+            均分 {{ ratingAvgText(store) }} · {{ ratingCountText(store) }}（仅统计可见评价）
+          </p>
+        </div>
+
+        <div v-loading="reviewsLoading" class="review-list">
+          <p v-if="!reviews.length && !reviewsLoading" class="review-empty">
+            暂无评价，完成寄养的用户可以评价本次服务。
+          </p>
+          <article v-for="review in reviews" :key="review.id" class="review-card">
+            <div class="review-card-head">
+              <el-rate :model-value="review.rating" disabled />
+              <span class="review-date">{{ formatDate(review.created_at) }}</span>
+            </div>
+            <p v-if="review.content" class="review-text">{{ review.content }}</p>
+            <div v-if="review.photo_urls?.length" class="review-photos">
+              <el-image
+                v-for="url in review.photo_urls"
+                :key="url"
+                :src="url"
+                fit="cover"
+                class="review-photo"
+                lazy
+              >
+                <template #error>
+                  <div class="review-photo-fallback">图</div>
+                </template>
+              </el-image>
+            </div>
+          </article>
+        </div>
+
+        <el-pagination
+          v-if="reviewTotal > reviewQuery.pageSize"
+          class="review-pagination"
+          layout="prev, pager, next"
+          :current-page="reviewQuery.page"
+          :page-size="reviewQuery.pageSize"
+          :total="reviewTotal"
+          @current-change="changeReviewPage"
+        />
+      </section>
     </template>
   </div>
 </template>
@@ -150,6 +231,104 @@ onMounted(fetchStore);
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.hero-rating {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.hero-rating-score {
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--brand-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-rating-count {
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.reviews-section {
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 60px;
+}
+
+.review-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-2);
+}
+
+.review-card {
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.review-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.review-date {
+  font-size: 11.5px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-text {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
+.review-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.review-photo {
+  width: 76px;
+  height: 76px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+
+.review-photo-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--muted-2);
+  background: var(--paper-2);
+}
+
+.review-pagination {
+  justify-content: flex-end;
+  margin-top: 16px;
 }
 
 .back-link {

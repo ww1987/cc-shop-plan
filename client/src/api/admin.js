@@ -74,3 +74,13 @@ export function setProductStatus(id, status) {
 export function removeProduct(id) {
   return api.delete(`/admin/products/${id}`);
 }
+
+// 物流发货（P-09，BC-06）：仅 paid 可发货；发货必填承运商与运单号
+export function shipOrder(id, payload) {
+  return api.post(`/admin/orders/${id}/ship`, payload);
+}
+
+// 追加物流节点：仅 shipped/completed；eventTime 缺省取当前时间
+export function addShipmentEvent(id, payload) {
+  return api.post(`/admin/orders/${id}/shipment-events`, payload);
+}

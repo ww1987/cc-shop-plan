@@ -242,6 +242,34 @@ onMounted(fetchOrder);
         <p class="address">{{ order.address || '（订单未填写收货地址）' }}</p>
       </section>
 
+      <!-- P-09 物流信息：发货后展示承运商/运单号与节点时间线（event_time DESC） -->
+      <section v-if="order.carrier || (order.shipment_events && order.shipment_events.length)" class="block">
+        <div class="block-head">
+          <h2>物流信息</h2>
+          <span v-if="order.carrier" class="block-meta">
+            {{ order.carrier }} · 运单号 <span class="ship-tracking">{{ order.tracking_no }}</span>
+            <template v-if="order.shipped_at"> · 发货于 {{ formatDateTime(order.shipped_at) }}</template>
+          </span>
+        </div>
+        <p v-if="!order.shipment_events?.length" class="ship-empty">
+          暂无物流节点，商家发货后可在本页查看运输进展。
+        </p>
+        <el-timeline v-else class="ship-timeline">
+          <el-timeline-item
+            v-for="event in order.shipment_events"
+            :key="event.id"
+            :timestamp="formatDateTime(event.event_time)"
+            placement="top"
+            type="primary"
+          >
+            {{ event.description }}
+          </el-timeline-item>
+        </el-timeline>
+        <p v-if="order.tracking_no" class="ship-note">
+          可复制运单号 {{ order.tracking_no }} 到「{{ order.carrier }}」官网查询全程轨迹。
+        </p>
+      </section>
+
       <div class="footer-bar">
         <div class="amount">
           <span class="amount-label">订单金额</span>
@@ -551,6 +579,33 @@ onMounted(fetchOrder);
   font-size: 13px;
   line-height: 1.8;
   color: var(--ink-soft);
+}
+
+.ship-tracking {
+  font-family: var(--font-mono);
+  color: var(--ink-soft);
+}
+
+.ship-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted-2);
+}
+
+.ship-timeline {
+  padding: 6px 4px 0;
+  max-width: 560px;
+}
+
+.ship-timeline :deep(.el-timeline-item__content) {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.ship-note {
+  margin-top: 12px;
+  font-size: 11.5px;
+  color: var(--muted-2);
 }
 
 .fee-list {

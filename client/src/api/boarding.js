@@ -16,3 +16,18 @@ export const listBookingReports = (id) => api.get(`/boarding/bookings/${id}/dail
 export const payBooking = (id) => api.post(`/boarding/bookings/${id}/pay`);
 export const getCancelQuote = (id) => api.get(`/boarding/bookings/${id}/cancel-quote`);
 export const cancelBooking = (id, reason) => api.post(`/boarding/bookings/${id}/cancel`, { reason });
+
+// 跨店改签（B-20，契约 v4.2 §8）
+export const getChangeQuote = (id, params) =>
+  api.get(`/boarding/bookings/${id}/change-quote`, { params });
+export const submitChange = (id, payload) => api.post(`/boarding/bookings/${id}/change`, payload);
+export const payBookingChange = (id, changeId) =>
+  api.post(`/boarding/bookings/${id}/changes/${changeId}/pay`);
+export const cancelBookingChange = (id, changeId) =>
+  api.post(`/boarding/bookings/${id}/changes/${changeId}/cancel`);
+
+// 离店评价（B-21，契约 §9）
+export const createBookingReview = (id, payload) =>
+  api.post(`/boarding/bookings/${id}/review`, payload);
+export const listStoreReviews = (storeId, params) =>
+  api.get(`/stores/${storeId}/reviews`, { params });

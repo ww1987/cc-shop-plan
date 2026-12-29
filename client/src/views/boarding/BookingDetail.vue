@@ -1,8 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { cancelBooking, getBooking, getCancelQuote, listBookingReports, payBooking } from '../../api/boarding';
+import { cancelBooking, getBooking, getCancelQuote, listBookingReports, payBooking,
+  getChangeQuote, submitChange, payBookingChange, cancelBookingChange,
+  createBookingReview, listStores, getStore } from '../../api/boarding';
 import {
   BOARDING_STEPS,
   REPORT_FIELDS,
@@ -12,6 +14,22 @@ import {
   reportFieldLabel,
   weekdayLabel,
 } from '../../utils/boarding';
+import {
+  CHANGE_STATUS_MAP,
+  changeQuoteView,
+  changeRouteText,
+  changeSubmitErrorText,
+  pendingChangeNotice,
+} from '../../utils/boardingChange';
+import {
+  canReview,
+  ratingAvgText,
+  reviewBlockedReason,
+  reviewStatusMap,
+  reviewSubmitErrorText,
+  toReviewPayload,
+  validateReviewForm,
+} from '../../utils/review';
 import { formatCents } from '../../utils';
 import { petSpeciesLabel } from '../../utils/pet';
 import { formatDateTime, parseUtc } from '../../utils/datetime';
@@ -177,6 +195,190 @@ async function confirmCancel() {
   }
 }
 
+// ---- 跨店改签（B-20）----
+const pendingChange = computed(
+  () => (booking.value?.changes || []).find((change) => change.status === 'pending_payment') || null
+);
+const pendingNotice = computed(() => pendingChangeNotice(pendingChange.value));
+const appliedChanges = computed(() => (booking.value?.changes || []).filter((c) => c.status !== 'pending_payment'));
+
+const changeVisible = ref(false);
+const changeStores = ref([]);
+const changeRoomTypes = ref([]);
+const changeRoomsLoading = ref(false);
+const changeQuoteLoading = ref(false);
+const changeQuote = ref(null);
+const changeQuoteViewData = ref(null);
+const changeSubmitting = ref(false);
+const changePaying = ref(false);
+const changeForm = reactive({ targetStoreId: null, targetRoomTypeId: null, dateRange: [] });
+
+async function openChangeDialog() {
+  changeVisible.value = true;
+  changeQuote.value = null;
+  changeQuoteViewData.value = null;
+  changeForm.targetStoreId = null;
+  changeForm.targetRoomTypeId = null;
+  changeForm.dateRange = [];
+  if (!changeStores.value.length) {
+    try {
+      changeStores.value = await listStores();
+    } catch (e) {
+      // 拦截器已提示
+    }
+  }
+}
+
+async function onChangeStoreChange() {
+  changeForm.targetRoomTypeId = null;
+  changeRoomTypes.value = [];
+  changeQuote.value = null;
+  changeQuoteViewData.value = null;
+  if (!changeForm.targetStoreId) return;
+  changeRoomsLoading.value = true;
+  try {
+    const store = await getStore(changeForm.targetStoreId);
+    changeRoomTypes.value = (store.room_types || []).filter((room) => room.status === 'active');
+  } catch (e) {
+    changeRoomTypes.value = [];
+  } finally {
+    changeRoomsLoading.value = false;
+  }
+}
+
+function validateChangeForm() {
+  if (!changeForm.targetStoreId) return '请选择目标门店';
+  if (!changeForm.targetRoomTypeId) return '请选择目标房型';
+  const [checkIn, checkOut] = changeForm.dateRange || [];
+  if (!checkIn || !checkOut) return '请选择新的入住与离店日期';
+  return '';
+}
+
+async function fetchChangeQuote() {
+  changeQuote.value = null;
+  changeQuoteViewData.value = null;
+  const error = validateChangeForm();
+  if (error) {
+    ElMessage.warning(error);
+    return;
+  }
+  changeQuoteLoading.value = true;
+  try {
+    const quote = await getChangeQuote(booking.value.id, {
+      targetStoreId: changeForm.targetStoreId,
+      targetRoomTypeId: changeForm.targetRoomTypeId,
+      checkInDate: changeForm.dateRange[0],
+      checkOutDate: changeForm.dateRange[1],
+    });
+    changeQuote.value = quote;
+    changeQuoteViewData.value = changeQuoteView(quote);
+  } catch (e) {
+    // 报价结构性错误（400）由拦截器提示
+  } finally {
+    changeQuoteLoading.value = false;
+  }
+}
+
+async function confirmChange() {
+  if (!changeQuote.value) return;
+  changeSubmitting.value = true;
+  try {
+    const result = await submitChange(booking.value.id, {
+      targetStoreId: changeForm.targetStoreId,
+      targetRoomTypeId: changeForm.targetRoomTypeId,
+      checkInDate: changeForm.dateRange[0],
+      checkOutDate: changeForm.dateRange[1],
+    });
+    changeVisible.value = false;
+    if (result.status === 'applied') {
+      ElMessage.success('改签已生效，预约信息已更新');
+    } else {
+      ElMessage.warning('改签单已创建，补齐差价前预约不会变更');
+    }
+    await fetchBooking();
+  } catch (e) {
+    ElMessage.error(changeSubmitErrorText(e));
+  } finally {
+    changeSubmitting.value = false;
+  }
+}
+
+async function payPendingChange() {
+  const change = pendingChange.value;
+  if (!change) return;
+  const confirmed = await ElMessageBox.confirm(
+    `模拟支付差价 ${formatCents(Math.max(0, change.diff_cents))}，支付成功后改签立即生效。`,
+    '补差价',
+    { type: 'warning', confirmButtonText: '确认支付', cancelButtonText: '取消' }
+  ).catch(() => false);
+  if (!confirmed) return;
+  changePaying.value = true;
+  try {
+    await payBookingChange(booking.value.id, change.id);
+    ElMessage.success('差价支付成功，改签已生效');
+    await fetchBooking();
+  } catch (e) {
+    ElMessage.error(changeSubmitErrorText(e));
+    await fetchBooking();
+  } finally {
+    changePaying.value = false;
+  }
+}
+
+async function cancelPendingChange() {
+  const change = pendingChange.value;
+  if (!change) return;
+  const confirmed = await ElMessageBox.confirm(
+    '取消后该改签单作废，预约与房态保持不变。确定取消？',
+    '取消改签',
+    { type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '保留' }
+  ).catch(() => false);
+  if (!confirmed) return;
+  try {
+    await cancelBookingChange(booking.value.id, change.id);
+    ElMessage.success('改签单已取消');
+    await fetchBooking();
+  } catch (e) {
+    ElMessage.error(changeSubmitErrorText(e));
+  }
+}
+
+// ---- 离店评价（B-21）----
+const reviewVisible = ref(false);
+const reviewSubmitting = ref(false);
+const reviewForm = reactive({ rating: 0, content: '', photoUrls: ['', '', ''] });
+const reviewError = ref('');
+
+const reviewEntry = computed(() => booking.value?.review || null);
+
+function openReviewDialog() {
+  reviewForm.rating = 0;
+  reviewForm.content = '';
+  reviewForm.photoUrls = ['', '', ''];
+  reviewError.value = '';
+  reviewVisible.value = true;
+}
+
+async function submitReview() {
+  reviewError.value = validateReviewForm({
+    rating: reviewForm.rating,
+    content: reviewForm.content,
+    photoUrls: reviewForm.photoUrls,
+  });
+  if (reviewError.value) return;
+  reviewSubmitting.value = true;
+  try {
+    await createBookingReview(booking.value.id, toReviewPayload(reviewForm));
+    reviewVisible.value = false;
+    ElMessage.success('评价提交成功，感谢反馈');
+    await fetchBooking();
+  } catch (e) {
+    ElMessage.error(reviewSubmitErrorText(e));
+  } finally {
+    reviewSubmitting.value = false;
+  }
+}
+
 onMounted(async () => {
   await fetchBooking();
   timer = setInterval(() => {
@@ -228,9 +430,28 @@ onBeforeUnmount(() => clearInterval(timer));
           <el-button v-if="canPay" type="primary" :loading="paying" :disabled="payExpired" @click="pay">
             {{ payExpired ? '支付窗口已结束' : '支付定金' }}
           </el-button>
+          <el-button v-if="booking.can_change" @click="openChangeDialog">申请改签</el-button>
           <el-button v-if="canCancel" @click="openCancel">取消预约</el-button>
         </div>
       </header>
+
+      <!-- Q-09：差价未补不生效 -->
+      <el-alert
+        v-if="pendingChange"
+        type="warning"
+        :closable="false"
+        class="pending-alert"
+      >
+        <template #title>
+          {{ pendingNotice }}
+        </template>
+        <div class="pending-actions">
+          <el-button size="small" type="primary" :loading="changePaying" @click="payPendingChange">
+            补差价（{{ formatCents(Math.max(0, pendingChange.diff_cents)) }}）
+          </el-button>
+          <el-button size="small" @click="cancelPendingChange">取消改签</el-button>
+        </div>
+      </el-alert>
 
       <div v-if="isTerminal" class="status-banner" :class="`tone-${boardingStatusMap[booking.status]?.tone}`">
         <div>
@@ -398,6 +619,27 @@ onBeforeUnmount(() => clearInterval(timer));
             <p class="amount-note">金额为下单时快照，后续调价不影响本单。</p>
           </section>
 
+          <section v-if="appliedChanges.length || pendingChange" class="info-card">
+            <h2 class="card-title">改签记录</h2>
+            <ul class="change-list">
+              <li v-for="change in (pendingChange ? [pendingChange, ...appliedChanges] : appliedChanges)" :key="change.id" class="change-item">
+                <div class="change-head">
+                  <span class="change-no mono">{{ change.change_no }}</span>
+                  <StatusTag :status="change.status" :map="CHANGE_STATUS_MAP" />
+                </div>
+                <p class="change-route">{{ changeRouteText(change) }}</p>
+                <p class="change-meta">
+                  <span :class="{ 'is-diff-negative': change.diff_cents < 0 }">
+                    {{ change.diff_cents > 0 ? `补差价 ${formatCents(change.diff_cents)}` : change.diff_cents < 0 ? `退差价 ${formatCents(-change.diff_cents)}` : '无差价' }}
+                  </span>
+                  <template v-if="change.reason"> · 原因：{{ change.reason }}</template>
+                  <template v-if="change.applied_at"> · 生效于 {{ formatDateTime(change.applied_at) }}</template>
+                </p>
+              </li>
+            </ul>
+            <p class="change-note">改签总额 = 房费 + 附加服务；待补差价期间预约信息与房态均保持不变。</p>
+          </section>
+
           <section v-if="reports.length" class="info-card">
             <h2 class="card-title">每日日报</h2>
             <ul class="report-timeline">
@@ -508,9 +750,26 @@ onBeforeUnmount(() => clearInterval(timer));
 
           <template v-else-if="booking.status === 'completed'">
             <p class="action-title">已完成</p>
-            <p class="action-hint">
-              本次寄养已完成结算，离店报告与笼位记录可在左侧查看，欢迎下次再来。
-            </p>
+            <template v-if="reviewEntry">
+              <div class="review-block">
+                <div class="review-rating-row">
+                  <el-rate :model-value="reviewEntry.rating" disabled />
+                  <span class="review-status-tag" :class="reviewEntry.status === 'hidden' ? 'is-hidden' : ''">
+                    {{ reviewStatusMap[reviewEntry.status]?.label }}
+                  </span>
+                </div>
+                <p v-if="reviewEntry.content" class="review-content">{{ reviewEntry.content }}</p>
+                <p v-if="reviewEntry.status === 'hidden'" class="review-hidden-hint">
+                  该评价已被平台隐藏，仅自己可见，不计入门店评分。
+                </p>
+              </div>
+            </template>
+            <template v-else>
+              <el-button type="primary" size="large" class="block-btn" @click="openReviewDialog">
+                写评价
+              </el-button>
+              <p class="action-hint">本次寄养已完成，欢迎评价本次服务；评价提交后不可修改，每单仅限一次。</p>
+            </template>
           </template>
 
           <template v-else>
@@ -607,6 +866,154 @@ onBeforeUnmount(() => clearInterval(timer));
         >
           确认取消
         </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 申请改签：门店/房型/日期 → 报价 → 提交（差价 > 0 待补差，≤ 0 直生效） -->
+    <el-dialog
+      v-model="changeVisible"
+      title="申请改签"
+      width="560px"
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item label="目标门店" required>
+          <el-select
+            v-model="changeForm.targetStoreId"
+            placeholder="选择目标门店"
+            style="width: 100%"
+            @change="onChangeStoreChange"
+          >
+            <el-option
+              v-for="store in changeStores"
+              :key="store.id"
+              :label="store.name"
+              :value="store.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="目标房型" required>
+          <el-select
+            v-model="changeForm.targetRoomTypeId"
+            placeholder="选择目标房型"
+            style="width: 100%"
+            :loading="changeRoomsLoading"
+            :disabled="!changeForm.targetStoreId"
+          >
+            <el-option
+              v-for="room in changeRoomTypes"
+              :key="room.id"
+              :label="`${room.name} · ${formatCents(room.daily_price_cents)}/晚`"
+              :value="room.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="新的入住 / 离店日期" required>
+          <el-date-picker
+            v-model="changeForm.dateRange"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            start-placeholder="入住日期"
+            end-placeholder="离店日期"
+            style="width: 100%"
+            @change="changeQuote = null; changeQuoteViewData = null"
+          />
+        </el-form-item>
+      </el-form>
+
+      <div v-if="changeQuoteLoading" class="quote-loading">正在计算改签报价…</div>
+      <template v-else-if="changeQuoteViewData">
+        <div v-if="changeQuoteViewData.blocked" class="change-blocked" role="alert">
+          {{ changeQuoteViewData.message }}
+        </div>
+        <div v-else class="change-quote-panel">
+          <dl class="change-quote-facts">
+            <div>
+              <dt>当前总额</dt>
+              <dd>{{ formatCents(changeQuote.from_total_cents) }}</dd>
+            </div>
+            <div>
+              <dt>改签后总额</dt>
+              <dd>{{ formatCents(changeQuote.to_total_cents) }}</dd>
+            </div>
+            <div>
+              <dt>差价</dt>
+              <dd>{{ changeQuoteViewData.diffText }}</dd>
+            </div>
+            <div v-if="changeQuoteViewData.payText">
+              <dt>需补差价</dt>
+              <dd class="is-pay">{{ changeQuoteViewData.payText }}</dd>
+            </div>
+            <div v-if="changeQuoteViewData.refundText">
+              <dt>将退差价</dt>
+              <dd class="is-refund">{{ changeQuoteViewData.refundText }}</dd>
+            </div>
+          </dl>
+          <p class="change-quote-note">
+            {{ changeQuote.pay_cents > 0 ? '提交后需在 30 分钟内补齐差价，补差完成前预约与房态不会变更。' : '差价无需补付，提交后改签直接生效（差价部分原路退回）。' }}
+          </p>
+        </div>
+      </template>
+
+      <template #footer>
+        <el-button @click="changeVisible = false">取消</el-button>
+        <el-button
+          v-if="!changeQuote"
+          type="primary"
+          :loading="changeQuoteLoading"
+          @click="fetchChangeQuote"
+        >
+          查询报价
+        </el-button>
+        <el-button
+          v-else
+          type="primary"
+          :loading="changeSubmitting"
+          :disabled="changeQuoteViewData?.blocked"
+          @click="confirmChange"
+        >
+          提交改签
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 写评价：一单一评、不可修改（Q-10） -->
+    <el-dialog
+      v-model="reviewVisible"
+      title="评价本次寄养"
+      width="520px"
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top" @submit.prevent>
+        <el-form-item label="总体评分" required>
+          <el-rate v-model="reviewForm.rating" show-text />
+        </el-form-item>
+        <el-form-item label="评价内容（可选）">
+          <el-input
+            v-model="reviewForm.content"
+            type="textarea"
+            :rows="3"
+            maxlength="500"
+            show-word-limit
+            placeholder="说说这次寄养的体验（最多 500 字）"
+          />
+        </el-form-item>
+        <el-form-item label="照片（可选，最多 3 张）">
+          <el-input
+            v-for="(_, index) in reviewForm.photoUrls"
+            :key="index"
+            v-model="reviewForm.photoUrls[index]"
+            maxlength="500"
+            placeholder="https://... 图片地址"
+            class="review-photo-input"
+          />
+        </el-form-item>
+      </el-form>
+      <p v-if="reviewError" class="review-error" role="alert">{{ reviewError }}</p>
+      <p class="review-note">提交后不可修改；平台审核不通过会隐藏评价，仅自己可见。</p>
+      <template #footer>
+        <el-button @click="reviewVisible = false">取消</el-button>
+        <el-button type="primary" :loading="reviewSubmitting" @click="submitReview">提交评价</el-button>
       </template>
     </el-dialog>
   </div>
@@ -1111,6 +1518,174 @@ onBeforeUnmount(() => clearInterval(timer));
   margin-top: 10px;
   font-size: 12.5px;
   color: var(--danger);
+}
+
+/* 改签记录与对话框 */
+.pending-alert {
+  margin-top: 4px;
+}
+
+.pending-alert :deep(.el-alert__content) {
+  width: 100%;
+}
+
+.pending-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.change-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.change-item {
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.change-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.change-no {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.change-route {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.7;
+}
+
+.change-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.change-meta .is-diff-negative {
+  color: var(--el-color-success-dark-2);
+}
+
+.change-note {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  color: var(--muted-2);
+}
+
+.change-blocked {
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--danger);
+  background: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-7);
+  border-radius: var(--radius-control);
+}
+
+.change-quote-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.change-quote-facts dt {
+  font-size: 10.5px;
+  color: var(--muted-2);
+  margin-bottom: 4px;
+}
+
+.change-quote-facts dd {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.change-quote-facts .is-pay {
+  color: var(--brand-700);
+}
+
+.change-quote-facts .is-refund {
+  color: var(--el-color-success-dark-2);
+}
+
+.change-quote-note {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--muted-2);
+}
+
+/* 评价 */
+.review-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-rating-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.review-status-tag {
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.review-status-tag.is-hidden {
+  color: var(--danger);
+}
+
+.review-content {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+
+.review-hidden-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--danger);
+}
+
+.review-photo-input {
+  margin-bottom: 8px;
+}
+
+.review-error {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--danger);
+  background: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-7);
+  border-radius: var(--radius-control);
+}
+
+.review-note {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: var(--muted-2);
 }
 
 @media (max-width: 1024px) {
