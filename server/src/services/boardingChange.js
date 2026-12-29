@@ -134,8 +134,7 @@ async function resolveChangeTarget(booking, body, tx = db) {
   };
 }
 
-function genChangeNo() {
-  const now = new Date(Date.now() + 8 * 60 * 60 * 1000);
+function genChangeNo() {  const now = new Date(Date.now() + 8 * 60 * 60 * 1000);
   const pad = (value, length = 2) => String(value).padStart(length, '0');
   const stamp = [
     now.getUTCFullYear(),
@@ -267,15 +266,6 @@ async function listChanges(bookingId, tx = db) {
   return rows.map(serializeChange);
 }
 
-async function loadChange(bookingId, changeId, tx = db) {
-  const change = await tx.get(
-    'SELECT * FROM boarding_booking_changes WHERE id = ? AND booking_id = ?',
-    [changeId, bookingId]
-  );
-  if (!change) throw new HttpError(404, '改签单不存在');
-  return change;
-}
-
 // 报价（契约 §8.2）：只读、不占用房态；结构性错误直接 400/404，房态问题返回 can_change=false
 async function quoteChange(booking, body, tx = db) {
   assertChangeable(booking);
@@ -307,21 +297,48 @@ async function quoteChange(booking, body, tx = db) {
   }
 }
 
+// DEF-01 生效唯一判据：目标与预约当前状态一致 = 该改签已生效（并发重复提交/补差）。
+// 配合预约行锁串行化，保证并发重复请求只产生一条 applied、房态只扣一次；
+// 连续多次改签（目标不同于当前状态）不受影响，故不使用 booking 级/签名级 DB 唯一约束。
+function targetMatchesBooking(booking, target) {
+  return (
+    booking.store_id === target.storeId &&
+    booking.room_type_id === target.roomTypeId &&
+    booking.check_in_date === target.checkIn &&
+    booking.check_out_date === target.checkOut
+  );
+}
+
 // 提交改签（契约 §8.3）：差价 > 0 建待补差单（预约、房态均不变）；≤ 0 同事务直接生效
 async function submitChange(booking, body, { createdBy } = {}, tx = db) {
-  assertChangeable(booking);
+  // DEF-01：先锁预约行串行化同一预约的并发提交，后续一律以锁后的最新快照为准
+  const locked = await tx.get('SELECT * FROM boarding_bookings WHERE id = ? FOR UPDATE', [
+    booking.id,
+  ]);
+  assertChangeable(locked);
   const reason = normalizeReason(body.reason);
-  const target = await resolveChangeTarget(booking, body, tx);
+  const target = await resolveChangeTarget(locked, body, tx);
   const diffCents = target.toTotalCents - target.fromTotalCents;
 
   if (diffCents > 0) {
     const pending = await tx.get(
-      "SELECT id FROM boarding_booking_changes WHERE booking_id = ? AND status = 'pending_payment'",
-      [booking.id]
+      `SELECT id, expires_at <= UTC_TIMESTAMP() AS expired
+       FROM boarding_booking_changes WHERE booking_id = ? AND status = 'pending_payment'`,
+      [locked.id]
     );
-    if (pending) throw new HttpError(409, '已有待补差的改签单，请先完成支付或取消');
+    if (pending) {
+      if (pending.expired) {
+        // DEF-04：过期待补差单自动失效让位（设计 TTL 30 分钟），不阻断重新提交
+        await tx.run(
+          "UPDATE boarding_booking_changes SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending_payment'",
+          [pending.id]
+        );
+      } else {
+        throw new HttpError(409, '已有待补差的改签单，请先完成支付或取消');
+      }
+    }
     try {
-      const change = await insertChange(tx, booking, target, {
+      const change = await insertChange(tx, locked, target, {
         status: 'pending_payment',
         reason,
         createdBy,
@@ -344,8 +361,12 @@ async function submitChange(booking, body, { createdBy } = {}, tx = db) {
     }
   }
 
-  await applyChange(tx, booking, target, reason);
-  const change = await insertChange(tx, booking, target, {
+  // DEF-01：目标与当前预约状态一致说明该改签已被（并发请求）生效，直接 409 不再动房态
+  if (targetMatchesBooking(locked, target)) {
+    throw new HttpError(409, '该改签已生效，请勿重复提交');
+  }
+  await applyChange(tx, locked, target, reason);
+  const change = await insertChange(tx, locked, target, {
     status: 'applied',
     reason,
     createdBy,
@@ -362,8 +383,16 @@ async function submitChange(booking, body, { createdBy } = {}, tx = db) {
 
 // 补差支付（契约 §8.4）：模拟支付成功后同一事务切换占用并置 applied
 async function payChange(booking, changeId, tx = db) {
-  assertChangeable(booking);
-  const change = await loadChange(booking.id, changeId, tx);
+  // DEF-02：先锁预约行串行化，再锁改签单行并校验状态；并发补差时后来者读到已支付 → 409
+  const locked = await tx.get('SELECT * FROM boarding_bookings WHERE id = ? FOR UPDATE', [
+    booking.id,
+  ]);
+  assertChangeable(locked);
+  const change = await tx.get(
+    'SELECT * FROM boarding_booking_changes WHERE id = ? AND booking_id = ? FOR UPDATE',
+    [changeId, locked.id]
+  );
+  if (!change) throw new HttpError(404, '改签单不存在');
   if (change.status === 'applied') throw new HttpError(409, '改签单已支付');
   if (change.status === 'cancelled') throw new HttpError(400, '改签单已取消');
   const expiredRow = await tx.get(
@@ -374,7 +403,7 @@ async function payChange(booking, changeId, tx = db) {
 
   // 以改签单记录的目标重解析：门店/房型可能已下线或房态被占，逐晚重新校验
   const target = await resolveChangeTarget(
-    booking,
+    locked,
     {
       targetStoreId: change.to_store_id,
       targetRoomTypeId: change.to_room_type_id,
@@ -383,17 +412,27 @@ async function payChange(booking, changeId, tx = db) {
     },
     tx
   );
-  await applyChange(tx, booking, target, change.reason);
-  await tx.run(
-    "UPDATE boarding_booking_changes SET status = 'applied', applied_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP() WHERE id = ?",
+  // DEF-02：锁后目标已等于当前预约状态 = 已被并发请求生效，409 不再动房态
+  if (targetMatchesBooking(locked, target)) {
+    throw new HttpError(409, '该改签已生效，请勿重复提交');
+  }
+  await applyChange(tx, locked, target, change.reason);
+  const info = await tx.run(
+    "UPDATE boarding_booking_changes SET status = 'applied', applied_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending_payment'",
     [change.id]
   );
-  return booking.id;
+  if (!info.affectedRows) throw new HttpError(409, '改签单已支付');
+  return locked.id;
 }
 
 // 取消待补差单：仅 pending_payment 可取消；不改变房态与预约
 async function cancelChange(booking, changeId, tx = db) {
-  const change = await loadChange(booking.id, changeId, tx);
+  // 锁改签单行：与并发补差串行化，避免「读时 pending、提交时已支付」
+  const change = await tx.get(
+    'SELECT * FROM boarding_booking_changes WHERE id = ? AND booking_id = ? FOR UPDATE',
+    [changeId, booking.id]
+  );
+  if (!change) throw new HttpError(404, '改签单不存在');
   if (change.status === 'applied') throw new HttpError(409, '改签单已支付，不能取消');
   if (change.status === 'cancelled') throw new HttpError(400, '改签单已取消');
   await tx.run(
@@ -411,7 +450,6 @@ module.exports = {
   submitChange,
   payChange,
   cancelChange,
-  loadChange,
   listChanges,
   serializeChange,
 };

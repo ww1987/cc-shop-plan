@@ -434,3 +434,152 @@ test('AC-B-38 越权：他人预约的报价/提交/支付/取消一律 404', as
   assert.equal((await payChange(other.token, booking.id, changeId)).status, 404);
   assert.equal((await cancelChange(other.token, booking.id, changeId)).status, 404);
 });
+
+test('DEF-01 并发提交差价≤0改签：仅 1 条 applied、房态只扣一次', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  // 目标房型容量 2：若重复生效，可用数会被多扣（1 → 0）
+  const roomC = await api.createRoomType(admin, { storeId: 1, price: 80, cageCount: 2 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+  const target = {
+    targetStoreId: 1,
+    targetRoomTypeId: roomC.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  };
+
+  const responses = await Promise.all([
+    submit(user.token, booking.id, target),
+    submit(user.token, booking.id, target),
+    submit(user.token, booking.id, target),
+  ]);
+  assert.equal(responses.filter((res) => res.status === 200).length, 1);
+  const conflicts = responses.filter((res) => res.status === 409);
+  assert.equal(conflicts.length, 2);
+  assert.ok(conflicts.every((res) => /该改签已生效/.test(res.body.message)));
+
+  // 只有 1 条 applied 记录（DEF-01 生效唯一）
+  const row = await db.get(
+    "SELECT COUNT(*) AS n FROM boarding_booking_changes WHERE booking_id = ? AND status = 'applied'",
+    [booking.id]
+  );
+  assert.equal(row.n, 1);
+
+  // 房态只扣一次：目标房型两晚各剩 1（容量 2），原房型两晚各释放回 1
+  assert.equal(await availableOn(admin, roomC.id, today()), 1);
+  assert.equal(await availableOn(admin, roomC.id, addDays(today(), 1)), 1);
+  assert.equal(await availableOn(admin, roomA.id, today()), 1);
+  assert.equal(await availableOn(admin, roomA.id, addDays(today(), 1)), 1);
+
+  // 预约快照迁移到目标一次
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.room_type_id, roomC.id);
+  assert.equal(detail.body.data.room_total_cents, 16000);
+});
+
+test('DEF-02 并发补差：目标容量 2 只扣一次，重复支付 409「改签单已支付」', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 2 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  const changeId = res.body.data.change_id;
+
+  const responses = await Promise.all([
+    payChange(user.token, booking.id, changeId),
+    payChange(user.token, booking.id, changeId),
+  ]);
+  assert.equal(responses.filter((r) => r.status === 200).length, 1);
+  const loser = responses.find((r) => r.status === 409);
+  assert.ok(loser, '并发补差必须恰好一次成功');
+  assert.match(loser.body.message, /改签单已支付/);
+
+  // 房态只扣一次：容量 2 → 剩 1；原房态释放一次
+  assert.equal(await availableOn(admin, roomB.id, today()), 1);
+  assert.equal(await availableOn(admin, roomA.id, today()), 1);
+
+  const row = await db.get(
+    "SELECT COUNT(*) AS n FROM boarding_booking_changes WHERE id = ? AND status = 'applied'",
+    [changeId]
+  );
+  assert.equal(row.n, 1);
+});
+
+test('DEF-02 并发补差：目标容量 1 同样只生效一次且不超卖', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  const changeId = res.body.data.change_id;
+
+  const responses = await Promise.all([
+    payChange(user.token, booking.id, changeId),
+    payChange(user.token, booking.id, changeId),
+  ]);
+  assert.equal(responses.filter((r) => r.status === 200).length, 1);
+  assert.equal(responses.filter((r) => r.status === 409).length, 1);
+
+  // 容量 1：恰好扣 1 次到 0，未超卖也未漏扣
+  assert.equal(await availableOn(admin, roomB.id, today()), 0);
+  assert.equal(await availableOn(admin, roomA.id, today()), 1);
+});
+
+test('DEF-04 过期待补差单自动失效让位：过期后重新提交成功', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+  const target = {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  };
+
+  const first = await submit(user.token, booking.id, target);
+  const expiredId = first.body.data.change_id;
+  await db.run('UPDATE boarding_booking_changes SET expires_at = ? WHERE id = ?', [
+    '2000-01-01 00:00:00',
+    expiredId,
+  ]);
+
+  // 过期单不再占住唯一待补槽位，重新提交直接成功
+  const second = await submit(user.token, booking.id, target);
+  assert.equal(second.status, 200, second.text);
+  assert.equal(second.body.data.status, 'pending_payment');
+  assert.notEqual(second.body.data.change_id, expiredId);
+
+  // 旧单被置为 cancelled，新单 pending；房态始终未动
+  const rows = await db.all(
+    'SELECT id, status FROM boarding_booking_changes WHERE booking_id = ? ORDER BY id',
+    [booking.id]
+  );
+  assert.deepEqual(
+    rows.map((row) => row.status),
+    ['cancelled', 'pending_payment']
+  );
+  assert.equal(await availableOn(admin, roomA.id, today()), 0);
+  assert.equal(await availableOn(admin, roomB.id, today()), 1);
+
+  // 新单可正常补差生效
+  const pay = await payChange(user.token, booking.id, second.body.data.change_id);
+  assert.equal(pay.status, 200, pay.text);
+  assert.equal(pay.body.data.store_id, 2);
+});

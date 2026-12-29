@@ -45,8 +45,9 @@ function parsePhotoUrls(value) {
   }
 }
 
-function serializeReview(review) {
-  return {
+// DEF-05：用户侧响应白名单——hidden_reason 仅管理端序列化时返回
+function serializeReview(review, { includeHiddenReason = false } = {}) {
+  const data = {
     id: review.id,
     booking_id: review.booking_id,
     user_id: review.user_id,
@@ -55,9 +56,12 @@ function serializeReview(review) {
     content: review.content,
     photo_urls: parsePhotoUrls(review.photo_urls),
     status: review.status,
-    hidden_reason: review.hidden_reason,
     created_at: review.created_at,
   };
+  if (includeHiddenReason) {
+    data.hidden_reason = review.hidden_reason ?? null;
+  }
+  return data;
 }
 
 async function findReviewByBooking(bookingId, tx = db) {
@@ -151,7 +155,10 @@ async function listReviewsForAdmin({ status, storeId, page, pageSize }, tx = db)
     [...params, pageSize, (page - 1) * pageSize]
   );
   return {
-    list: list.map((review) => ({ ...serializeReview(review), store_name: review.store_name })),
+    list: list.map((review) => ({
+      ...serializeReview(review, { includeHiddenReason: true }),
+      store_name: review.store_name,
+    })),
     total: totalRow.n,
     page,
     pageSize,
@@ -174,7 +181,7 @@ async function setReviewVisibility(reviewId, status, reason, adminId, tx = db) {
     [status, status === 'hidden' ? (reason || '').trim() || null : null, status === 'hidden' ? adminId : null, reviewId]
   );
   const updated = await tx.get('SELECT * FROM boarding_reviews WHERE id = ?', [reviewId]);
-  return serializeReview(updated);
+  return serializeReview(updated, { includeHiddenReason: true });
 }
 
 module.exports = {

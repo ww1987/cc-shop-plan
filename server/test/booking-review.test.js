@@ -224,6 +224,40 @@ test('AC-B-41 门店均分与隐藏：仅统计 visible、保留 1 位小数；�
   assert.equal(restore.body.data.hidden_reason, null);
 });
 
+test('DEF-05 用户侧评价响应不含 hidden_reason，仅管理端可见', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const room = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const bookingId = await createCompletedBooking(user.token, admin, room.id);
+
+  await request(app)
+    .post(`/api/boarding/bookings/${bookingId}/review`)
+    .set(auth(user.token))
+    .send({ rating: 2, content: '不太好' });
+
+  // 管理端隐藏：响应包含 hidden_reason
+  const adminList = await request(app)
+    .get('/api/admin/boarding/reviews')
+    .query({ status: 'visible', storeId: 1 })
+    .set(auth(admin));
+  const review = adminList.body.data.list.find((item) => item.booking_id === bookingId);
+  assert.ok(review);
+  assert.equal('hidden_reason' in review, true);
+
+  const hide = await request(app)
+    .put(`/api/admin/boarding/reviews/${review.id}/visibility`)
+    .set(auth(admin))
+    .send({ status: 'hidden', reason: '包含违规内容' });
+  assert.equal(hide.status, 200);
+  assert.equal(hide.body.data.hidden_reason, '包含违规内容');
+
+  // 用户侧预约详情：状态可见但隐藏原因被白名单剔除
+  const detail = await request(app).get(`/api/boarding/bookings/${bookingId}`).set(auth(user.token));
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.data.review.status, 'hidden');
+  assert.equal('hidden_reason' in detail.body.data.review, false);
+});
+
 test('AC-B-42 越权：他人预约评价 404；非 completed 的他人预约同样 404', async () => {
   const admin = await api.login('admin', 'admin123');
   const owner = await api.newUser();

@@ -255,3 +255,52 @@ test('BC-06 旧状态接口流转 shipped 必须带 carrier 与 trackingNo', asy
   assert.equal(complete.status, 200);
   assert.equal(complete.body.data.status, 'completed');
 });
+
+test('DEF-03 非法 eventTime 返回 400：拒绝 2 月 31 日等不存在的时间', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const orderId = await createPaidOrder(user.token);
+
+  // 发货携带非法时间：同样 400，且订单状态不被改变
+  const shipBad = await request(app)
+    .post(`/api/admin/orders/${orderId}/ship`)
+    .set(auth(admin))
+    .send({ carrier: '顺丰', trackingNo: 'SF1234567890', eventTime: '2026-02-31 10:00:00', description: '已揽收' });
+  assert.equal(shipBad.status, 400);
+  assert.match(shipBad.body.message, /真实存在/);
+  const detail = await request(app).get(`/api/orders/${orderId}`).set(auth(user.token));
+  assert.equal(detail.body.data.status, 'paid');
+
+  const ship = await request(app)
+    .post(`/api/admin/orders/${orderId}/ship`)
+    .set(auth(admin))
+    .send({ carrier: '顺丰', trackingNo: 'SF1234567890', eventTime: '2026-02-28 10:00:00', description: '已揽收' });
+  assert.equal(ship.status, 200, ship.text);
+
+  // 追加节点：月份、日期、时分秒非法均 400
+  const post = (eventTime) =>
+    request(app)
+      .post(`/api/admin/orders/${orderId}/shipment-events`)
+      .set(auth(admin))
+      .send({ eventTime, description: '到达转运中心' });
+
+  const badMonth = await post('2026-13-01 10:00:00');
+  assert.equal(badMonth.status, 400);
+  assert.match(badMonth.body.message, /真实存在/);
+
+  const badDay = await post('2026-04-31 10:00:00');
+  assert.equal(badDay.status, 400);
+  assert.match(badDay.body.message, /真实存在/);
+
+  const badSecond = await post('2026-03-01 10:00:60');
+  assert.equal(badSecond.status, 400);
+  assert.match(badSecond.body.message, /真实存在/);
+
+  const badHour = await post('2026-03-01 24:00:00');
+  assert.equal(badHour.status, 400);
+  assert.match(badHour.body.message, /真实存在/);
+
+  // 合法时间不受影响
+  const ok = await post('2026-02-28 08:00:00');
+  assert.equal(ok.status, 200, ok.text);
+});

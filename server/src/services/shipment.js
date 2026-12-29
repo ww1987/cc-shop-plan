@@ -24,16 +24,24 @@ function normalizeTrackingNo(value) {
   return trackingNo;
 }
 
-// eventTime 可选；传值时必须是 'YYYY-MM-DD HH:mm:ss'
+// eventTime 可选；传值时必须是 'YYYY-MM-DD HH:mm:ss' 且为真实存在的时间（拒绝 2026-02-31、非法时分秒）
 function normalizeEventTime(value) {
   if (value === undefined || value === null || value === '') return null;
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) {
     throw new HttpError(400, '节点时间格式不正确，应为 YYYY-MM-DD HH:mm:ss');
   }
-  const time = new Date(`${value.replace(' ', 'T')}Z`);
-  if (Number.isNaN(time.getTime())) {
-    throw new HttpError(400, '节点时间格式不正确，应为 YYYY-MM-DD HH:mm:ss');
-  }
+  const [datePart, timePart] = value.split(' ');
+  const [year, month, day] = datePart.split('-').map(Number);
+  const [hour, minute, second] = timePart.split(':').map(Number);
+  const roundTrip = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  const isReal =
+    roundTrip.getUTCFullYear() === year &&
+    roundTrip.getUTCMonth() === month - 1 &&
+    roundTrip.getUTCDate() === day &&
+    roundTrip.getUTCHours() === hour &&
+    roundTrip.getUTCMinutes() === minute &&
+    roundTrip.getUTCSeconds() === second;
+  if (!isReal) throw new HttpError(400, '节点时间不是真实存在的日期时间');
   return value;
 }
 
