@@ -261,3 +261,40 @@ test('地址簿修改不影响历史订单快照（AC-O-12）', async () => {
   const after = await request(app).get(`/api/orders/${orderId}`).set(auth(user.token));
   assert.equal(after.body.data.address, '上海上海市静安区原始路 1 号');
 });
+
+test('DEF-01 并发回归：19 条时并发 5 个请求，只有 1 个成功且总数不超 20', async () => {
+  const { token } = await newUser();
+  for (let i = 0; i < 19; i += 1) {
+    await createAddress(token, { detail: `测试路 ${i} 号` });
+  }
+
+  const results = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      request(app).post('/api/addresses').set(auth(token)).send(validAddress())
+    )
+  );
+
+  const ok = results.filter((r) => r.status === 200);
+  const limited = results.filter((r) => r.status === 400);
+  assert.equal(ok.length, 1, `应只有 1 个请求成功，实际 ${ok.length} 个`);
+  assert.equal(limited.length, 4);
+  for (const res of limited) {
+    assert.equal(res.body.message, '地址数量已达上限（20 条）');
+  }
+
+  const list = (await request(app).get('/api/addresses').set(auth(token))).body.data;
+  assert.equal(list.length, 20);
+});
+
+test('DEF-01 并发回归：并发设默认地址，最终仍只有一条默认', async () => {
+  const { token } = await newUser();
+  const addrs = [];
+  for (let i = 0; i < 4; i += 1) addrs.push(await createAddress(token, { detail: `并发路 ${i} 号` }));
+
+  await Promise.all(
+    addrs.map((a) => request(app).post(`/api/addresses/${a.id}/default`).set(auth(token)))
+  );
+
+  const list = (await request(app).get('/api/addresses').set(auth(token))).body.data;
+  assert.equal(list.filter((a) => a.is_default).length, 1);
+});

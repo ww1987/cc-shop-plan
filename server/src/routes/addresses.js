@@ -64,6 +64,13 @@ async function findOwnAddress(tx, id, userId) {
   return row;
 }
 
+// DEF-01：写事务入口先锁住用户行（FOR UPDATE），同一用户的所有地址写操作串行化。
+// 否则「先 COUNT 再 INSERT」在并发下都读到旧数量，可突破 20 条上限；
+// 设默认路径（全表置 0 再置 1）在并发下也可能交叉产生两条默认或死锁。
+async function lockUserRow(tx, userId) {
+  await tx.run('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
+}
+
 // 默认地址唯一：事务内先把该用户所有行置 0，再把目标行置 1（设计稿 §4.4.3）
 async function setDefault(tx, addressId, userId) {
   await tx.run('UPDATE user_addresses SET is_default = 0 WHERE user_id = ?', [userId]);
@@ -86,6 +93,7 @@ router.post('/', async (req, res) => {
   const input = normalizeInput(req.body);
 
   const data = await db.withTransaction(async (tx) => {
+    await lockUserRow(tx, req.user.id);
     const countRow = await tx.get('SELECT COUNT(*) AS n FROM user_addresses WHERE user_id = ?', [
       req.user.id,
     ]);
@@ -120,6 +128,7 @@ router.post('/', async (req, res) => {
 
 router.put('/:id', async (req, res) => {
   const data = await db.withTransaction(async (tx) => {
+    await lockUserRow(tx, req.user.id);
     const row = await findOwnAddress(tx, req.params.id, req.user.id);
 
     // PUT 字段均选填：未传的字段保持原值
@@ -162,6 +171,7 @@ router.put('/:id', async (req, res) => {
 
 router.post('/:id/default', async (req, res) => {
   const data = await db.withTransaction(async (tx) => {
+    await lockUserRow(tx, req.user.id);
     const row = await findOwnAddress(tx, req.params.id, req.user.id);
     // 已是默认时幂等返回，不报错
     if (!row.is_default) await setDefault(tx, row.id, req.user.id);
@@ -173,6 +183,7 @@ router.post('/:id/default', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   const result = await db.withTransaction(async (tx) => {
+    await lockUserRow(tx, req.user.id);
     const row = await findOwnAddress(tx, req.params.id, req.user.id);
     await tx.run('DELETE FROM user_addresses WHERE id = ? AND user_id = ?', [row.id, req.user.id]);
 
