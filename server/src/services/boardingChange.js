@@ -316,27 +316,31 @@ async function submitChange(booking, body, { createdBy } = {}, tx = db) {
     booking.id,
   ]);
   assertChangeable(locked);
+
+  // NEW-01/02：同一预约任何时刻最多一条 pending_payment——
+  // 在目标解析与差价计算之前统一校验，对 diff > 0 / = 0 / < 0 三条路径同样生效：
+  // 未过期 pending 直接 409（生效路径不得绕过）；过期单自动置 cancelled 让位
+  const pending = await tx.get(
+    `SELECT id, expires_at <= UTC_TIMESTAMP() AS expired
+     FROM boarding_booking_changes WHERE booking_id = ? AND status = 'pending_payment'`,
+    [locked.id]
+  );
+  if (pending) {
+    if (pending.expired) {
+      await tx.run(
+        "UPDATE boarding_booking_changes SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending_payment'",
+        [pending.id]
+      );
+    } else {
+      throw new HttpError(409, '已有待补差的改签单，请先完成支付或取消');
+    }
+  }
+
   const reason = normalizeReason(body.reason);
   const target = await resolveChangeTarget(locked, body, tx);
   const diffCents = target.toTotalCents - target.fromTotalCents;
 
   if (diffCents > 0) {
-    const pending = await tx.get(
-      `SELECT id, expires_at <= UTC_TIMESTAMP() AS expired
-       FROM boarding_booking_changes WHERE booking_id = ? AND status = 'pending_payment'`,
-      [locked.id]
-    );
-    if (pending) {
-      if (pending.expired) {
-        // DEF-04：过期待补差单自动失效让位（设计 TTL 30 分钟），不阻断重新提交
-        await tx.run(
-          "UPDATE boarding_booking_changes SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending_payment'",
-          [pending.id]
-        );
-      } else {
-        throw new HttpError(409, '已有待补差的改签单，请先完成支付或取消');
-      }
-    }
     try {
       const change = await insertChange(tx, locked, target, {
         status: 'pending_payment',
@@ -400,6 +404,16 @@ async function payChange(booking, changeId, tx = db) {
     [change.id]
   );
   if (expiredRow.expired) throw new HttpError(400, '改签单已过期，请重新报价');
+
+  // NEW-01 防线：预约当前状态必须仍是改签单的原始快照，否则按旧报价支付会错价迁移
+  const fromMatches =
+    locked.store_id === change.from_store_id &&
+    locked.room_type_id === change.from_room_type_id &&
+    locked.check_in_date === change.from_check_in_date &&
+    locked.check_out_date === change.from_check_out_date;
+  if (!fromMatches) {
+    throw new HttpError(409, '预约信息已变更，该改签单已失效，请重新报价');
+  }
 
   // 以改签单记录的目标重解析：门店/房型可能已下线或房态被占，逐晚重新校验
   const target = await resolveChangeTarget(

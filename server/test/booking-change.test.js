@@ -583,3 +583,160 @@ test('DEF-04 过期待补差单自动失效让位：过期后重新提交成功'
   assert.equal(pay.status, 200, pay.text);
   assert.equal(pay.body.data.store_id, 2);
 });
+
+test('NEW-01① 未过期 pending 时差价≤0提交被 409，预约与房态均不变', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const roomC = await api.createRoomType(admin, { storeId: 1, price: 80, cageCount: 2 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  const pendingId = res.body.data.change_id;
+  assert.equal(res.body.data.status, 'pending_payment');
+
+  // 差价 ≤0 的提交不得绕过 pending 检查直接生效
+  const direct = await submit(user.token, booking.id, {
+    targetStoreId: 1,
+    targetRoomTypeId: roomC.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  assert.equal(direct.status, 409);
+  assert.match(direct.body.message, /已有待补差的改签单/);
+
+  // 预约与房态保持不变；旧 pending 仍是 pending_payment
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.store_id, 1);
+  assert.equal(detail.body.data.room_total_cents, 20000);
+  assert.equal(await availableOn(admin, roomC.id, today()), 2);
+  assert.equal(await availableOn(admin, roomA.id, today()), 0);
+  const row = await db.get('SELECT status FROM boarding_booking_changes WHERE id = ?', [pendingId]);
+  assert.equal(row.status, 'pending_payment');
+});
+
+test('NEW-01② 预约状态已偏离改签单 from 快照时，旧 pending 拒绝支付', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const roomC = await api.createRoomType(admin, { storeId: 1, price: 80, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  const pendingId = res.body.data.change_id;
+
+  // 模拟缺陷态：预约已被迁移到 roomC（等价于差价≤0 改签已生效），旧 pending 残留
+  await db.run(
+    `UPDATE boarding_bookings SET store_id = 1, store_name = ?, room_type_id = ?,
+       room_type_name = ?, room_total_cents = 16000 WHERE id = ?`,
+    [roomC.store_name || '测试房型', roomC.id, '已迁移房型', booking.id]
+  );
+  await db.run('UPDATE boarding_inventory SET available_count = available_count - 1 WHERE room_type_id = ? AND stay_date = ?', [roomC.id, today()]);
+
+  const pay = await payChange(user.token, booking.id, pendingId);
+  assert.equal(pay.status, 409);
+  assert.match(pay.body.message, /预约信息已变更/);
+
+  // 金额与预约状态均未被旧报价二次迁移
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.room_type_id, roomC.id);
+  assert.equal(detail.body.data.room_total_cents, 16000);
+  const row = await db.get('SELECT status FROM boarding_booking_changes WHERE id = ?', [pendingId]);
+  assert.equal(row.status, 'pending_payment');
+});
+
+test('NEW-02③ 过期 pending + 差价≤0：旧单 cancelled、新单直接生效、净金额正确', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const roomC = await api.createRoomType(admin, { storeId: 1, price: 80, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  const expiredId = res.body.data.change_id;
+  await db.run('UPDATE boarding_booking_changes SET expires_at = ? WHERE id = ?', [
+    '2000-01-01 00:00:00',
+    expiredId,
+  ]);
+
+  const direct = await submit(user.token, booking.id, {
+    targetStoreId: 1,
+    targetRoomTypeId: roomC.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  assert.equal(direct.status, 200, direct.text);
+  assert.equal(direct.body.data.status, 'applied');
+  assert.equal(direct.body.data.pay_cents, 0);
+  assert.equal(direct.body.data.refund_cents, 4000);
+
+  // 旧单被置 cancelled，新单 applied；预约已迁移、房态一致
+  const rows = await db.all(
+    'SELECT id, status FROM boarding_booking_changes WHERE booking_id = ? ORDER BY id',
+    [booking.id]
+  );
+  assert.deepEqual(
+    rows.map((row) => row.status),
+    ['cancelled', 'applied']
+  );
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.room_type_id, roomC.id);
+  assert.equal(detail.body.data.room_total_cents, 16000);
+  assert.equal(await availableOn(admin, roomA.id, today()), 1);
+  assert.equal(await availableOn(admin, roomC.id, today()), 0);
+  assert.equal(await availableOn(admin, roomB.id, today()), 1);
+});
+
+test('NEW-01④ 连续合法改签不被 pending 校验误拦', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+  const targetB = {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  };
+
+  const res = await submit(user.token, booking.id, targetB);
+  const changeId = res.body.data.change_id;
+  const pay = await payChange(user.token, booking.id, changeId);
+  assert.equal(pay.status, 200, pay.text);
+
+  // 第二次改签（差价 ≤0，改回原房型）：旧单已 applied 不占 pending 槽，直接生效
+  const back = await submit(user.token, booking.id, {
+    targetStoreId: 1,
+    targetRoomTypeId: roomA.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  assert.equal(back.status, 200, back.text);
+  assert.equal(back.body.data.status, 'applied');
+  assert.equal(back.body.data.refund_cents, 4000);
+
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.room_type_id, roomA.id);
+  assert.equal(detail.body.data.room_total_cents, 20000);
+  assert.equal(await availableOn(admin, roomB.id, today()), 1);
+  assert.equal(await availableOn(admin, roomA.id, today()), 0);
+});
