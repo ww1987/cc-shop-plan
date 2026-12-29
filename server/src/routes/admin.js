@@ -3,6 +3,8 @@ const bcrypt = require('bcryptjs');
 const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired, adminRequired } = require('../middleware/auth');
 const { HttpError, ORDER_STATUSES, getOrderWithItems, changeStatus } = require('../services/order');
+const S = require('../services/shipment');
+const BR = require('../services/boardingReview');
 const B = require('../services/boarding');
 const A = require('../services/afterSale');
 const N = require('../services/notification');
@@ -531,15 +533,61 @@ router.get('/orders', async (req, res) => {
   );
   for (const order of list) {
     order.items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
+    await S.attachShipment(order);
   }
 
   res.json({ code: 0, data: { list, total: totalRow.n, page, pageSize } });
 });
 
+// P-09 发货（契约 §7.2）：仅 paid 可发货，同一事务置 shipped 并写 carrier/tracking_no/shipped_at
+router.post('/orders/:id/ship', async (req, res) => {
+  const body = req.body || {};
+  const orderId = await S.shipOrder(req.params.id, {
+    carrier: body.carrier,
+    trackingNo: body.trackingNo,
+    eventTime: body.eventTime,
+    description: body.description,
+    createdBy: req.user.id,
+  });
+  const order = await getOrderWithItems(orderId);
+  await S.attachShipment(order);
+  res.json({ code: 0, data: order });
+});
+
+// P-09 物流节点：仅 shipped/completed 可追加，每单最多 50 条
+router.post('/orders/:id/shipment-events', async (req, res) => {
+  const body = req.body || {};
+  const orderId = await S.addShipmentEvent(req.params.id, {
+    eventTime: body.eventTime,
+    description: body.description,
+    createdBy: req.user.id,
+  });
+  const order = await getOrderWithItems(orderId);
+  await S.attachShipment(order);
+  res.json({ code: 0, data: order });
+});
+
+// BC-06：旧状态接口保留，但流转到 shipped 必须带 carrier 与 trackingNo
 router.put('/orders/:id/status', async (req, res) => {
-  const { status } = req.body || {};
+  const body = req.body || {};
+  const { status } = body;
   if (typeof status !== 'string') {
     throw new HttpError(400, '请提供订单状态');
+  }
+  if (status === 'shipped') {
+    if (body.carrier === undefined || body.trackingNo === undefined) {
+      throw new HttpError(400, '请使用发货接口并填写运单号');
+    }
+    const orderId = await S.shipOrder(req.params.id, {
+      carrier: body.carrier,
+      trackingNo: body.trackingNo,
+      eventTime: body.eventTime,
+      description: body.description,
+      createdBy: req.user.id,
+    });
+    const order = await getOrderWithItems(orderId);
+    await S.attachShipment(order);
+    return res.json({ code: 0, data: order });
   }
   const orderId = await changeStatus(req.params.id, status);
   res.json({ code: 0, data: await getOrderWithItems(orderId) });
@@ -1107,6 +1155,30 @@ router.delete('/boarding/cages/:id', async (req, res) => {
   });
 
   res.json({ code: 0, data: { id: cage.id, deleted: true, cage_count: await B.activeCageCount(cage.room_type_id) } });
+});
+
+// ---------- 寄养评价审核（B-21，契约 §9.2） ----------
+router.get('/boarding/reviews', async (req, res) => {
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, parseInt(req.query.pageSize, 10) || 20));
+  const result = await BR.listReviewsForAdmin({
+    status: req.query.status,
+    storeId: req.query.storeId,
+    page,
+    pageSize,
+  });
+  res.json({ code: 0, data: result });
+});
+
+router.put('/boarding/reviews/:id/visibility', async (req, res) => {
+  const body = req.body || {};
+  const review = await BR.setReviewVisibility(
+    req.params.id,
+    body.status,
+    body.reason,
+    req.user.id
+  );
+  res.json({ code: 0, data: review });
 });
 
 // ---------- 售后管理 ----------

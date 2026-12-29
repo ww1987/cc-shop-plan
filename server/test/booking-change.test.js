@@ -1,0 +1,436 @@
+// AC-B-35~38：报价只读、房态双向一致、满房 409、差价分步（Q-09 未补不生效）、已入住 400、越权
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { db } = require('./helpers/env');
+const api = require('./helpers/api');
+
+const { request, app, auth, today, addDays } = api;
+const staffPost = (token, path, body = {}) =>
+  request(app).post(`/api/staff/boarding${path}`).set(auth(token)).send(body);
+
+// 差价接口快捷调用
+const quote = (token, id, body) =>
+  request(app).get(`/api/boarding/bookings/${id}/change-quote`).set(auth(token)).query(body);
+const submit = (token, id, body) =>
+  request(app).post(`/api/boarding/bookings/${id}/change`).set(auth(token)).send(body);
+const payChange = (token, id, changeId) =>
+  request(app).post(`/api/boarding/bookings/${id}/changes/${changeId}/pay`).set(auth(token));
+const cancelChange = (token, id, changeId) =>
+  request(app).post(`/api/boarding/bookings/${id}/changes/${changeId}/cancel`).set(auth(token));
+
+// 查询某房型在指定日期的 available_count
+async function availableOn(adminToken, roomTypeId, date) {
+  const data = await api.inventory(adminToken, roomTypeId, date, addDays(date, 1));
+  const day = api.inventoryByDate(data).get(date);
+  return day ? day.available_count : null;
+}
+
+// 建一个已支付（confirmed）预约：2 晚、房型日价由 roomType 决定
+async function createConfirmedBooking(userToken, adminToken, roomTypeId, { checkOut = addDays(today(), 2) } = {}) {
+  const pet = await api.createPet(userToken);
+  const res = await api.createBooking(userToken, {
+    roomTypeId,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut,
+  });
+  assert.equal(res.status, 200, res.text);
+  const paid = await api.payBooking(userToken, res.body.data.id);
+  assert.equal(paid.status, 200, paid.text);
+  return paid.body.data;
+}
+
+test('AC-B-35 报价只读：返回差额与派生金额，不改变房态与预约', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await quote(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  assert.equal(res.status, 200, res.text);
+  assert.deepEqual(res.body.data, {
+    from_total_cents: 20000,
+    to_total_cents: 24000,
+    diff_cents: 4000,
+    pay_cents: 4000,
+    refund_cents: 0,
+    can_change: true,
+    message: null,
+  });
+
+  // 报价不占房态：原房型已占、目标房型未动
+  assert.equal(await availableOn(admin, roomA.id, today()), 0);
+  assert.equal(await availableOn(admin, roomB.id, today()), 1);
+
+  // 预约未被改动，详情带 can_change
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.status, 'confirmed');
+  assert.equal(detail.body.data.store_id, 1);
+  assert.equal(detail.body.data.can_change, true);
+});
+
+test('报价软失败：日期未开放 / 已满返回 can_change=false 与原因', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const other = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  // 目标日期未开放（房型房态只开放 30 天）
+  const notOpened = await quote(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: addDays(today(), 35),
+    checkOutDate: addDays(today(), 37),
+  });
+  assert.equal(notOpened.status, 200);
+  assert.equal(notOpened.body.data.can_change, false);
+  assert.match(notOpened.body.data.message, /所选日期未开放预约/);
+
+  // 目标日期已满：另一用户占满 roomB 两晚
+  const otherPet = await api.createPet(other.token);
+  const occupy = await api.createBooking(other.token, {
+    roomTypeId: roomB.id,
+    petId: otherPet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+  assert.equal(occupy.status, 200);
+  await api.payBooking(other.token, occupy.body.data.id);
+
+  const soldOut = await quote(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  assert.equal(soldOut.status, 200);
+  assert.equal(soldOut.body.data.can_change, false);
+  assert.match(soldOut.body.data.message, /所选日期已满/);
+});
+
+test('已入住 400「已入住预约不可改签」；非 confirmed 400「当前预约状态不可改签」', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const roomC = await api.createRoomType(admin, { storeId: 1, price: 80, cageCount: 1 });
+  const target = { targetStoreId: 1, targetRoomTypeId: roomC.id, checkInDate: addDays(today(), 1), checkOutDate: addDays(today(), 3) };
+
+  // 待支付预约（占用 roomB，避免与后续 booking 抢同一房型房态）
+  const pet = await api.createPet(user.token);
+  const unpaid = await api.createBooking(user.token, { roomTypeId: roomB.id, petId: pet.id, checkIn: today(), checkOut: addDays(today(), 2) });
+  const quoteUnpaid = await quote(user.token, unpaid.body.data.id, target);
+  assert.equal(quoteUnpaid.status, 400);
+  assert.match(quoteUnpaid.body.message, /当前预约状态不可改签/);
+  const submitUnpaid = await submit(user.token, unpaid.body.data.id, target);
+  assert.equal(submitUnpaid.status, 400);
+  assert.match(submitUnpaid.body.message, /当前预约状态不可改签/);
+
+  // 已入住预约
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+  const [cage] = await api.listCages(admin, roomA.id);
+  const checkIn = await staffPost(admin, `/bookings/${booking.id}/check-in`, { cageId: cage.id, weightKg: 5 });
+  assert.equal(checkIn.status, 200, checkIn.text);
+
+  const quoteCheckedIn = await quote(user.token, booking.id, target);
+  assert.equal(quoteCheckedIn.status, 400);
+  assert.match(quoteCheckedIn.body.message, /已入住预约不可改签/);
+  const submitCheckedIn = await submit(user.token, booking.id, target);
+  assert.equal(submitCheckedIn.status, 400);
+  assert.match(submitCheckedIn.body.message, /已入住预约不可改签/);
+});
+
+test('Q-09 提交差价>0：只建待补差单，预约与房态均不变；重复提交 409', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+    reason: '临时搬家',
+  });
+  assert.equal(res.status, 200, res.text);
+  const data = res.body.data;
+  assert.equal(data.status, 'pending_payment');
+  assert.equal(data.pay_cents, 4000);
+  assert.equal(data.refund_cents, 0);
+  assert.ok(data.expires_at);
+  assert.equal(data.change.diff_cents, 4000);
+  assert.equal(data.change.from_total_cents, 20000);
+  assert.equal(data.change.to_total_cents, 24000);
+  assert.match(data.change.change_no, /^BC/);
+
+  // 预约、房态不变（Q-09：差价未补不生效）
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.status, 'confirmed');
+  assert.equal(detail.body.data.store_id, 1);
+  assert.equal(detail.body.data.room_total_cents, 20000);
+  assert.equal(detail.body.data.changes.length, 1);
+  assert.equal(detail.body.data.changes[0].status, 'pending_payment');
+  assert.equal(await availableOn(admin, roomA.id, today()), 0);
+  assert.equal(await availableOn(admin, roomB.id, today()), 1);
+
+  const duplicate = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  assert.equal(duplicate.status, 409);
+  assert.match(duplicate.body.message, /已有待补差的改签单/);
+});
+
+test('取消待补差单：状态变 cancelled、房态不变、可重新提交', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+  const target = {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  };
+
+  const first = await submit(user.token, booking.id, target);
+  const changeId = first.body.data.change_id;
+
+  const res = await cancelChange(user.token, booking.id, changeId);
+  assert.equal(res.status, 200, res.text);
+  assert.deepEqual(res.body.data, { change_id: changeId, status: 'cancelled' });
+
+  // 房态与预约均未变
+  assert.equal(await availableOn(admin, roomA.id, today()), 0);
+  assert.equal(await availableOn(admin, roomB.id, today()), 1);
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.status, 'confirmed');
+  assert.equal(detail.body.data.store_id, 1);
+
+  // 再次取消 400；重新提交成功
+  const repeat = await cancelChange(user.token, booking.id, changeId);
+  assert.equal(repeat.status, 400);
+  assert.match(repeat.body.message, /改签单已取消/);
+
+  const again = await submit(user.token, booking.id, target);
+  assert.equal(again.status, 200);
+  assert.equal(again.body.data.status, 'pending_payment');
+});
+
+test('过期改签单补差 400「改签单已过期，请重新报价」', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  const changeId = res.body.data.change_id;
+  await db.run('UPDATE boarding_booking_changes SET expires_at = ? WHERE id = ?', [
+    '2000-01-01 00:00:00',
+    changeId,
+  ]);
+
+  const pay = await payChange(user.token, booking.id, changeId);
+  assert.equal(pay.status, 400);
+  assert.match(pay.body.message, /改签单已过期，请重新报价/);
+});
+
+test('AC-B-36 补差时目标已满 409「所选日期已满」，预约仍停留在原状态', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const other = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  });
+  const changeId = res.body.data.change_id;
+
+  // 待补差期间房态被别人占满
+  const otherPet = await api.createPet(other.token);
+  const occupy = await api.createBooking(other.token, {
+    roomTypeId: roomB.id,
+    petId: otherPet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+  });
+  await api.payBooking(other.token, occupy.body.data.id);
+
+  const pay = await payChange(user.token, booking.id, changeId);
+  assert.equal(pay.status, 409);
+  assert.match(pay.body.message, /所选日期已满/);
+
+  // 预约与改签单均保持原状
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.status, 'confirmed');
+  assert.equal(detail.body.data.store_id, 1);
+  assert.equal(detail.body.data.changes[0].status, 'pending_payment');
+});
+
+test('AC-B-35 补差支付成功：房态双向一致（原晚 +1、新晚 −1）、预约快照整体迁移', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(user.token, admin, roomA.id);
+  const newCheckIn = addDays(today(), 1);
+  const newCheckOut = addDays(today(), 3);
+
+  const res = await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: newCheckIn,
+    checkOutDate: newCheckOut,
+    reason: '临时搬家',
+  });
+  const changeId = res.body.data.change_id;
+
+  const pay = await payChange(user.token, booking.id, changeId);
+  assert.equal(pay.status, 200, pay.text);
+  const data = pay.body.data;
+  assert.equal(data.status, 'confirmed');
+  assert.equal(data.store_id, 2);
+  assert.equal(data.store_name, data.changes[0].to_store_name);
+  assert.equal(data.room_type_id, roomB.id);
+  assert.equal(data.check_in_date, newCheckIn);
+  assert.equal(data.check_out_date, newCheckOut);
+  assert.equal(data.nights, 2);
+  assert.equal(data.room_total_cents, 24000);
+  assert.equal(data.changes[0].status, 'applied');
+  assert.ok(data.changes[0].applied_at);
+
+  // 原房型两晚释放回满、新房型两晚被占
+  assert.equal(await availableOn(admin, roomA.id, today()), 1);
+  assert.equal(await availableOn(admin, roomA.id, newCheckIn), 1);
+  assert.equal(await availableOn(admin, roomB.id, newCheckIn), 0);
+  assert.equal(await availableOn(admin, roomB.id, addDays(newCheckIn, 1)), 0);
+
+  // 已生效改签单不能再次支付
+  const repeatPay = await payChange(user.token, booking.id, changeId);
+  assert.equal(repeatPay.status, 409);
+  assert.match(repeatPay.body.message, /改签单已支付/);
+
+  // 反向改回（差价 ≤ 0 直生效，模拟退款）
+  const back = await submit(user.token, booking.id, {
+    targetStoreId: 1,
+    targetRoomTypeId: roomA.id,
+    checkInDate: newCheckIn,
+    checkOutDate: newCheckOut,
+  });
+  assert.equal(back.status, 200);
+  assert.equal(back.body.data.status, 'applied');
+  assert.equal(back.body.data.pay_cents, 0);
+  assert.equal(back.body.data.refund_cents, 4000);
+
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.store_id, 1);
+  assert.equal(detail.body.data.room_total_cents, 20000);
+  assert.equal(await availableOn(admin, roomA.id, newCheckIn), 0);
+  assert.equal(await availableOn(admin, roomB.id, newCheckIn), 1);
+});
+
+test('改签重算附加服务：per_night 按新晚数重算，per_stay/per_unit 数量不变', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const user = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+
+  const svcNight = await request(app)
+    .post('/api/admin/boarding/services')
+    .set(auth(admin))
+    .send({ name: `夜间看护${Date.now()}`, pricingType: 'per_night', price: 10 });
+  assert.equal(svcNight.status, 200, svcNight.text);
+  const svcStay = await request(app)
+    .post('/api/admin/boarding/services')
+    .set(auth(admin))
+    .send({ name: `入住体检${Date.now()}`, pricingType: 'per_stay', price: 50 });
+  assert.equal(svcStay.status, 200, svcStay.text);
+
+  const pet = await api.createPet(user.token);
+  const res = await api.createBooking(user.token, {
+    roomTypeId: roomA.id,
+    petId: pet.id,
+    checkIn: today(),
+    checkOut: addDays(today(), 2),
+    services: [{ serviceId: svcNight.body.data.id }, { serviceId: svcStay.body.data.id }],
+  });
+  const paid = await api.payBooking(user.token, res.body.data.id);
+  const booking = paid.body.data;
+  assert.equal(booking.services_total_cents, 2 * 1000 + 5000);
+
+  // 改到 3 晚：per_night = 3000，per_stay 保持 5000；差价 = (36000+8000) − (20000+7000) = 17000
+  const quoteRes = await quote(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 3),
+  });
+  assert.equal(quoteRes.status, 200);
+  assert.equal(quoteRes.body.data.from_total_cents, 27000);
+  assert.equal(quoteRes.body.data.to_total_cents, 44000);
+  assert.equal(quoteRes.body.data.diff_cents, 17000);
+
+  const changeId = (await submit(user.token, booking.id, {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 3),
+  })).body.data.change_id;
+  const pay = await payChange(user.token, booking.id, changeId);
+  assert.equal(pay.status, 200, pay.text);
+
+  const detail = await request(app).get(`/api/boarding/bookings/${booking.id}`).set(auth(user.token));
+  assert.equal(detail.body.data.services_total_cents, 8000);
+  const night = detail.body.data.services.find((item) => item.service_id === svcNight.body.data.id);
+  assert.equal(night.quantity, 3);
+  assert.equal(night.amount_cents, 3000);
+  const stay = detail.body.data.services.find((item) => item.service_id === svcStay.body.data.id);
+  assert.equal(stay.quantity, 1);
+  assert.equal(stay.amount_cents, 5000);
+});
+
+test('AC-B-38 越权：他人预约的报价/提交/支付/取消一律 404', async () => {
+  const admin = await api.login('admin', 'admin123');
+  const owner = await api.newUser();
+  const other = await api.newUser();
+  const roomA = await api.createRoomType(admin, { storeId: 1, price: 100, cageCount: 1 });
+  const roomB = await api.createRoomType(admin, { storeId: 2, price: 120, cageCount: 1 });
+  const booking = await createConfirmedBooking(owner.token, admin, roomA.id);
+  const target = {
+    targetStoreId: 2,
+    targetRoomTypeId: roomB.id,
+    checkInDate: today(),
+    checkOutDate: addDays(today(), 2),
+  };
+
+  assert.equal((await quote(other.token, booking.id, target)).status, 404);
+  assert.equal((await submit(other.token, booking.id, target)).status, 404);
+
+  const changeId = (await submit(owner.token, booking.id, target)).body.data.change_id;
+  assert.equal((await payChange(other.token, booking.id, changeId)).status, 404);
+  assert.equal((await cancelChange(other.token, booking.id, changeId)).status, 404);
+});

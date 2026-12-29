@@ -196,6 +196,8 @@ function serializeBooking(booking, { withNights = true } = {}) {
     // 入住及之后不再允许用户自行取消（切片 3 状态机）
     can_pay: booking.status === 'pending_payment',
     can_cancel: booking.status === 'pending_payment' || booking.status === 'confirmed',
+    // B-20：仅 confirmed 可改签
+    can_change: booking.status === 'confirmed',
   };
   if (withNights) {
     data.nightly = parseNightly(booking.nightly_price_snapshot);

@@ -4,6 +4,7 @@ const { authRequired } = require('../middleware/auth');
 const { HttpError, ORDER_STATUSES, getOrderWithItems, changeStatus } = require('../services/order');
 const { latestAfterSaleForItem } = require('../services/afterSale');
 const F = require('../services/freight');
+const S = require('../services/shipment');
 
 const router = createRouter();
 router.use(authRequired);
@@ -209,6 +210,8 @@ router.get('/:id', async (req, res) => {
   order.items = await db.all('SELECT * FROM order_items WHERE order_id = ?', [order.id]);
   order.goods_cents = order.total_cents - (order.freight_cents || 0);
   order.freight_cents = order.freight_cents || 0;
+  // P-09：物流节点按 event_time DESC, id DESC 倒序；未发货时空数组
+  await S.attachShipment(order);
   // 订单详情携带每个商品行的最新售后摘要，便于前端展示入口与进度
   for (const item of order.items) {
     item.after_sale = await latestAfterSaleForItem(item.id);

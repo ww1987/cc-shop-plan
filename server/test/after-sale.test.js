@@ -28,9 +28,9 @@ async function completedOrder(adminToken, userToken, { price = 50, qty = 1 } = {
   assert.equal(
     (
       await request(app)
-        .put(`/api/admin/orders/${order.id}/status`)
+        .post(`/api/admin/orders/${order.id}/ship`)
         .set(auth(adminToken))
-        .send({ status: 'shipped' })
+        .send({ carrier: '顺丰', trackingNo: 'SF0000000001' })
     ).status,
     200
   );

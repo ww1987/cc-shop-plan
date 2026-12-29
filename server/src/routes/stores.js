@@ -1,5 +1,6 @@
 const db = require('../db');
 const { createRouter } = require('../middleware/asyncRoute');
+const BR = require('../services/boardingReview');
 
 const router = createRouter();
 
@@ -41,7 +42,24 @@ router.get('/:id', async (req, res) => {
     )
   ).map(serializeRoomType);
 
+  // B-21：门店均分 = 可见评价算术平均，保留 1 位小数；评价数同步展示
+  Object.assign(store, await BR.storeRatingSummary(store.id));
+
   res.json({ code: 0, data: store });
+});
+
+// B-21 公开评价列表：仅 visible，created_at DESC 分页，附均分与评价数
+router.get('/:id/reviews', async (req, res) => {
+  const store = await db.get(
+    "SELECT id FROM stores WHERE id = ? AND status = 'active' AND address <> ''",
+    [req.params.id]
+  );
+  if (!store) return res.status(404).json({ code: 404, message: '门店不存在' });
+
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const pageSize = Math.min(50, Math.max(1, parseInt(req.query.pageSize, 10) || 10));
+  const result = await BR.listStoreReviews(store.id, page, pageSize);
+  res.json({ code: 0, data: result });
 });
 
 router.get('/:id/room-types', async (req, res) => {

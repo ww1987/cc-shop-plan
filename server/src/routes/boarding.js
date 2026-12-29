@@ -3,6 +3,8 @@ const { createRouter } = require('../middleware/asyncRoute');
 const { authRequired } = require('../middleware/auth');
 const { HttpError } = require('../services/order');
 const B = require('../services/boarding');
+const C = require('../services/boardingChange');
+const R = require('../services/boardingReview');
 const D = require('../services/dailyReport');
 const { notify } = require('../services/notification');
 
@@ -235,6 +237,9 @@ async function serializeUserDetail(booking) {
     ...B.serializeBooking(booking),
     services: await B.listBookingServices(booking.id),
     daily_reports: await D.listReports(booking.id),
+    // B-20/B-21：改签记录与本人评价（可为 null，包含自己被隐藏的评价）
+    changes: await C.listChanges(booking.id),
+    review: await R.findReviewByBooking(booking.id),
   };
 }
 
@@ -577,6 +582,63 @@ router.post('/bookings/:id/cancel', async (req, res) => {
   });
 
   res.json({ code: 0, data: B.serializeBooking(await B.getBooking(bookingId)) });
+});
+
+// ---------- 改签报价（B-20，契约 §8.2）：只读，不占用房态 ----------
+router.get('/bookings/:id/change-quote', async (req, res) => {
+  await B.expirePendingBookings();
+  const booking = await B.getBooking(req.params.id, req.user.id);
+  if (!booking) return res.status(404).json({ code: 404, message: '预约不存在' });
+  const quote = await C.quoteChange(booking, req.query || {});
+  res.json({ code: 0, data: quote });
+});
+
+// ---------- 提交改签（契约 §8.3）：差价 > 0 建待补差单；≤ 0 同事务直接生效 ----------
+router.post('/bookings/:id/change', async (req, res) => {
+  await B.expirePendingBookings();
+  const body = req.body || {};
+
+  const result = await db.withTransaction(async (tx) => {
+    const booking = await B.getBooking(req.params.id, req.user.id, tx);
+    if (!booking) throw new HttpError(404, '预约不存在');
+    return C.submitChange(booking, body, { createdBy: req.user.id }, tx);
+  });
+
+  res.json({ code: 0, data: result });
+});
+
+// ---------- 补差支付（契约 §8.4）：成功后同一事务切换占用并置 applied ----------
+router.post('/bookings/:id/changes/:changeId/pay', async (req, res) => {
+  const bookingId = await db.withTransaction(async (tx) => {
+    const booking = await B.getBooking(req.params.id, req.user.id, tx);
+    if (!booking) throw new HttpError(404, '预约不存在');
+    return C.payChange(booking, C.normalizeId(req.params.changeId, '改签单 ID'), tx);
+  });
+
+  res.json({ code: 0, data: await serializeUserDetail(await B.getBooking(bookingId)) });
+});
+
+// ---------- 取消待补差单（契约 §8.4）：不改房态与预约 ----------
+router.post('/bookings/:id/changes/:changeId/cancel', async (req, res) => {
+  const result = await db.withTransaction(async (tx) => {
+    const booking = await B.getBooking(req.params.id, req.user.id, tx);
+    if (!booking) throw new HttpError(404, '预约不存在');
+    return C.cancelChange(booking, C.normalizeId(req.params.changeId, '改签单 ID'), tx);
+  });
+
+  res.json({ code: 0, data: result });
+});
+
+// ---------- 离店评价（B-21，契约 §9）：仅本人 completed 预约，一单一评、不可修改 ----------
+router.post('/bookings/:id/review', async (req, res) => {
+  const body = req.body || {};
+  const review = await db.withTransaction(async (tx) => {
+    const booking = await B.getBooking(req.params.id, req.user.id, tx);
+    if (!booking) throw new HttpError(404, '预约不存在');
+    return R.createReview(booking, body, tx);
+  });
+
+  res.json({ code: 0, data: review });
 });
 
 module.exports = router;

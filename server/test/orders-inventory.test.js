@@ -140,9 +140,9 @@ test('订单状态机：只能按 待支付→已支付→已发货→已完成 
 
   const illegal = await api
     .request(app)
-    .put(`/api/admin/orders/${orderId}/status`)
+    .post(`/api/admin/orders/${orderId}/ship`)
     .set(auth(admin))
-    .send({ status: 'shipped' });
+    .send({ carrier: '顺丰', trackingNo: 'SF0000000004' });
   assert.equal(illegal.status, 400);
 
   const paid = await api
@@ -161,9 +161,9 @@ test('订单状态机：只能按 待支付→已支付→已发货→已完成 
 
   const shipped = await api
     .request(app)
-    .put(`/api/admin/orders/${orderId}/status`)
+    .post(`/api/admin/orders/${orderId}/ship`)
     .set(auth(admin))
-    .send({ status: 'shipped' });
+    .send({ carrier: '顺丰', trackingNo: 'SF0000000005' });
   assert.equal(shipped.status, 200);
 
   const completed = await api

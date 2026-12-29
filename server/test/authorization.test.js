@@ -19,9 +19,9 @@ test('他人的订单、购物车、宠物、预约、售后一律 404', async (
   const item = order.items[0];
   await request(app).post(`/api/orders/${order.id}/pay`).set(auth(owner.token));
   await request(app)
-    .put(`/api/admin/orders/${order.id}/status`)
+    .post(`/api/admin/orders/${order.id}/ship`)
     .set(auth(admin))
-    .send({ status: 'shipped' });
+    .send({ carrier: '顺丰', trackingNo: 'SF0000000003' });
   await request(app)
     .put(`/api/admin/orders/${order.id}/status`)
     .set(auth(admin))
