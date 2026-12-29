@@ -117,6 +117,7 @@ function logout() {
                     站内通知<template v-if="unread">（{{ unread }}）</template>
                   </el-dropdown-item>
                   <el-dropdown-item @click="router.push('/pets')">我的宠物</el-dropdown-item>
+                  <el-dropdown-item @click="router.push('/account/addresses')">收货地址</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/orders')">我的订单</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/after-sales')">我的售后</el-dropdown-item>
                   <el-dropdown-item @click="router.push('/boarding/bookings')">我的预约</el-dropdown-item>
@@ -162,6 +163,7 @@ function logout() {
             <router-link to="/boarding/bookings">我的预约</router-link>
             <router-link to="/pets">我的宠物</router-link>
             <router-link to="/cart">购物车</router-link>
+            <router-link to="/account/addresses">收货地址</router-link>
             <router-link to="/orders">我的订单</router-link>
             <router-link to="/after-sales">我的售后</router-link>
           </div>
