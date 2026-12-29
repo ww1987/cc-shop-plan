@@ -201,7 +201,7 @@ test('已有库仅记录 001 时，db:migrate 会补应用后续版本并改为�
     const [versions] = await check.query('SELECT version FROM schema_migrations ORDER BY version');
     assert.deepEqual(
       versions.map((row) => row.version),
-      ['001_init', '002_money_unsigned_checks', '003_s4_operations', '004_s4_integrity']
+      ['001_init', '002_money_unsigned_checks', '003_s4_operations', '004_s4_integrity', '005_s5_address']
     );
 
     const [columns] = await check.query(
