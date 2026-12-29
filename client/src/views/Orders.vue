@@ -1,8 +1,9 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../api';
 import { formatCents } from '../utils';
+import { receiverSnapshotText } from '../utils/address';
 import { formatDateTime } from '../utils/datetime';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
@@ -14,6 +15,11 @@ const total = ref(0);
 const loading = ref(false);
 const query = reactive({ page: 1, pageSize: 10 });
 const loadError = ref(false);
+
+// 收件人快照每单只算一次；历史订单/手填地址为空串，模板按空值跳过渲染
+const receiverTexts = computed(() =>
+  Object.fromEntries(orders.value.map((o) => [o.id, receiverSnapshotText(o)]))
+);
 
 async function fetchOrders() {
   loading.value = true;
@@ -93,6 +99,10 @@ onMounted(fetchOrders);
               <span class="oi-qty">× {{ item.quantity }}</span>
             </li>
           </ul>
+          <!-- 收件人快照：历史订单 / 手填地址为空串，为空时不渲染该行 -->
+          <p v-if="receiverTexts[order.id]" class="order-receiver">
+            收件人 {{ receiverTexts[order.id] }}
+          </p>
 
           <div class="order-side">
             <div class="order-total">
@@ -223,6 +233,14 @@ onMounted(fetchOrders);
   padding: 3px 0;
   font-size: 13px;
   color: var(--ink-soft);
+}
+
+.order-receiver {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+  color: var(--muted-2);
 }
 
 .oi-name {

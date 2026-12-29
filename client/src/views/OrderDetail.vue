@@ -14,6 +14,7 @@ import {
   itemAmountCents,
 } from '../utils/afterSale';
 import { formatDateTime } from '../utils/datetime';
+import { receiverSnapshotText } from '../utils/address';
 import { safeExternalUrl } from '../utils/url';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
@@ -35,6 +36,9 @@ const isAfterSaleEligible = computed(() =>
   ['paid', 'shipped', 'completed'].includes(order.value?.status)
 );
 const deadline = computed(() => afterSaleDeadline(order.value));
+
+// 收件人快照：历史订单 / 手填地址订单为空串或 NULL，为空时只展示地址文本
+const receiverText = computed(() => receiverSnapshotText(order.value || {}));
 
 // 每行的申请资格：有处理中的售后时只展示进度，不再给入口
 const itemStates = computed(() => {
@@ -234,7 +238,8 @@ onMounted(fetchOrder);
         <div class="block-head">
           <h2>收货信息</h2>
         </div>
-        <p class="address">{{ order.address }}</p>
+        <p v-if="receiverText" class="receiver-line">{{ receiverText }}</p>
+        <p class="address">{{ order.address || '（订单未填写收货地址）' }}</p>
       </section>
 
       <div class="footer-bar">
@@ -531,6 +536,12 @@ onMounted(fetchOrder);
   background: var(--el-color-danger-light-9);
   border: 1px solid var(--el-color-danger-light-7);
   border-radius: var(--radius-control);
+}
+
+.receiver-line {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--ink-soft);
 }
 
 .address {

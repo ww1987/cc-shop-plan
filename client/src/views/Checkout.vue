@@ -4,8 +4,10 @@ import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import api from '../api';
 import { getFreightQuote } from '../api/freight';
+import { listAddresses } from '../api/addresses';
 import { useCartStore } from '../stores/cart';
 import { formatCents } from '../utils';
+import { addressFullText } from '../utils/address';
 import {
   FREIGHT_NOTE,
   freeShippingGapText,
@@ -21,11 +23,48 @@ import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 const router = useRouter();
 const cart = useCartStore();
 const address = ref('');
-// 收货省份用于运费模板的偏远区域加价（契约 v3 §8.3 / §8.4）
+// 收货省份（仅手填模式使用）：运费模板的偏远区域加价（契约 v3 §8.3 / §8.4）
 const province = ref(readProvince());
 const submitting = ref(false);
 const loading = ref(true);
 const loadError = ref(false);
+
+// P-08：地址簿选择（契约 v4.1 §4.3）。selectedId 为空表示手填地址
+const addresses = ref([]);
+const selectedId = ref(null);
+const addrLoading = ref(true);
+const addrLoadError = ref(false);
+const selectedAddress = computed(() => addresses.value.find((a) => a.id === selectedId.value) || null);
+
+// 运费报价省份：地址模式取所选地址的省，手填模式取输入值（两者分开维护，互不残留）
+const quoteProvince = computed(() =>
+  selectedId.value ? (selectedAddress.value?.province || '').trim() : province.value.trim()
+);
+
+async function loadAddresses() {
+  addrLoading.value = true;
+  try {
+    addresses.value = await listAddresses();
+    // 默认选中默认地址（接口默认地址排第一）
+    selectedId.value = addresses.value[0]?.id ?? null;
+    addrLoadError.value = false;
+  } catch (e) {
+    // 地址簿加载失败不阻塞结算，可回退手填；不闪「还没有地址」空态
+    addresses.value = [];
+    selectedId.value = null;
+    addrLoadError.value = true;
+  } finally {
+    addrLoading.value = false;
+  }
+}
+
+function selectAddress(addr) {
+  selectedId.value = addr.id;
+}
+
+function selectManual() {
+  selectedId.value = null;
+}
 
 const quote = ref(null);
 const quoteLoading = ref(false);
@@ -51,7 +90,7 @@ async function loadQuote() {
   try {
     quote.value = normalizeFreightQuote(
       await getFreightQuote({
-        province: province.value.trim(),
+        province: quoteProvince.value,
         goodsCents: cart.total,
         count: cart.count,
         weightGram,
@@ -68,11 +107,13 @@ async function loadQuote() {
   }
 }
 
-watch([() => cart.total, () => cart.count, () => totalWeightGram.value, province], () => {
-  saveProvince(province.value.trim());
+watch([() => cart.total, () => cart.count, () => totalWeightGram.value, quoteProvince], () => {
   clearTimeout(quoteTimer);
   quoteTimer = setTimeout(loadQuote, 300);
 });
+
+// 只持久化手填省份；地址簿省份不写入，切回手填时原值保留
+watch(province, (v) => saveProvince(v.trim()));
 
 async function loadCart() {
   loading.value = true;
@@ -87,16 +128,20 @@ async function loadCart() {
   }
 }
 
-onMounted(loadCart);
+onMounted(() => {
+  loadAddresses();
+  loadCart();
+});
 
 async function submitOrder() {
-  if (!address.value.trim()) return ElMessage.warning('请填写收货地址');
+  if (!selectedId.value && !address.value.trim()) return ElMessage.warning('请填写收货地址');
   submitting.value = true;
   try {
-    const order = await api.post('/orders', {
-      address: address.value.trim(),
-      province: province.value.trim(),
-    });
+    // addressId 与手填 address 互斥（契约 v4.1 §4.3），使用地址簿时不重复传 province
+    const payload = selectedId.value
+      ? { addressId: selectedId.value }
+      : { address: address.value.trim(), province: province.value.trim() };
+    const order = await api.post('/orders', payload);
     cart.clear();
     ElMessage.success('下单成功，请完成支付');
     router.push(`/orders/${order.id}`);
@@ -144,17 +189,57 @@ async function submitOrder() {
             <span class="step-no">01</span>
             <h2>收货信息</h2>
           </div>
-          <label class="field-label" for="address">收货地址</label>
-          <el-input
-            id="address"
-            v-model="address"
-            type="textarea"
-            :rows="4"
-            maxlength="200"
-            show-word-limit
-            placeholder="例如：上海市徐汇区 XX 路 88 号 3 号楼 501"
-          />
-          <p class="field-hint">演示项目不会真实发货，地址仅用于订单记录。</p>
+
+          <div v-if="!addrLoading && addresses.length" class="addr-options" role="radiogroup" aria-label="收货地址">
+            <button
+              v-for="addr in addresses"
+              :key="addr.id"
+              type="button"
+              class="addr-option"
+              :class="{ 'is-selected': selectedId === addr.id }"
+              role="radio"
+              :aria-checked="selectedId === addr.id"
+              @click="selectAddress(addr)"
+            >
+              <span class="addr-main">
+                <span class="addr-name">{{ addr.receiver }} · {{ addr.phone }}</span>
+                <span class="addr-detail">{{ addressFullText(addr) }}</span>
+              </span>
+              <span v-if="addr.is_default" class="default-badge">默认</span>
+            </button>
+            <button
+              type="button"
+              class="addr-option"
+              :class="{ 'is-selected': !selectedId }"
+              role="radio"
+              :aria-checked="!selectedId"
+              @click="selectManual"
+            >
+              <span class="addr-main">
+                <span class="addr-name">使用新地址</span>
+                <span class="addr-detail">在下方手填收货地址</span>
+              </span>
+            </button>
+          </div>
+          <!-- 加载中/加载失败都不展示空态提示，避免误引导 -->
+          <div v-else-if="!addrLoading && !addrLoadError && !addresses.length" class="addr-empty-hint">
+            地址簿还没有地址，<router-link to="/account/addresses" class="addr-link">去新增地址</router-link>，也可以先在下面手填收货地址。
+          </div>
+
+          <template v-if="!selectedId">
+            <label class="field-label" for="address">收货地址</label>
+            <el-input
+              id="address"
+              v-model="address"
+              type="textarea"
+              :rows="4"
+              maxlength="200"
+              show-word-limit
+              placeholder="例如：上海市徐汇区 XX 路 88 号 3 号楼 501"
+            />
+            <p class="field-hint">演示项目不会真实发货，地址仅用于订单记录。</p>
+          </template>
+          <p v-else class="field-hint">提交后将把所选地址快照进订单，后续修改地址簿不影响该订单。</p>
         </div>
 
         <div class="block">
@@ -162,11 +247,18 @@ async function submitOrder() {
             <span class="step-no">02</span>
             <h2>配送与运费</h2>
           </div>
-          <label class="field-label" for="province">收货省份</label>
-          <el-input id="province" v-model="province" maxlength="40" placeholder="例如：上海市 / 新疆维吾尔自治区" />
-          <p class="field-hint">
-            选填；填写后实时报价并展示运费与包邮差额，命中偏远区域会自动加价。{{ FREIGHT_NOTE }}
-          </p>
+          <template v-if="selectedId">
+            <label class="field-label">收货省份</label>
+            <p class="province-fixed">{{ selectedAddress?.province || '所选地址未填写省份' }}</p>
+            <p class="field-hint">省份随所选地址自动带入，用于运费计算。{{ FREIGHT_NOTE }}</p>
+          </template>
+          <template v-else>
+            <label class="field-label" for="province">收货省份</label>
+            <el-input id="province" v-model="province" maxlength="40" placeholder="例如：上海市 / 新疆维吾尔自治区" />
+            <p class="field-hint">
+              选填；填写后实时报价并展示运费与包邮差额，命中偏远区域会自动加价。{{ FREIGHT_NOTE }}
+            </p>
+          </template>
         </div>
 
         <div class="block">
@@ -287,6 +379,92 @@ async function submitOrder() {
   margin-top: 10px;
   font-size: 11px;
   color: var(--muted-2);
+}
+
+/* 地址簿选择 */
+.addr-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.addr-option {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  text-align: left;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.addr-option:hover {
+  border-color: var(--line-strong);
+}
+
+.addr-option.is-selected {
+  background: var(--brand-100);
+  border-color: var(--brand-600);
+}
+
+.addr-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.addr-name {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.addr-detail {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.default-badge {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  background: var(--brand-100);
+  color: var(--brand-700);
+  font-size: 11px;
+  border-radius: var(--radius-pill);
+}
+
+.addr-option.is-selected .default-badge {
+  background: var(--surface);
+}
+
+.addr-empty-hint {
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.addr-link {
+  color: var(--brand-700);
+  border-bottom: 1px solid var(--brand-600);
+}
+
+.province-fixed {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  color: var(--ink-soft);
 }
 
 .item-list {
@@ -432,6 +610,10 @@ async function submitOrder() {
 @media (max-width: 560px) {
   .block {
     padding: 20px 18px 22px;
+  }
+
+  .addr-options {
+    grid-template-columns: 1fr;
   }
 }
 </style>

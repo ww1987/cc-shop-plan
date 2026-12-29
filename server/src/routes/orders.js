@@ -40,13 +40,21 @@ function genOrderNo() {
 }
 
 // 订单号带唯一约束，极小概率冲突时重新生成，避免把 500 抛给用户
-async function insertOrder(tx, userId, totalCents, address, { freightCents = 0, province = '' } = {}) {
+async function insertOrder(
+  tx,
+  userId,
+  totalCents,
+  address,
+  { freightCents = 0, province = '', receiverName = '', receiverPhone = '', addressId = null } = {}
+) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       const info = await tx.run(
-        `INSERT INTO orders (order_no, user_id, status, total_cents, freight_cents, address, province)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [genOrderNo(), userId, 'pending', totalCents, freightCents, address, province]
+        `INSERT INTO orders (order_no, user_id, status, total_cents, freight_cents, address, province,
+                             receiver_name, receiver_phone, address_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [genOrderNo(), userId, 'pending', totalCents, freightCents, address, province,
+          receiverName, receiverPhone, addressId]
       );
       return info.insertId;
     } catch (e) {
@@ -57,16 +65,63 @@ async function insertOrder(tx, userId, totalCents, address, { freightCents = 0, 
   throw new HttpError(500, '订单号生成失败，请稍后重试');
 }
 
-router.post('/', async (req, res) => {
-  const address = typeof req.body?.address === 'string' ? req.body.address.trim() : '';
-  if (!address) throw new HttpError(400, '请填写收货地址');
-  if (address.length > 200) {
-    throw new HttpError(400, '收货地址不能超过 200 个字符');
-  }
-  const province = typeof req.body?.province === 'string' ? req.body.province.trim() : '';
-  if (province.length > 40) throw new HttpError(400, '省份不能超过 40 个字符');
+// P-08：解析下单地址。addressId 与手填 address 二选一（BC-05，同时传 400）；
+// 都未传时回退默认地址；都没有则报错。
+async function resolveOrderAddress(tx, body, userId) {
+  const addressId = body?.addressId;
+  // Z-3：互斥按字段存在判定——address 键存在（含空白字符串）即视为手填，与 addressId 冲突 400
+  const hasAddressField = body?.address !== undefined && body?.address !== null;
+  const manualAddress = typeof body?.address === 'string' ? body.address.trim() : '';
 
+  if (addressId !== undefined && addressId !== null && hasAddressField) {
+    throw new HttpError(400, 'addressId 与 address 不能同时传');
+  }
+
+  if (addressId !== undefined && addressId !== null) {
+    if (!Number.isInteger(addressId)) throw new HttpError(400, 'addressId 不合法');
+    const row = await tx.get(
+      'SELECT * FROM user_addresses WHERE id = ? AND user_id = ?',
+      [addressId, userId]
+    );
+    // 跨用户/不存在统一报错，不暴露他人地址
+    if (!row) throw new HttpError(400, '收货地址不存在');
+    return {
+      address: `${row.province}${row.city}${row.district}${row.detail}`,
+      province: row.province,
+      receiverName: row.receiver,
+      receiverPhone: row.phone,
+      addressId: row.id,
+    };
+  }
+
+  if (manualAddress) {
+    if (manualAddress.length > 200) {
+      throw new HttpError(400, '收货地址不能超过 200 个字符');
+    }
+    const province = typeof body?.province === 'string' ? body.province.trim() : '';
+    if (province.length > 40) throw new HttpError(400, '省份不能超过 40 个字符');
+    return { address: manualAddress, province, receiverName: '', receiverPhone: '', addressId: null };
+  }
+
+  const fallback = await tx.get(
+    'SELECT * FROM user_addresses WHERE user_id = ? AND is_default = 1 LIMIT 1',
+    [userId]
+  );
+  if (!fallback) throw new HttpError(400, '请填写收货地址');
+  return {
+    address: `${fallback.province}${fallback.city}${fallback.district}${fallback.detail}`,
+    province: fallback.province,
+    receiverName: fallback.receiver,
+    receiverPhone: fallback.phone,
+    addressId: fallback.id,
+  };
+}
+
+router.post('/', async (req, res) => {
   const orderId = await db.withTransaction(async (tx) => {
+    const shipping = await resolveOrderAddress(tx, req.body, req.user.id);
+    const { address, province } = shipping;
+
     const cart = await tx.all(
       `SELECT ci.product_id, ci.quantity, p.name, p.price_cents, p.stock, p.status, p.weight_g
        FROM cart_items ci JOIN products p ON p.id = ci.product_id
@@ -93,6 +148,9 @@ router.post('/', async (req, res) => {
     const newOrderId = await insertOrder(tx, req.user.id, totalCents, address, {
       freightCents,
       province,
+      receiverName: shipping.receiverName,
+      receiverPhone: shipping.receiverPhone,
+      addressId: shipping.addressId,
     });
 
     for (const item of cart) {

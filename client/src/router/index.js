@@ -61,6 +61,12 @@ const routes = [
   },
   { path: '/orders', name: 'orders', component: () => import('../views/Orders.vue'), meta: { requiresAuth: true } },
   {
+    path: '/account/addresses',
+    name: 'addresses',
+    component: () => import('../views/Addresses.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
     path: '/notifications',
     name: 'notifications',
     component: () => import('../views/Notifications.vue'),

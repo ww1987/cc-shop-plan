@@ -7,11 +7,14 @@ const path = require('node:path');
 const mysql = require('mysql2/promise');
 
 const schema = `cc_shop_migtest_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+// 先加载 server/.env，再对仍未定义的变量填测试默认值：优先级为 进程环境变量 > .env > 默认值
+require('../src/env')();
+if (process.env.DB_HOST === undefined) process.env.DB_HOST = '127.0.0.1';
+if (process.env.DB_PORT === undefined) process.env.DB_PORT = '3306';
+if (process.env.DB_USER === undefined) process.env.DB_USER = 'root';
+if (process.env.DB_PASSWORD === undefined) process.env.DB_PASSWORD = '';
+// 测试 schema 必须在 .env 之后强制指定，避免误用 .env 里的业务库名
 process.env.DB_NAME = schema;
-process.env.DB_HOST = process.env.DB_HOST || '127.0.0.1';
-process.env.DB_PORT = process.env.DB_PORT || '3306';
-process.env.DB_USER = process.env.DB_USER || 'root';
-process.env.DB_PASSWORD = process.env.DB_PASSWORD === undefined ? '' : process.env.DB_PASSWORD;
 
 const { createLegacyDb, sqliteAvailable } = require('./fixtures/legacy-sqlite');
 const { ensureDatabase, dropDatabase, databaseName, baseConfig, timezone } = require('../src/db-config');
@@ -198,7 +201,7 @@ test('已有库仅记录 001 时，db:migrate 会补应用后续版本并改为�
     const [versions] = await check.query('SELECT version FROM schema_migrations ORDER BY version');
     assert.deepEqual(
       versions.map((row) => row.version),
-      ['001_init', '002_money_unsigned_checks', '003_s4_operations', '004_s4_integrity']
+      ['001_init', '002_money_unsigned_checks', '003_s4_operations', '004_s4_integrity', '005_s5_address']
     );
 
     const [columns] = await check.query(
