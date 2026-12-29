@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CC Shop API 契约 v4.1（R2） · S5 体验与数据</title>
+<title>CC Shop API 契约 v4.2（R2 勘误） · S5 体验与数据</title>
 <style>
   :root {
     --bg: #0f172a; --panel: #ffffff; --ink: #1f2937; --muted: #64748b;
@@ -70,14 +70,14 @@
 </head>
 <body>
 <header>
-  <h1>CC Shop API 契约 v4.1（R2 修订） · S5 体验与数据</h1>
+  <h1>CC Shop API 契约 v4.2（R2 勘误第二轮） · S5 体验与数据</h1>
   <p>SKU · 批次 · 跨店改签 · 离店评价 · 物流 · 地址簿 · 会员券 · 收藏晒单 · 经营指标 · 审计</p>
   <div class="badges">
-    <span class="badge">契约版本：v4.1（R2 修订，对齐设计稿 design-r2@4edb650；破坏性变更见 §14）</span>
+    <span class="badge">契约版本：v4.2（R2 勘误第二轮，对齐 005 代码复审与 design-r2@4edb650；破坏性变更见 §14）</span>
     <span class="badge">对应阶段：S5（P2）</span>
     <span class="badge">基线：main@a00c055（S1–S4 已合入）</span>
     <span class="badge">上游：需求 v1.4 / 任务清单 v1.3</span>
-    <span class="badge">日期：2026-12-28（R2；初版 2026-12-17）</span>
+    <span class="badge">日期：2026-12-29（v4.2 勘误；v4.1 R2 2026-12-28；初版 2026-12-17）</span>
   </div>
 </header>
 <main>
@@ -110,6 +110,15 @@
   <h2>1. 范围与 17 项冻结决策</h2>
   <p>S5 的 9 项功能为 B-20、B-21、P-07、P-09、P-10、G-01、G-04、G-05、G-07；另按 D-35 补做 P-08 地址簿（BE-20/FE-14/QA-16）。所有金额响应字段继续使用整数分并以 <code>_cents</code> 结尾。</p>
   <p>2026-12-28 R2 修订：业务方冻结 5 项 S5 设计评审遗留口径 <strong>D-36~D-40</strong>（对应设计评审 C-05/C-07/C-08/C-11/C-12、需求 v1.4 新增 Q-22~Q-26），并按 <code>origin/s5/design-r2@4edb650</code> 订正契约矛盾（C-01/C-02/C-03/C-06/C-15/C-17 等）；技术口径以 design-r2 为准。</p>
+  <h3>1.1 版本变更记录</h3>
+  <table>
+    <thead><tr><th>版本</th><th>日期</th><th>变更要点</th></tr></thead>
+    <tbody>
+      <tr><td>v4.0</td><td>2026-12-17</td><td>S5 契约初版：P-07/P-08/P-09/P-10、B-20/B-21、G-01/G-04/G-05/G-07 共 9 项 P2 功能与 P-08 地址簿补做。</td></tr>
+      <tr><td>v4.1（R2）</td><td>2026-12-28</td><td>冻结 D-36~D-40；对齐 <code>design-r2@4edb650</code>：14 张新表、<code>product_cents</code> 折后语义与 <code>goods_cents</code> 派生、P−M−C 积分封顶、券门槛基数与 NULL 余量、地址 <code>MAX(id)</code> 回退、BC-03/04/08、批次 MANUAL 折算、C-02 入住率、C-15 导入 <code>--to</code> 方案等。</td></tr>
+      <tr><td>v4.2（R2 勘误第二轮）</td><td>2026-12-29</td><td>按 005 代码复审结论订正 8 项：<strong>Z-1</strong> 地址错误码分层——地址簿资源端点（<code>PUT/DELETE /api/addresses/:id</code>、<code>POST /:id/default</code>；<code>GET /:id</code> 未提供路由）不存在或跨用户为 404「地址不存在」，<code>POST /api/orders</code> 的 <code>addressId</code> 不存在/不属本人为 400「收货地址不存在」，并明确 <code>address:null</code> 视为未传、空白字符串视为已传（与 <code>addressId</code> 同传即 400）；<strong>I-1</strong> 券状态机——下单仅占用 <code>order_id</code>（<code>status</code> 仍 <code>unused</code>、不写 <code>used_at</code>），支付成功才置 <code>used</code> 并写 <code>used_at</code>，取消/整单退释放；<strong>I-3</strong> <code>coupons.code</code> 标为预留字段（可空、UNIQUE、v4 无 API，空值写 NULL 不写空串），<code>user_coupons.user_seq</code> 与 <code>UNIQUE(user_id, coupon_id, user_seq)</code> 补入；<strong>I-4</strong> 快照列默认值——<code>coupon_name/member_level_code/receiver_name/receiver_phone</code> 为 <code>NOT NULL DEFAULT ''</code>、<code>member_discount_rate</code> 为 <code>NOT NULL DEFAULT 1.0000</code>，历史序列化用空串；<strong>I-5</strong> 更正 migration-verify：<strong>16</strong> 是导入对账的旧表行数（不得改为 36），仅需更新硬编码迁移版本列表（当前到 005，009 落地后补到 009），夹具按「<code>--to 004</code> → 导入 16 张旧表 → 继续 005~009」编排；<strong>I-6</strong> P-08/P-09 改为「可独立开发，随统一发布单元（005~009 + BE-18/19/23/28）发布」；<strong>G-1</strong> <code>orders.address</code> 由 VARCHAR(200) 扩到 300 列入 005 变更；<strong>G-5</strong> 券不限量统一为 <code>total_quantity</code> 与 <code>remaining_quantity</code> 同时为 NULL。</td></tr>
+    </tbody>
+  </table>
   <table>
     <thead><tr><th>决策 / Q</th><th>确认结论</th><th>本契约落点</th></tr></thead>
     <tbody>
@@ -166,8 +175,8 @@
       <tr><td><code>boarding_reviews</code></td><td>booking_id、user_id、store_id、rating、content、photo_urls(JSON)、status、hidden_reason、hidden_by、hidden_at、created_at、updated_at</td><td><code>UNIQUE(booking_id)</code>；rating 1~5；status ∈ visible/hidden</td></tr>
       <tr><td><code>member_levels</code></td><td>code、name、min_paid_cents、discount_rate、created_at</td><td><code>UNIQUE(code)</code>；V1/V2/V3 种子数据</td></tr>
       <tr><td><code>user_points_ledger</code></td><td>user_id、change_points、balance_after、type、ref_type、ref_id、dedupe_key、created_at</td><td><code>UNIQUE(user_id, dedupe_key)</code>；type ∈ earn/spend/refund_deduct/restore/adjust</td></tr>
-      <tr><td><code>coupons</code></td><td>name、type、threshold_cents、value_cents、discount_rate、max_discount_cents、total_quantity、remaining_quantity、per_user_limit、valid_from、valid_to、status、created_at</td><td>type ∈ amount/discount；<code>total_quantity/remaining_quantity</code> 同时为 NULL 表示不限量，否则 remaining_quantity ≥ 0 且 ≤ total_quantity；status ∈ active/inactive</td></tr>
-      <tr><td><code>user_coupons</code></td><td>user_id、coupon_id、status、claimed_at、used_at、order_id</td><td><code>UNIQUE(order_id)</code>（D-38：一单最多 1 张券；未占用为 NULL，NULL 可多行）、<code>KEY(user_id, coupon_id)</code>；status ∈ unused/used/expired</td></tr>
+      <tr><td><code>coupons</code></td><td><code>code</code>（<strong>预留字段（I-3）</strong>：可空、<code>UNIQUE</code>，v4 无 API 读写；公开领取码为空时写 <code>NULL</code>，不写空字符串）、name、type、threshold_cents、value_cents、discount_rate、max_discount_cents、total_quantity、remaining_quantity、per_user_limit、valid_from、valid_to、status、created_at</td><td>type ∈ amount/discount；<code>code VARCHAR(32) ... NULL</code> + <code>UNIQUE(code)</code>；<code>total_quantity/remaining_quantity</code> <strong>同时为 NULL</strong> 表示不限量（G-5），否则两列均非 NULL 且 remaining_quantity ≥ 0、≤ total_quantity（CHECK 约束）；status ∈ active/inactive</td></tr>
+      <tr><td><code>user_coupons</code></td><td>user_id、coupon_id、<code>user_seq</code>（<strong>I-3 补入</strong>：<code>INT NOT NULL DEFAULT 1</code>，同一用户同券的领取序号，CHECK ≥ 1）、status、claimed_at、used_at、order_id</td><td><code>UNIQUE(user_id, coupon_id, user_seq)</code> 与 <code>UNIQUE(order_id)</code> 并列（D-38：一单最多 1 张券；未占用为 NULL，NULL 可多行）；<code>KEY(user_id, coupon_id)</code>；status ∈ unused/used/expired</td></tr>
       <tr><td><code>favorites</code></td><td>user_id、product_id、created_at</td><td><code>UNIQUE(user_id, product_id)</code></td></tr>
       <tr><td><code>product_reviews</code></td><td>order_item_id、order_id、product_id、sku_id、user_id、rating、content、photo_urls(JSON)、status、hidden_reason、audited_by、audited_at、created_at</td><td><code>UNIQUE(order_item_id)</code>；status ∈ pending/visible/hidden</td></tr>
       <tr><td><code>audit_logs</code></td><td>actor_id、actor_role、store_id、action、object_type、object_id、before_json、after_json、ip、user_agent、created_at</td><td><code>KEY(actor_id, created_at)</code>、<code>KEY(object_type, object_id, created_at)</code>；只追加</td></tr>
@@ -185,9 +194,9 @@
       <tr><td><code>orders</code></td><td><code>product_cents BIGINT UNSIGNED NOT NULL DEFAULT 0</code></td><td><strong>折后商品金额</strong>（扣会员/券/积分后的商品应付，不含运费）；恒等式 <code>total_cents = product_cents + freight_cents</code>（C-17 订正，非商品原价）</td></tr>
       <tr><td><code>orders</code></td><td><code>member_discount_cents</code>、<code>coupon_discount_cents</code>、<code>discount_cents</code></td><td>会员优惠额、券优惠额、优惠合计（<code>discount_cents = member_discount_cents + coupon_discount_cents</code>）；均为 BIGINT UNSIGNED NOT NULL DEFAULT 0</td></tr>
       <tr><td><code>orders</code></td><td><code>points_discount_cents</code>、<code>points_used</code>、<code>points_earned</code></td><td>积分抵扣金额（=<code>points_used</code>，1 分=1 分金额）、下单使用积分、支付后发放积分；均 BIGINT UNSIGNED NOT NULL DEFAULT 0</td></tr>
-      <tr><td><code>orders</code></td><td><code>coupon_id BIGINT UNSIGNED NULL</code>、<code>user_coupon_id BIGINT UNSIGNED NULL</code>、<code>coupon_name VARCHAR(60) NULL</code></td><td>券模板 id、用户券实例 id、券名快照；一单最多 1 张（D-38），<code>user_coupons.order_id</code> 唯一约束兜底</td></tr>
-      <tr><td><code>orders</code></td><td><code>member_level_id BIGINT UNSIGNED NULL</code>、<code>member_level_code VARCHAR(10) NULL</code>、<code>member_discount_rate DECIMAL(5,4) NULL</code></td><td>下单时会员等级与折扣率快照（V1=1.0000、V2=0.9800、V3=0.9500），后续等级变动不影响历史单</td></tr>
-      <tr><td><code>orders</code></td><td><code>receiver_name VARCHAR(40) NULL</code>、<code>receiver_phone VARCHAR(20) NULL</code>、<code>address_id BIGINT UNSIGNED NULL</code></td><td>收件人/电话/地址簿 id 快照；地址文本仍写既有 <code>address VARCHAR(300)</code> 与 <code>province</code>，地址簿后续变更不影响订单</td></tr>
+      <tr><td><code>orders</code></td><td><code>coupon_id BIGINT UNSIGNED NULL</code>、<code>user_coupon_id BIGINT UNSIGNED NULL</code>、<code>coupon_name VARCHAR(60) NOT NULL DEFAULT ''</code> <span class="tag new">I-4</span></td><td>券模板 id、用户券实例 id、券名快照（无券时为空串，不用 NULL）；一单最多 1 张（D-38），<code>user_coupons.order_id</code> 唯一约束兜底</td></tr>
+      <tr><td><code>orders</code></td><td><code>member_level_id BIGINT UNSIGNED NULL</code>、<code>member_level_code VARCHAR(10) NOT NULL DEFAULT ''</code>、<code>member_discount_rate DECIMAL(5,4) NOT NULL DEFAULT 1.0000</code> <span class="tag new">I-4</span></td><td>下单时会员等级与折扣率快照（V1=1.0000、V2=0.9800、V3=0.9500），后续等级变动不影响历史单；非会员/历史单 <code>member_level_code=''</code>、<code>member_discount_rate=1.0000</code>（空串序列化，与设计稿一致）</td></tr>
+      <tr><td><code>orders</code></td><td><code>receiver_name VARCHAR(40) NOT NULL DEFAULT ''</code>、<code>receiver_phone VARCHAR(20) NOT NULL DEFAULT ''</code>、<code>address_id BIGINT UNSIGNED NULL</code> <span class="tag new">I-4</span></td><td>收件人/电话/地址簿 id 快照（手填地址无收件人时写空串）；地址文本写既有 <code>address VARCHAR(300)</code>（<strong>G-1：005 将原 <code>address VARCHAR(200) NOT NULL DEFAULT ''</code> <code>MODIFY</code> 扩为 300</strong>，留省市区拼接与快照余量；API 手填地址校验仍限 200 字符）与 <code>province</code>，地址簿后续变更不影响订单</td></tr>
       <tr><td><code>orders</code></td><td><code>paid_at DATETIME NULL</code> <span class="tag new">D-39 新增</span></td><td>支付成功时间（<code>pending → paid</code> 时写入）；GMV 按此列归期。历史 <code>paid/shipped/completed</code> 单回填 <code>COALESCE(completed_at, created_at)</code>，<code>pending/cancelled</code> 不回填</td></tr>
       <tr><td><code>orders</code></td><td><code>carrier VARCHAR(50) NULL</code>、<code>tracking_no VARCHAR(32) NULL</code>、<code>shipped_at DATETIME NULL</code></td><td>发货信息；到 <code>shipped</code> 前必填 carrier/tracking_no</td></tr>
       <tr><td><code>after_sales</code></td><td><code>item_paid_cents BIGINT UNSIGNED NOT NULL DEFAULT 0</code> <span class="tag new">C-03 新增</span></td><td>按售后数量比例分摊后的行实付，作为该售后单退款上限；公式见 §10.5 与 BC-03。历史数据回填 <code>item_amount_cents</code>（旧单无优惠，二者相等）</td></tr>
@@ -197,7 +206,7 @@
   <p class="muted"><strong>非列字段：</strong><code>goods_cents</code> <strong>不是 <code>orders</code> 表列</strong>，仅为订单响应派生字段，语义为<strong>商品原价</strong>：<code>goods_cents = product_cents + discount_cents + points_discount_cents</code>（C-17/BC-04）。</p>
   <div class="callout warn">
     <strong>迁移回填：</strong>006 执行时，历史 <code>order_items</code> 回填 <code>paid_cents = unit_price_cents × quantity</code>（历史订单无优惠），并按 SKU 汇总回填 <code>product_skus.stock</code>；009 执行时，历史订单回填 <code>product_cents = total_cents − freight_cents</code>、<code>discount_cents = 0</code>、<code>points_discount_cents = 0</code>；<code>paid_at</code> 仅对 <code>paid/shipped/completed</code> 单回填 <code>COALESCE(completed_at, created_at)</code>（D-39）；<code>after_sales.item_paid_cents</code> 历史行回填 <code>item_amount_cents</code>（C-03），避免旧订单售后上限与 GMV 失真。<br>
-    <strong>迁移顺序：</strong>005 地址簿 → 006 SKU（含默认 SKU 回填、购物车唯一键切换）→ 007 批次 → 008 物流/改签/评价 → 009 会员券/收藏/审计。SKU 回填必须与 005 分开提交，便于单独回滚；006 执行前先跑只读一致性预检。
+    <strong>迁移顺序：</strong>005 地址簿（含新建 <code>user_addresses</code>、orders 增加 <code>receiver_name/receiver_phone/address_id</code>，以及 <strong>G-1：<code>orders.address</code> 由 VARCHAR(200) <code>MODIFY</code> 为 VARCHAR(300) NOT NULL DEFAULT ''</strong>）→ 006 SKU（含默认 SKU 回填、购物车唯一键切换）→ 007 批次 → 008 物流/改签/评价 → 009 会员券/收藏/审计。SKU 回填必须与 005 分开提交，便于单独回滚；006 执行前先跑只读一致性预检。
   </div>
 </section>
 
@@ -210,7 +219,8 @@
     <li>每人最多 20 条；第一条自动为默认；设置新默认时旧默认在同一事务内取消。</li>
     <li>删除默认地址后，<strong><code>id</code> 最大的剩余地址</strong>（<code>ORDER BY id DESC LIMIT 1</code>，与 design-r2 统一，不看 <code>updated_at</code>）自动成为默认；无地址则无默认。</li>
     <li>下单时 <code>addressId</code> 与手填 <code>address</code> 二选一；同时传返回 400。使用地址簿时，订单快照地址 = <code>province + city + district + detail</code>，<code>orders.province</code> 取地址省。</li>
-    <li>地址簿跨用户统一 404；删除不存在的地址同样 404。</li>
+    <li><strong>Z-1 错误码分层（v4.2，对齐 005 实现）</strong>：①地址簿资源端点 <code>PUT/DELETE /api/addresses/:id</code> 与 <code>POST /api/addresses/:id/default</code> 上，地址不存在或属于其他用户，统一返回 <strong>404「地址不存在」</strong>（<code>findOwnAddress</code> 执行 <code>WHERE id=? AND user_id=?</code> 无行，不泄露资源是否存在）；<code>GET /api/addresses/:id</code> 未提供单条路由（单条数据由 <code>GET /api/addresses</code> 列表给出），请求该路径同样得到 404。②<code>POST /api/orders</code> body 中的 <code>addressId</code> 不存在或不属当前用户，返回 <strong>400「收货地址不存在」</strong>（沿用 <code>couponId</code> 无效的 400 先例，不是 404）；<code>addressId</code> 非整数返回 400「addressId 不合法」。</li>
+    <li><strong>字段存在性判定（Z-1）</strong>：<code>address</code> 键缺省或值为 <code>null</code> 均视为<strong>未传</strong>；值为字符串（含纯空白字符串）即视为<strong>已传</strong>，因此空白 <code>address</code> 与 <code>addressId</code> 同传仍返回 400「addressId 与 address 不能同时传」。仅传纯空白 <code>address</code>（无 <code>addressId</code>）时 trim 后为空，按未填地址处理：回退用户默认地址，无默认地址则 400「请填写收货地址」。</li>
   </ul>
   <h3>4.2 用户接口</h3>
   <h4><span class="method get">GET</span> /api/addresses</h4>
@@ -242,13 +252,13 @@
   <p>成功返回地址对象。超过 20 条返回 400「地址数量已达上限（20 条）」；手机号不满足 6~20 位数字/加号/连字符返回 400「手机号格式不正确」。</p>
 
   <h4><span class="method put">PUT</span> /api/addresses/:id</h4>
-  <p>字段同 POST，均选填；<code>isDefault=true</code> 时切换默认；<code>isDefault=false</code> 不取消当前默认（需把另一条设为默认）。</p>
+  <p>字段同 POST，均选填；<code>isDefault=true</code> 时切换默认；<code>isDefault=false</code> 不取消当前默认（需把另一条设为默认）。<code>:id</code> 不存在或属于其他用户返回 404「地址不存在」（Z-1）。</p>
 
   <h4><span class="method post">POST</span> /api/addresses/:id/default</h4>
-  <p>把指定地址设为默认，幂等；已是默认时仍 200。</p>
+  <p>把指定地址设为默认，幂等；已是默认时仍 200。<code>:id</code> 不存在或跨用户同样返回 404「地址不存在」。</p>
 
   <h4><span class="method delete">DELETE</span> /api/addresses/:id</h4>
-  <p>删除本人地址；若删除的是默认地址，同一事务内把剩余地址中 <code>id</code> 最大的一条设为默认（<code>ORDER BY id DESC LIMIT 1</code>）。返回 <code>{ id, deleted: true, default_id }</code>，无剩余地址时 <code>default_id=null</code>。</p>
+  <p>删除本人地址；<code>:id</code> 不存在或跨用户返回 404「地址不存在」（删除不存在的 id 同样 404，Z-1）。若删除的是默认地址，同一事务内把剩余地址中 <code>id</code> 最大的一条设为默认（<code>ORDER BY id DESC LIMIT 1</code>）。返回 <code>{ id, deleted: true, default_id }</code>，无剩余地址时 <code>default_id=null</code>。</p>
 
   <h3>4.3 下单接口变更（与 §10 共用）</h3>
   <pre><code>POST /api/orders
@@ -258,7 +268,8 @@
   "pointsUsed": 200
 }</code></pre>
   <ul>
-    <li><code>addressId</code> 与 <code>address</code> 互斥；<code>province</code> 随地址簿自动取，无需重复传。</li>
+    <li><code>addressId</code> 与 <code>address</code> 互斥；<code>province</code> 随地址簿自动取，无需重复传。互斥按<strong>字段存在</strong>判定（Z-1）：<code>address:null</code> 视为未传；<code>address</code> 为字符串（含纯空白串）即视为已传，与 <code>addressId</code> 同传返回 400「addressId 与 address 不能同时传」。</li>
+    <li><code>addressId</code> 必须是当前用户的地址簿 id：非整数返回 400「addressId 不合法」；不存在或跨用户返回 <strong>400「收货地址不存在」</strong>（Z-1，与资源端点的 404 分层不同）；未传 <code>addressId</code> 且手填地址 trim 后为空时回退默认地址，无默认返回 400「请填写收货地址」；手填地址 trim 后超过 200 字符返回 400「收货地址不能超过 200 个字符」（DB 列已扩至 VARCHAR(300)，见 §3.2 G-1）。</li>
     <li>订单响应仍返回 <code>address</code> 文本快照与 <code>province</code>；地址簿后续修改不影响历史订单（AC-O-12）。</li>
     <li><strong>与 P-09 的关系：</strong>P-09 订单详情只读 <code>orders.address</code> 与物流字段，不调用 <code>/api/addresses</code>；FE-16 的地址区与 FE-14 同期改造即可，无接口硬依赖。</li>
   </ul>
@@ -569,13 +580,13 @@
   <ul>
     <li>类型：<code>amount</code> 满减（门槛 + 面额）、<code>discount</code> 折扣（折扣率 + 最高优惠金额）。</li>
     <li><strong>券门槛基数（评审 C-06 定稿）：</strong><code>threshold_cents</code> 按<strong>商品原价 <code>P = goods_cents</code></strong> 判断（会员折扣、积分抵扣前）；折扣券优惠额按<strong>会员折后商品金额 <code>P−M</code></strong> 计算：<code>C = min(floor((P−M) × (1−discount_rate)), max_discount_cents)</code>；满减券 <code>C = value_cents</code>（且 ≤ <code>P−M</code>，避免折后为负）。</li>
-    <li>领取上限、每人限领、有效期；限量券并发领取用条件更新 <code>remaining_quantity &gt; 0</code>，不得超发；<code>total_quantity/remaining_quantity</code> 为 NULL 表示不限量，不做余量条件。</li>
-    <li><strong>一单最多 1 张券（D-38 冻结，评审 C-08）</strong>：<code>user_coupons.order_id</code> 加 <code>UNIQUE</code> 约束，下单核销时写 <code>order_id</code> 与 <code>used_at</code>；待支付订单取消在同一事务清空 <code>order_id/used_at</code> 并恢复 <code>unused</code>；已支付订单整单退款返还券（清空占用），部分退款不返还（D-15）。</li>
+    <li>领取上限、每人限领、有效期；限量券并发领取用条件更新 <code>remaining_quantity &gt; 0</code>，不得超发；<strong>G-5（v4.2 订正）：<code>total_quantity</code> 与 <code>remaining_quantity</code> 同时为 NULL 才表示不限量</strong>（CHECK 约束要求两列同 NULL 或同非 NULL），此时不做余量条件；仅 <code>remaining_quantity IS NULL</code> 单条件不再作为不限量判据。</li>
+    <li><strong>一单最多 1 张券（D-38 冻结，评审 C-08；I-1 v4.2 订正状态机）</strong>：<code>user_coupons.order_id</code> 加 <code>UNIQUE</code> 约束。<strong>下单只「占用」</strong>：条件更新 <code>SET order_id=? WHERE id=? AND order_id IS NULL AND status='unused'</code> 写入 <code>order_id</code>，此时 <code>status</code> 仍为 <code>unused</code>、<strong>不写 <code>used_at</code></strong>；<strong>支付成功</strong>才置 <code>status='used'</code> 并写 <code>used_at</code>（见 §10.5）；待支付订单取消在同一事务释放（清空 <code>order_id</code> 与 <code>used_at</code>，状态保持/恢复 <code>unused</code>）；已支付订单整单退款返还券（同样清空 <code>order_id/used_at</code>、恢复 <code>unused</code>），部分退款不返还（D-15）。</li>
   </ul>
   <table>
     <thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td><span class="method get">GET</span></td><td>/api/coupons</td><td>可领取券列表：启用、在有效期内，且余量过滤兼容 NULL 不限量：<code>(remaining_quantity IS NULL OR remaining_quantity &gt; 0)</code>；SQL 条件 <code>status='active' AND (valid_from IS NULL OR valid_from&lt;=NOW()) AND (valid_to IS NULL OR valid_to&gt;=NOW()) AND (remaining_quantity IS NULL OR remaining_quantity&gt;0)</code></td></tr>
+      <tr><td><span class="method get">GET</span></td><td>/api/coupons</td><td>可领取券列表：启用、在有效期内，且余量过滤兼容不限量（G-5：<strong>两列同时 NULL</strong>）：<code>((total_quantity IS NULL AND remaining_quantity IS NULL) OR remaining_quantity &gt; 0)</code>；SQL 条件 <code>status='active' AND (valid_from IS NULL OR valid_from&lt;=NOW()) AND (valid_to IS NULL OR valid_to&gt;=NOW()) AND ((total_quantity IS NULL AND remaining_quantity IS NULL) OR remaining_quantity&gt;0)</code></td></tr>
       <tr><td><span class="method post">POST</span></td><td>/api/coupons/:id/claim</td><td>领取 1 张；已领完 409「优惠券已领完」；超过每人限领 409「已达领取上限」</td></tr>
       <tr><td><span class="method get">GET</span></td><td>/api/user/coupons</td><td>我的券：<code>status=unused/used/expired</code></td></tr>
       <tr><td><span class="method get">GET</span></td><td>/api/admin/coupons</td><td>后台券模板列表</td></tr>
@@ -649,7 +660,8 @@
     <li><code>discount_cents = member_discount_cents + coupon_discount_cents = 1000 + 2000 = 3000</code>；<code>product_cents = 20000 − 3000 − 200 = 16800</code>；<code>product_cents + freight_cents = 16800 + 1000 = 17800 = total_cents</code>。</li>
     <li><code>goods_cents</code> 为<strong>响应派生字段（不是列）</strong>，语义是商品原价：<code>goods_cents = product_cents + discount_cents + points_discount_cents = 16800 + 3000 + 200 = 20000</code>（C-17/BC-04）。</li>
     <li>订单行 <code>paid_cents</code> 按最大余额法分摊 <code>product_cents</code>，满足 <code>Σ order_items.paid_cents = product_cents</code>；售后单 <code>after_sales.item_paid_cents</code> 按售后数量比例分摊行实付：<code>item_paid_cents = FLOOR(line_paid_cents × 售后数量 / line_quantity)</code>，余数归该订单行最后一张售后单，同一订单行必须满足 <code>Σ after_sales.item_paid_cents ≤ order_items.paid_cents</code>（C-03，见 BC-03）。</li>
-    <li>支付成功（<code>pending → paid</code>）：写 <code>orders.paid_at</code>（D-39）、<code>points_earned</code> 与 earn 流水；用户券置 <code>used</code> 并保留 <code>order_id</code>。</li>
+    <li><strong>下单占用券（I-1）</strong>：事务内对 <code>user_coupons</code> 做条件更新 <code>SET order_id=? WHERE id=? AND order_id IS NULL AND status='unused'</code>（影响行数 0 即并发占用，按 409 处理）；<strong>只写 <code>order_id</code>，<code>status</code> 保持 <code>unused</code>、不写 <code>used_at</code></strong>。</li>
+    <li>支付成功（<code>pending → paid</code>）：写 <code>orders.paid_at</code>（D-39）、<code>points_earned</code> 与 earn 流水；用户券置 <code>used</code>、<strong>写 <code>used_at</code>（当前时间）</strong>并保留 <code>order_id</code>（I-1）。</li>
     <li>已支付订单退款：<strong>已抵扣积分（spend）不返还</strong>（D-37）；整单退款返还券（清空 <code>user_coupons.order_id/used_at</code>，恢复 <code>unused</code>）、按 D-34 扣回已发放积分、会员累计按退款额自动减少（D-36）；部分退款不返券，按退款商品金额扣回已发放积分。退款完成写 <code>after_sales.refunded_at</code>，供 GMV 退款扣减归期（D-39）。</li>
     <li><strong>待支付订单取消：</strong>同一事务内①券恢复 <code>unused</code> 并清空 <code>user_coupons.order_id/used_at</code>（D-38）；②下单已抵扣的积分按原数写 <code>restore</code> 流水返还（D-37）；③<code>points_earned</code> 尚未发放，无需扣回；④订单置 <code>cancelled</code>，不写 <code>paid_at</code>。</li>
   </ul>
@@ -785,10 +797,10 @@
     <li><strong>BE 先行</strong>：应用迁移 005~009；SKU 回填与一致性预检；商品/购物车/订单接口保留兼容字段。</li>
     <li><strong>FE-13 同批</strong>：商品详情选 SKU、购物车传 <code>skuId</code>、订单行展示规格；上线后旧购物车行按默认 SKU 迁移，不丢数据。</li>
     <li><strong>G-01 同批</strong>：BE-28 与 FE-21、售后详情页同时上线；先切只读报价，再切下单；订单历史金额按 <code>product_cents</code> 回填或按行汇总展示。</li>
-    <li><strong>P-08/P-09</strong>：地址簿与物流均为新增字段，可独立上线；管理端发货表单先切 <code>/ship</code>。</li>
+    <li><strong>P-08/P-09（I-6 v4.2 订正）</strong>：地址簿与物流均为新增字段，<strong>可独立开发，但随 S5 统一发布单元发布</strong>（迁移 005~009 + 后端 BE-18/BE-19/BE-23/BE-28 同批，不单独上线）；管理端发货表单先切 <code>/ship</code>。</li>
     <li><strong>P-10（R2 定稿，设计 §4.6）</strong>：批次与 SKU 同域，必须在 BE-19 后上线。<code>product_skus.stock</code> 为只读缓存，只能经批次接口（INIT 期初 / 入库 / MANUAL 调整 / 下单扣减）变更，不提供独立库存绝对值写接口；商品或 SKU 旧 <code>stock</code> 入参不直接覆盖列，而是在<strong>同一事务</strong>折算一条 <code>MANUAL-&lt;YYYYMMDD&gt;</code> 批次（同日重复追加由服务端加序号），再由批次汇总同步 <code>stock</code>。迁移与 seed 为每个 SKU 生成 <code>INIT</code> 批次（数量=回填库存），因此不存在「无批次却可售」的 SKU；历史无批次 SKU 在 007 中按当前 <code>stock</code> 补 INIT 批次，0 库存补 0 数量 INIT 批次。</li>
     <li><strong>G-05/G-07</strong>：只读接口可最后上线；审计需在 A/D 写路径稳定后补 hook，避免漏记。</li>
-    <li><strong>SQLite→MySQL 导入（C-15 R2 定稿，设计 §5.11）</strong>：现有 <code>server/scripts/migrate-sqlite-to-mysql.js</code>「先跑全部迁移再导入 16 张旧表」的顺序必须改造，否则 006 的 <code>cart_items.sku_id NOT NULL</code> 唯一键与 009 的金额 CHECK 会在导入阶段拒绝未回填旧数据。采用<strong>方案 A（推荐）</strong>：导入脚本新增 <code>--to &lt;version&gt;</code> 参数，先执行 001~004 → 导入旧表数据（含旧库 <code>paid_at/refunded_at</code> 等原值，缺失列按默认值）→ 再执行 005~009 完成 SKU/批次/金额/<code>paid_at</code> 回填与约束建立；回填逻辑与在线迁移共用同一组 SQL，保证两条路径结果一致。<strong>方案 B（备选）</strong>：新增 <code>server/scripts/s5-backfill.js</code>，全量迁移与导入后单独执行 005~009 回填。两条方案都必须同步修改 <code>server/test/migration-verify.test.js</code>：版本断言改为 001~009、表数断言改为 22 张既有表 + S5 新增 14 张，并新增 SKU 默认生成、INIT/MANUAL 批次、金额恒等式、<code>paid_at</code> 回填边界（仅 paid/shipped/completed，<code>COALESCE(completed_at, created_at)</code>）断言。</li>
+    <li><strong>SQLite→MySQL 导入（C-15 R2 定稿，设计 §5.11）</strong>：现有 <code>server/scripts/migrate-sqlite-to-mysql.js</code>「先跑全部迁移再导入 16 张旧表」的顺序必须改造，否则 006 的 <code>cart_items.sku_id NOT NULL</code> 唯一键与 009 的金额 CHECK 会在导入阶段拒绝未回填旧数据。采用<strong>方案 A（推荐）</strong>：导入脚本新增 <code>--to &lt;version&gt;</code> 参数，先执行 001~004 → 导入旧表数据（含旧库 <code>paid_at/refunded_at</code> 等原值，缺失列按默认值）→ 再执行 005~009 完成 SKU/批次/金额/<code>paid_at</code> 回填与约束建立；回填逻辑与在线迁移共用同一组 SQL，保证两条路径结果一致。<strong>方案 B（备选）</strong>：新增 <code>server/scripts/s5-backfill.js</code>，全量迁移与导入后单独执行 005~009 回填。两条方案都必须同步修改 <code>server/test/migration-verify.test.js</code>，但<strong>不要改动 16 表对账口径（I-5 v4.2 更正上一版表述）</strong>：<code>assert.equal(countChecks.length, 16)</code> 中的 <strong>16 是导入脚本 <code>migrate-sqlite-to-mysql.js</code> <code>TABLES</code> 清单对应的 16 张旧表的导入行数对账数，保持 16 不变，不得改成 36</strong>（36 是任务清单后端任务总数，与该断言无关）；真正需要随进度更新的是文件末尾<strong>硬编码的迁移版本列表断言</strong>——当前为 <code>['001_init','002_money_unsigned_checks','003_s4_operations','004_s4_integrity','005_s5_address']</code>（005 已加入），006~009 落地后依次补到 009。测试夹具按方案 A 的顺序编排：<strong>先执行迁移 <code>--to 004</code>（只到 004）→ 导入 16 张旧表并完成逐表行数/内容对账（仍是 16 条 countChecks）→ 再继续执行 005~009</strong>，最后新增 SKU 默认生成、INIT/MANUAL 批次、金额恒等式、<code>paid_at</code> 回填边界（仅 paid/shipped/completed，<code>COALESCE(completed_at, created_at)</code>）等断言。</li>
   </ol>
   <div class="callout danger">
     <strong>发布红线：</strong>P-07 与 G-01 不允许 BE 单独上线后长期等待 FE；契约快照差异仅允许本文件列出的新增/变更字段。上线前必须跑 P1 回归（购物车、下单、库存、运费、售后、低库存）与新增 AC。导入演练必须分别验证「空库 seed」「SQLite 旧库 <code>--to</code> 导入」两条路径，二者最终 schema 与校验结果一致（C-15）。
@@ -802,7 +814,11 @@
     <tbody>
       <tr><td>地址超上限</td><td>400</td><td>地址数量已达上限（20 条）</td></tr>
       <tr><td>手机号非法</td><td>400</td><td>手机号格式不正确</td></tr>
-      <tr><td>地址不存在/跨用户</td><td>404</td><td>地址不存在</td></tr>
+      <tr><td>地址簿资源不存在/跨用户（<code>PUT/DELETE /api/addresses/:id</code>、<code>POST /:id/default</code>；<code>GET /:id</code> 未提供路由）</td><td>404</td><td>地址不存在（Z-1：资源端点分层，不泄露存在性）</td></tr>
+      <tr><td>下单 <code>addressId</code> 不存在/不属本人（<code>POST /api/orders</code>）</td><td>400</td><td>收货地址不存在（Z-1：沿用 couponId 的 400 先例，非 404）</td></tr>
+      <tr><td>下单 <code>addressId</code> 非整数</td><td>400</td><td>addressId 不合法</td></tr>
+      <tr><td><code>addressId</code> 与 <code>address</code> 同传（<code>address</code> 为空白字符串也算已传；<code>address:null</code> 视为未传）</td><td>400</td><td>addressId 与 address 不能同时传</td></tr>
+      <tr><td>未传 addressId、手填地址 trim 后为空且无默认地址</td><td>400</td><td>请填写收货地址</td></tr>
       <tr><td>未选规格</td><td>400</td><td>请选择商品规格</td></tr>
       <tr><td>SKU 不存在/已下架</td><td>404 / 400</td><td>规格不存在 / 该规格已下架</td></tr>
       <tr><td>SKU 被订单引用</td><td>400</td><td>该规格已被订单引用，仅可下架</td></tr>
@@ -835,13 +851,13 @@
   <table>
     <thead><tr><th>AC</th><th>覆盖点</th><th>建议测试文件</th></tr></thead>
     <tbody>
-      <tr><td>AC-O-08 / O-09 / O-12</td><td>默认唯一、删除后 <code>MAX(id)</code> 回退（非 updated_at）、订单地址快照、手机号 6~20 位规则</td><td>addresses.test.js</td></tr>
+      <tr><td>AC-O-08 / O-09 / O-12</td><td>默认唯一、删除后 <code>MAX(id)</code> 回退（非 updated_at）、订单地址快照、手机号 6~20 位规则；<strong>Z-1 分层（v4.2）</strong>：跨用户/不存在的 <code>PUT/DELETE /api/addresses/:id</code> 与 <code>POST /:id/default</code> 返回 404「地址不存在」，而 <code>POST /api/orders</code> 携带无效/跨用户 <code>addressId</code> 返回 400「收货地址不存在」；<code>address:null</code> 按未传处理、空白 <code>address</code> 与 <code>addressId</code> 同传返回 400</td><td>addresses.test.js</td></tr>
       <tr><td>AC-P-01~05</td><td>价格区间、未选规格、SKU 扣减、默认 SKU 迁移、下架守卫</td><td>sku.test.js</td></tr>
       <tr><td>AC-P-06~09</td><td>FEFO 顺序、过期过滤、临期标记、库存一致性</td><td>batch.test.js</td></tr>
       <tr><td>AC-O-13~15</td><td>发货必填、节点倒序、越权</td><td>shipment.test.js</td></tr>
       <tr><td>AC-B-35~38</td><td>房态双向一致、满房 409、差价分步、已入住 400</td><td>booking-change.test.js</td></tr>
       <tr><td>AC-B-39~42</td><td>完成才可评价、唯一、均分与隐藏、越权</td><td>booking-review.test.js</td></tr>
-      <tr><td>AC-G-01~05</td><td>等级边界（D-36 仅用品含运费累计）、叠加顺序与恒等式 <code>product+freight=total</code>、P−M−C 积分封顶、一单一券与并发占用（D-38）、待支付取消 restore 积分/释放券 vs 已支付退款不返抵扣积分（D-37）、退款扣回已发放积分</td><td>member-pricing.test.js</td></tr>
+      <tr><td>AC-G-01~05</td><td>等级边界（D-36 仅用品含运费累计）、叠加顺序与恒等式 <code>product+freight=total</code>、P−M−C 积分封顶、一单一券与并发占用（D-38）、<strong>I-1 券状态机：下单后仅写 <code>order_id</code> 且仍 <code>unused</code>/无 <code>used_at</code>，支付成功才 <code>used</code>+<code>used_at</code>，取消与整单退款清 <code>order_id/used_at</code> 释放、部分退款不返</strong>、待支付取消 restore 积分/释放券 vs 已支付退款不返抵扣积分（D-37）、退款扣回已发放积分、<strong>G-5 不限量券按 <code>total_quantity/remaining_quantity</code> 双 NULL 过滤</strong></td><td>member-pricing.test.js</td></tr>
       <tr><td>AC-G-12~14</td><td>收藏幂等、未完成不可晒单、pending 不可见</td><td>favorite-review.test.js</td></tr>
       <tr><td>AC-G-15~19</td><td>5 指标构造数据集、取消/退款、时区边界；入住率按 assignments+实际离店日重建（C-02）、GMV 按 <code>paid_at</code>/<code>refunded_at</code> 归期（D-39）、复购合并用品+寄养状态集与 ADR 实际间夜（D-40）</td><td>metrics.test.js</td></tr>
       <tr><td>AC-G-20~23</td><td>写操作留痕、脱敏、GET 不记、越权 403</td><td>audit.test.js</td></tr>
@@ -861,7 +877,7 @@
   </ul>
 </section>
 
-<footer>CC Shop API 契约 v4.1（R2 修订） · S5 体验与数据 · 2026-12-28 · 上游：requirements v1.4 / task-breakdown v1.3 · 技术口径对齐 design-r2@4edb650</footer>
+<footer>CC Shop API 契约 v4.2（R2 勘误第二轮） · S5 体验与数据 · 2026-12-29 · 上游：requirements v1.4 / task-breakdown v1.3 · 技术口径对齐 design-r2@4edb650 与 005 代码复审</footer>
 </main>
 </body>
 </html>
