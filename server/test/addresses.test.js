@@ -298,3 +298,73 @@ test('DEF-01 并发回归：并发设默认地址，最终仍只有一条默认'
   const list = (await request(app).get('/api/addresses').set(auth(token))).body.data;
   assert.equal(list.filter((a) => a.is_default).length, 1);
 });
+
+test('Z-2：PUT 刷新 updated_at，切换默认只刷新目标行', async () => {
+  const { token } = await newUser();
+  const first = await createAddress(token, { detail: '路 1 号' });
+  const second = await createAddress(token, { detail: '路 2 号' });
+
+  await new Promise((r) => setTimeout(r, 1100)); // DATETIME 精度为秒，留出可观测的时间差
+
+  let res = await request(app).put(`/api/addresses/${second.id}`).set(auth(token))
+    .send({ detail: '路 2 号改' });
+  assert.equal(res.status, 200);
+  const afterPut = await db.get('SELECT * FROM user_addresses WHERE id = ?', [second.id]);
+  assert.ok(afterPut.updated_at > afterPut.created_at, 'PUT 后 updated_at 应晚于 created_at');
+
+  const firstBefore = await db.get('SELECT * FROM user_addresses WHERE id = ?', [first.id]);
+  await new Promise((r) => setTimeout(r, 1100)); // 秒级精度：与上一次 PUT 错开 1 秒以上
+
+  res = await request(app).put(`/api/addresses/${second.id}`).set(auth(token)).send({ isDefault: true });
+  assert.equal(res.body.data.is_default, true);
+  const firstAfter = await db.get('SELECT * FROM user_addresses WHERE id = ?', [first.id]);
+  assert.equal(firstAfter.updated_at, firstBefore.updated_at, '失去默认的行不刷 updated_at');
+
+  const secondAfter = await db.get('SELECT * FROM user_addresses WHERE id = ?', [second.id]);
+  assert.ok(secondAfter.updated_at > afterPut.updated_at, '新默认行刷新 updated_at');
+});
+
+test('Z-1：下单引用不存在/他人的 addressId 统一 400「收货地址不存在」，订单未创建', async () => {
+  const user = await newUser();
+  const other = await newUser();
+  const addr = await createAddress(other.token);
+
+  const admin = await login('admin', 'admin123');
+  const product = await createProduct(admin, { price: 10, stock: 10 });
+  await addToCart(user.token, product.id, 1);
+
+  let res = await request(app).post('/api/orders').set(auth(user.token)).send({ addressId: 999999 });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.message, '收货地址不存在');
+
+  res = await request(app).post('/api/orders').set(auth(user.token)).send({ addressId: addr.id });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.message, '收货地址不存在');
+
+  const countRow = await db.get('SELECT COUNT(*) AS n FROM orders WHERE user_id = ?', [user.user.id]);
+  assert.equal(countRow.n, 0, '400 时不应创建订单');
+});
+
+test('Z-1：无地址且不传 address 返回 400「请填写收货地址」', async () => {
+  const user = await newUser();
+  const admin = await login('admin', 'admin123');
+  const product = await createProduct(admin, { price: 10, stock: 10 });
+  await addToCart(user.token, product.id, 1);
+
+  const res = await request(app).post('/api/orders').set(auth(user.token)).send({});
+  assert.equal(res.status, 400);
+  assert.equal(res.body.message, '请填写收货地址');
+});
+
+test('Z-3：addressId 与空白字符串 address 同时传按字段存在判定 400', async () => {
+  const user = await newUser();
+  const admin = await login('admin', 'admin123');
+  const product = await createProduct(admin, { price: 10, stock: 10 });
+  await addToCart(user.token, product.id, 1);
+  const addr = await createAddress(user.token);
+
+  const res = await request(app).post('/api/orders').set(auth(user.token))
+    .send({ addressId: addr.id, address: '   ' });
+  assert.equal(res.status, 400);
+  assert.equal(res.body.message, 'addressId 与 address 不能同时传');
+});

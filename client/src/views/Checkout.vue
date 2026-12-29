@@ -23,7 +23,7 @@ import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 const router = useRouter();
 const cart = useCartStore();
 const address = ref('');
-// 收货省份用于运费模板的偏远区域加价（契约 v3 §8.3 / §8.4）
+// 收货省份（仅手填模式使用）：运费模板的偏远区域加价（契约 v3 §8.3 / §8.4）
 const province = ref(readProvince());
 const submitting = ref(false);
 const loading = ref(true);
@@ -32,32 +32,34 @@ const loadError = ref(false);
 // P-08：地址簿选择（契约 v4.1 §4.3）。selectedId 为空表示手填地址
 const addresses = ref([]);
 const selectedId = ref(null);
+const addrLoading = ref(true);
+const addrLoadError = ref(false);
 const selectedAddress = computed(() => addresses.value.find((a) => a.id === selectedId.value) || null);
 
+// 运费报价省份：地址模式取所选地址的省，手填模式取输入值（两者分开维护，互不残留）
+const quoteProvince = computed(() =>
+  selectedId.value ? (selectedAddress.value?.province || '').trim() : province.value.trim()
+);
+
 async function loadAddresses() {
+  addrLoading.value = true;
   try {
     addresses.value = await listAddresses();
     // 默认选中默认地址（接口默认地址排第一）
     selectedId.value = addresses.value[0]?.id ?? null;
-    if (selectedId.value) syncProvinceFromAddress();
+    addrLoadError.value = false;
   } catch (e) {
-    // 地址簿加载失败不阻塞结算，可回退手填
+    // 地址簿加载失败不阻塞结算，可回退手填；不闪「还没有地址」空态
     addresses.value = [];
     selectedId.value = null;
-  }
-}
-
-function syncProvinceFromAddress() {
-  const addr = selectedAddress.value;
-  if (addr) {
-    province.value = (addr.province || '').trim();
-    saveProvince(province.value);
+    addrLoadError.value = true;
+  } finally {
+    addrLoading.value = false;
   }
 }
 
 function selectAddress(addr) {
   selectedId.value = addr.id;
-  syncProvinceFromAddress();
 }
 
 function selectManual() {
@@ -88,7 +90,7 @@ async function loadQuote() {
   try {
     quote.value = normalizeFreightQuote(
       await getFreightQuote({
-        province: province.value.trim(),
+        province: quoteProvince.value,
         goodsCents: cart.total,
         count: cart.count,
         weightGram,
@@ -105,11 +107,13 @@ async function loadQuote() {
   }
 }
 
-watch([() => cart.total, () => cart.count, () => totalWeightGram.value, province], () => {
-  saveProvince(province.value.trim());
+watch([() => cart.total, () => cart.count, () => totalWeightGram.value, quoteProvince], () => {
   clearTimeout(quoteTimer);
   quoteTimer = setTimeout(loadQuote, 300);
 });
+
+// 只持久化手填省份；地址簿省份不写入，切回手填时原值保留
+watch(province, (v) => saveProvince(v.trim()));
 
 async function loadCart() {
   loading.value = true;
@@ -186,7 +190,7 @@ async function submitOrder() {
             <h2>收货信息</h2>
           </div>
 
-          <div v-if="addresses.length" class="addr-options" role="radiogroup" aria-label="收货地址">
+          <div v-if="!addrLoading && addresses.length" class="addr-options" role="radiogroup" aria-label="收货地址">
             <button
               v-for="addr in addresses"
               :key="addr.id"
@@ -217,7 +221,8 @@ async function submitOrder() {
               </span>
             </button>
           </div>
-          <div v-else class="addr-empty-hint">
+          <!-- 加载中/加载失败都不展示空态提示，避免误引导 -->
+          <div v-else-if="!addrLoading && !addrLoadError && !addresses.length" class="addr-empty-hint">
             地址簿还没有地址，<router-link to="/account/addresses" class="addr-link">去新增地址</router-link>，也可以先在下面手填收货地址。
           </div>
 
@@ -244,7 +249,7 @@ async function submitOrder() {
           </div>
           <template v-if="selectedId">
             <label class="field-label">收货省份</label>
-            <p class="province-fixed">{{ province || '所选地址未填写省份' }}</p>
+            <p class="province-fixed">{{ selectedAddress?.province || '所选地址未填写省份' }}</p>
             <p class="field-hint">省份随所选地址自动带入，用于运费计算。{{ FREIGHT_NOTE }}</p>
           </template>
           <template v-else>

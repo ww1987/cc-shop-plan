@@ -10,9 +10,19 @@ const MAX_ADDRESSES = 20;
 const PHONE_PATTERN = /^[0-9+\-]{6,20}$/;
 
 function serializeAddress(row) {
+  // Z-4：响应字段白名单，不透传 user_id / default_flag 等内部列
   return {
-    ...row,
+    id: row.id,
+    receiver: row.receiver,
+    phone: row.phone,
+    province: row.province,
+    city: row.city,
+    district: row.district,
+    detail: row.detail,
+    postal_code: row.postal_code,
     is_default: Boolean(row.is_default),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
   };
 }
 
@@ -71,13 +81,14 @@ async function lockUserRow(tx, userId) {
   await tx.run('SELECT id FROM users WHERE id = ? FOR UPDATE', [userId]);
 }
 
-// 默认地址唯一：事务内先把该用户所有行置 0，再把目标行置 1（设计稿 §4.4.3）
+// 默认地址唯一：事务内先把该用户所有行置 0，再把目标行置 1（设计稿 §4.4.3）。
+// Z-2：置 0 的旧行不算内容变更，不刷 updated_at；只有新默认行刷新。
 async function setDefault(tx, addressId, userId) {
   await tx.run('UPDATE user_addresses SET is_default = 0 WHERE user_id = ?', [userId]);
-  await tx.run('UPDATE user_addresses SET is_default = 1 WHERE id = ? AND user_id = ?', [
-    addressId,
-    userId,
-  ]);
+  await tx.run(
+    'UPDATE user_addresses SET is_default = 1, updated_at = UTC_TIMESTAMP() WHERE id = ? AND user_id = ?',
+    [addressId, userId]
+  );
 }
 
 router.get('/', async (req, res) => {
@@ -159,7 +170,8 @@ router.put('/:id', async (req, res) => {
 
     await tx.run(
       `UPDATE user_addresses
-       SET receiver = ?, phone = ?, province = ?, city = ?, district = ?, detail = ?, postal_code = ?
+       SET receiver = ?, phone = ?, province = ?, city = ?, district = ?, detail = ?, postal_code = ?,
+           updated_at = UTC_TIMESTAMP()
        WHERE id = ? AND user_id = ?`,
       [receiver, phone, province, city, district, detail, postal_code, row.id, req.user.id]
     );
@@ -195,7 +207,10 @@ router.delete('/:id', async (req, res) => {
         [req.user.id]
       );
       if (next) {
-        await tx.run('UPDATE user_addresses SET is_default = 1 WHERE id = ?', [next.id]);
+        // Z-2：删除默认后的转移只刷新新默认行的 updated_at
+        await tx.run('UPDATE user_addresses SET is_default = 1, updated_at = UTC_TIMESTAMP() WHERE id = ?', [
+          next.id,
+        ]);
         defaultId = next.id;
       }
     } else {

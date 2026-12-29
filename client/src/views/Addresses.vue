@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { createAddress, deleteAddress, listAddresses, setDefaultAddress, updateAddress } from '../api/addresses';
-import { PHONE_PATTERN, addressFullText } from '../utils/address';
+import { addressFullText, validateAddressForm } from '../utils/address';
 import EmptyState from '../components/EmptyState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 
@@ -15,7 +15,7 @@ const loadError = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref(null);
 const saving = ref(false);
-const formRef = ref();
+const formError = ref('');
 const form = reactive({
   receiver: '',
   phone: '',
@@ -26,32 +26,6 @@ const form = reactive({
   postalCode: '',
   isDefault: false,
 });
-
-// 校验口径与后端一致（契约 v4.1 §4.1：手机号 6~20 位数字/加号/连字符）
-const rules = {
-  receiver: [
-    { required: true, message: '收货人不能为空', trigger: 'blur' },
-    { max: 40, message: '收货人不能超过 40 个字符', trigger: 'blur' },
-  ],
-  phone: [
-    { required: true, message: '手机号格式不正确', trigger: 'blur' },
-    {
-      validator: (rule, value, callback) =>
-        PHONE_PATTERN.test((value || '').trim())
-          ? callback()
-          : callback(new Error('手机号格式不正确')),
-      trigger: 'blur',
-    },
-  ],
-  province: [{ max: 40, message: '省份不能超过 40 个字符', trigger: 'blur' }],
-  city: [{ max: 40, message: '城市不能超过 40 个字符', trigger: 'blur' }],
-  district: [{ max: 40, message: '区县不能超过 40 个字符', trigger: 'blur' }],
-  detail: [
-    { required: true, message: '详细地址不能为空', trigger: 'blur' },
-    { max: 120, message: '详细地址不能超过 120 个字符', trigger: 'blur' },
-  ],
-  postalCode: [{ max: 10, message: '邮编不能超过 10 个字符', trigger: 'blur' }],
-};
 
 async function fetchAddresses() {
   loading.value = true;
@@ -68,6 +42,7 @@ async function fetchAddresses() {
 
 function openCreate() {
   editingId.value = null;
+  formError.value = '';
   Object.assign(form, {
     receiver: '',
     phone: '',
@@ -83,6 +58,7 @@ function openCreate() {
 
 function openEdit(addr) {
   editingId.value = addr.id;
+  formError.value = '';
   Object.assign(form, {
     receiver: addr.receiver,
     phone: addr.phone,
@@ -97,8 +73,13 @@ function openEdit(addr) {
 }
 
 async function save() {
-  const valid = await formRef.value.validate().catch(() => false);
-  if (!valid) return;
+  // 校验唯一来源：utils/address 的 validateAddressForm（口径与后端一致）
+  const error = validateAddressForm(form);
+  if (error) {
+    formError.value = error;
+    return;
+  }
+  formError.value = '';
   saving.value = true;
   try {
     if (editingId.value) {
@@ -217,7 +198,7 @@ onMounted(fetchAddresses);
       :close-on-click-modal="false"
       append-to-body
     >
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="address-form">
+      <el-form :model="form" label-position="top" class="address-form" @submit.prevent>
         <div class="form-grid">
           <el-form-item label="收货人" prop="receiver">
             <el-input v-model="form.receiver" maxlength="40" placeholder="例如：张三" />
@@ -253,6 +234,7 @@ onMounted(fetchAddresses);
           <span class="switch-hint">下单时会默认选中默认地址</span>
         </el-form-item>
       </el-form>
+      <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
@@ -360,6 +342,17 @@ onMounted(fetchAddresses);
   margin-left: 10px;
   font-size: 11.5px;
   color: var(--muted-2);
+}
+
+.form-error {
+  margin: 0 0 4px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--danger);
+  background: var(--el-color-danger-light-9);
+  border: 1px solid var(--el-color-danger-light-7);
+  border-radius: var(--radius-control);
 }
 
 @media (max-width: 560px) {

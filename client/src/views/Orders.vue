@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../api';
 import { formatCents } from '../utils';
@@ -15,6 +15,11 @@ const total = ref(0);
 const loading = ref(false);
 const query = reactive({ page: 1, pageSize: 10 });
 const loadError = ref(false);
+
+// 收件人快照每单只算一次；历史订单/手填地址为空串，模板按空值跳过渲染
+const receiverTexts = computed(() =>
+  Object.fromEntries(orders.value.map((o) => [o.id, receiverSnapshotText(o)]))
+);
 
 async function fetchOrders() {
   loading.value = true;
@@ -95,8 +100,8 @@ onMounted(fetchOrders);
             </li>
           </ul>
           <!-- 收件人快照：历史订单 / 手填地址为空串，为空时不渲染该行 -->
-          <p v-if="receiverSnapshotText(order)" class="order-receiver">
-            收件人 {{ receiverSnapshotText(order) }}
+          <p v-if="receiverTexts[order.id]" class="order-receiver">
+            收件人 {{ receiverTexts[order.id] }}
           </p>
 
           <div class="order-side">

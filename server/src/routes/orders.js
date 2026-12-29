@@ -69,9 +69,11 @@ async function insertOrder(
 // 都未传时回退默认地址；都没有则报错。
 async function resolveOrderAddress(tx, body, userId) {
   const addressId = body?.addressId;
+  // Z-3：互斥按字段存在判定——address 键存在（含空白字符串）即视为手填，与 addressId 冲突 400
+  const hasAddressField = body?.address !== undefined && body?.address !== null;
   const manualAddress = typeof body?.address === 'string' ? body.address.trim() : '';
 
-  if (addressId !== undefined && addressId !== null && manualAddress) {
+  if (addressId !== undefined && addressId !== null && hasAddressField) {
     throw new HttpError(400, 'addressId 与 address 不能同时传');
   }
 
