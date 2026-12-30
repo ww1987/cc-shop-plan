@@ -19,7 +19,8 @@
 - 宠物用品：犬/猫 × 主粮/零食/玩具/清洁/牵引/保健共 12 个类目，商品含适用物种、阶段、品牌、保质期
 - 商品列表、关键词搜索、分类筛选、分页、商品详情；上下架与软删除（下架商品不出现在公开列表、不可加购下单）
 - 购物车增删改查（库存校验）
-- 下单（地址、库存扣减、清空购物车）、模拟支付、取消订单（库存回补）
+- 收货地址簿（S5 P-08 最小版）：地址增删改查、每人 ≤ 20 条、默认地址唯一；删除默认地址后同一事务内把剩余地址中 id 最大的一条自动设为默认
+- 下单（地址、库存扣减、清空购物车）、模拟支付、取消订单（库存回补）；下单可传 `addressId`（地址簿快照）或手填 `address`，二选一（同时传 400），均未填有效地址时回退默认地址（无默认地址 400）
 - 管理后台：商品 / 分类 / 门店增删改查、订单状态流转；门店店员可只读查看本门店存在预约的宠物档案
 - 订单状态：待支付 → 已支付 → 已发货 → 已完成；待支付可取消 → 已取消（终态）
 - 用户取消与管理端取消订单都会在事务内回补库存；下单使用事务内条件扣减，库存严格不为负
@@ -218,6 +219,9 @@ docker-compose.yml 三服务编排（web / api / mysql）
 | GET | /api/categories | 分类列表（product_count 仅计上架） | 公开 |
 | GET/POST | /api/cart | 购物车查询 / 添加（下架商品拒绝） | 登录 |
 | PUT/DELETE | /api/cart/:id | 修改数量 / 删除 | 登录 |
+| GET/POST | /api/addresses | 我的地址列表（默认优先，其余按 id 倒序）/ 新增（每人 ≤ 20 条；单条查询不提供路由，`GET /api/addresses/:id` 返回 404） | 登录 |
+| PUT/DELETE | /api/addresses/:id | 修改（`isDefault=true` 切换默认）/ 删除（跨用户或不存在 404「地址不存在」） | 登录 |
+| POST | /api/addresses/:id/default | 设为默认地址（幂等，已是默认仍 200） | 登录 |
 | GET/POST | /api/pets | 我的宠物列表 / 新增 | 登录 |
 | GET/PUT/DELETE | /api/pets/:id | 宠物详情 / 修改 / 删除 | 登录 |
 | GET | /api/staff/pets/:id | 门店侧宠物档案（含健康备注） | staff / admin |
@@ -243,7 +247,7 @@ docker-compose.yml 三服务编排（web / api / mysql）
 | POST | /api/admin/after-sales/:id/approve | 审批通过（退款金额 ≤ 行实付） | 管理员 |
 | POST | /api/admin/after-sales/:id/reject | 拒绝（必填原因） | 管理员 |
 | POST | /api/admin/after-sales/:id/refund | 执行模拟退款 | 管理员 |
-| POST | /api/orders | 下单 | 登录 |
+| POST | /api/orders | 下单（`addressId` 与手填 `address` 二选一，同时传 400；`addressId` 无效返回 400「收货地址不存在」；均未填有效地址时回退默认地址，无默认地址 400「请填写收货地址」；订单落地址文本快照，地址簿后续修改不影响历史订单） | 登录 |
 | GET | /api/orders?page=&pageSize=&status= | 订单列表（分页） | 登录 |
 | GET | /api/orders/:id | 订单详情（每个商品行含售后摘要） | 登录 |
 | POST | /api/after-sales | 申请售后（订单行、类型、原因、凭证） | 登录 |

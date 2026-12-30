@@ -142,6 +142,36 @@ bash deploy/restore.sh backups/mysql-20261216-120000.sql.gz --yes
 
 镜像回滚也可不切代码，直接用上一版构建产物：`docker compose build api web` 前先 `git checkout <commit>`，或用 `docker save/load` 保留的旧镜像 + `docker compose up -d --no-build`。
 
+### 8.1 005 地址簿手工回滚
+
+迁移 `005_s5_address.sql`（新建 `user_addresses`，`orders` 加 `receiver_name/receiver_phone/address_id` 并把 `address` 从 200 扩到 300）需要手工回滚时，按以下顺序执行：
+
+```sql
+-- 1) 先删 orders.address_id 外键，再删地址表：顺序不能颠倒，
+--    否则 DROP TABLE user_addresses 会因外键引用直接失败
+ALTER TABLE orders DROP FOREIGN KEY fk_orders_address;
+
+-- 2) 删除地址簿表（业务数据丢失，回滚前先备份）
+DROP TABLE user_addresses;
+
+-- 3) 撤销 orders 新增列与索引
+ALTER TABLE orders
+  DROP KEY idx_orders_address,
+  DROP COLUMN address_id,
+  DROP COLUMN receiver_name,
+  DROP COLUMN receiver_phone;
+
+-- 4) （可选）把 address 从 VARCHAR(300) 缩回 VARCHAR(200)：
+--    必须先确认没有超长数据；MySQL 严格模式下缩列遇超长值会直接报错
+SELECT COUNT(*) AS overlong FROM orders WHERE CHAR_LENGTH(address) > 200;  -- 应为 0 再执行
+ALTER TABLE orders MODIFY COLUMN address VARCHAR(200) NOT NULL DEFAULT '';
+```
+
+- 结构核对通过后删除版本记录，使重跑迁移可以重新应用 005：
+  `DELETE FROM schema_migrations WHERE version = '005_s5_address';`
+- 若上线后已产生地址簿数据或带 `address_id` 的订单，属于 §8 R2 数据回滚范畴（按备份差异人工导出并签字确认丢失范围）；数据无法放弃时直接走 R3 前滚，不做本节手工回滚。
+- 005 只加表/加列、未引入不可逆约束（无 NOT NULL 收敛、无唯一键切换），回滚后旧代码仍可按手填地址下单。
+
 ## 9. 常见故障
 
 | 现象 | 排查 | 处理 |
